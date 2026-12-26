@@ -2,12 +2,15 @@
 // QUIC, Montage's own QUIC being picoquic with picotls (both MIT, fetched at configure time: OpenSSL 3.0 has no QUIC).
 //
 // A Publisher is a QUIC server offering one track (a namespace and a name) to subscribers that connect to it: each
-// group of the track is a stream of its own (one subgroup), made of objects in order, and a subscriber that falls a
-// group behind has its old group's stream reset rather than waiting for it. Each subscriber starts at the start of
-// the group being published (or a later one, as its location filter asks), so a track whose groups each start with
-// what a decoder needs to begin (an MPEG transport stream's tables and a key frame, as the review stream's do) can
-// be joined at any time. A Subscriber connects to such a server (or any MOQT publisher that offers the track over
+// group of the track is a stream of its own (one subgroup), made of objects in order, and a subscriber that falls too
+// far behind (PublisherSettings::maxBehindBytes) has what it was not sent dropped rather than waiting for it. Each
+// subscriber starts at the start of the group being published (or a later one, as its location filter asks), so a
+// track whose groups each start with what a decoder needs to begin (an MPEG transport stream's tables and a key frame,
+// as the review stream's do) can be joined at any time. A Subscriber connects to such a server (or any MOQT publisher that offers the track over
 // QUIC), subscribes and gives the objects as one byte stream, groups in order, a group that came too late skipped.
+//
+// What either end makes the other hold is limited (Moq.cpp says how much, and why that much): anybody who reaches a
+// publisher's port can connect before giving a passphrase, and a link can lead to any publisher.
 #pragma once
 
 #include <cstddef>
@@ -49,8 +52,9 @@ struct PublisherSettings {
     std::string certificateFile, keyFile;  // PEM: the server's certificate and its key
     // Given: each subscription must give it (as its AUTHORIZATION TOKEN, by value), or is refused as unauthorized.
     std::string passphrase;
-    // A subscriber whose stream of the group before has more than this still unsent when a group starts has that
-    // stream reset (the group dropped for it) instead of finished.
+    // A subscriber with more than this of the groups before still unsent when a group starts (and more than two
+    // groups' worth, so a high bit rate has seconds to recover in too) has all of that dropped, and goes on from the
+    // group that starts.
     size_t maxBehindBytes = size_t(4) << 20;
 };
 
@@ -76,6 +80,9 @@ public:
         int sessions = 0, subscribers = 0;
         int64_t groups = 0, objects = 0, bytes = 0;
         int64_t groupsDropped = 0;  // group streams reset for subscribers that fell behind
+        int64_t behindBytes = 0;    // unsent to the subscriber furthest behind, as the last group started
+        int64_t heldBytes = 0;      // what clients sent that is not read yet (messages cut short, waiting requests)
+        int64_t wrongPassphrases = 0;
         std::string error;
     };
     Stats stats() const;
@@ -115,7 +122,8 @@ public:
         std::string error;
         uint64_t trackAlias = 0;
         int64_t groups = 0, objects = 0, bytes = 0;
-        int64_t groupsSkipped = 0;  // groups left unfinished because later ones came
+        int64_t groupsSkipped = 0;  // groups left unfinished because later ones came, or its reader was too far behind
+        int64_t heldBytes = 0;      // received and not yet read
         std::string server;         // the publisher's MOQT_IMPLEMENTATION, when it gives one
     };
     Status status() const;

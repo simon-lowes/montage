@@ -24,8 +24,11 @@
 #include <mutex>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -320,6 +323,7 @@ int DialogJobs::resume() {
             giveUp(tr("Montage stopped %n time(s) while this ran: it was not taken up again", nullptr, tries + 1));
             continue;
         }
+        if (projectFileIsNewer(project.toStdString())) continue;  // (a newer Montage's: left for it, which knows all of it)
         auto run = std::make_unique<Run>();
         auto loaded = std::make_shared<Project>();
         QFile pf(project);
@@ -329,6 +333,7 @@ int DialogJobs::resume() {
             continue;
         }
         pf.close();
+        checkStereoMedia(*loaded);  // (asked for with an older Montage: its media read as they were there)
         run->id = r.id;
         run->project = loaded;
         run->options = optionsFromJson(r.data.value("options").toObject());
@@ -389,7 +394,7 @@ void DialogJobs::startNext() {
     emit resumed(title);
     connect(&run_->watcher, &QFutureWatcher<bool>::finished, this, &DialogJobs::runEnded);
     // (everything the thread touches is shared with it, so it may outlive this object's wait in suspend())
-    run_->watcher.setFuture(QtConcurrent::run([project = run_->project, options = run_->options, result = run_->result, error = run_->error,
+    run_->watcher.setFuture(QtConcurrent::run(longWork(), [project = run_->project, options = run_->options, result = run_->result, error = run_->error,
                                                done = run_->done, cancel = run_->cancel] {
         return consolidateProject(*project, options, result.get(), [done](double f) { *done = f; }, cancel.get(), error.get());
     }));

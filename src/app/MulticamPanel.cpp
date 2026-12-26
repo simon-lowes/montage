@@ -1,6 +1,7 @@
 #include "MulticamPanel.h"
 #include "Settings.h"
 #include "DisplayCalibration.h"
+#include "WorkThreads.h"
 
 #include <QCoreApplication>
 #include <QCheckBox>
@@ -331,6 +332,7 @@ void MulticamPanel::autoSwitch() {
     if (!mc) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Auto Switch by Speaker"));
+    dlg.setObjectName(QStringLiteral("autoSwitchDialog"));
     const Project& project = state_->project();
     auto angleName = [&](int a) { return QStringLiteral("%1 %2").arg(a + 1).arg(QString::fromStdString(mc->videoTracks[size_t(a)].name)); };
     // Who speaks can come from each person's microphone, or from a transcript
@@ -488,7 +490,7 @@ void MulticamPanel::autoSwitch() {
     QFutureWatcher<std::pair<Changes, std::string>> work;
     QEventLoop wait;
     connect(&work, &QFutureWatcher<std::pair<Changes, std::string>>::finished, &wait, &QEventLoop::quit);
-    work.setFuture(QtConcurrent::run([snap, mcId, o, cancel] {
+    work.setFuture(QtConcurrent::run(longWork(), [snap, mcId, o, cancel] {
         std::string err;
         const Sequence* m = snap->findSequence(mcId);
         Changes changes = m ? speakerAngleChanges(*snap, *m, o, &err, cancel.get()) : Changes{};
@@ -538,7 +540,7 @@ Id MulticamPanel::createMulticam(EditorState* state, const std::vector<Id>& medi
         QEventLoop wait;
         QObject::connect(&work, &QFutureWatcher<Offsets>::finished, &wait, &QEventLoop::quit);
         const int rate = state->sequence() ? state->sequence()->sampleRate : 48000;
-        work.setFuture(QtConcurrent::run([paths, refIndex, rate] {
+        work.setFuture(QtConcurrent::run(longWork(), [paths, refIndex, rate] {
             Offsets out(paths.size(), {0.0, false});
             AudioBufferPtr refBuf = MediaPool::instance().audio(paths[refIndex], rate);
             out[refIndex] = {0.0, true};
@@ -586,6 +588,7 @@ Id MulticamPanel::createMulticamDialog(EditorState* state, const std::vector<Id>
         }
     QDialog dlg(parent);
     dlg.setWindowTitle(tr("Create Multicam Clip"));
+    dlg.setObjectName(QStringLiteral("createMulticamDialog"));
     auto* form = new QFormLayout;
     auto* name = new QLineEdit(tr("Multicam %1").arg(std::count_if(p.sequences.begin(), p.sequences.end(),
                                                                   [](const Sequence& s) { return s.multicam; }) + 1),

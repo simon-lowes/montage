@@ -1563,8 +1563,8 @@ struct ReviewReceiver::Impl {
             sws_setColorspaceDetails(sws, sws_getCoefficients(cs), f->color_range == AVCOL_RANGE_JPEG, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0,
                                      1 << 16, 1 << 16);
             pic.rgba.resize(size_t(f->width) * size_t(f->height) * 4);
-            uint8_t* dst[1] = {pic.rgba.data()};
-            const int stride[1] = {f->width * 4};
+            uint8_t* dst[4] = {pic.rgba.data()};  // (the scaler reads four of each)
+            const int stride[4] = {f->width * 4};
             sws_scale(sws, f->data, f->linesize, 0, f->height, dst, stride);
         }
         for (int i = 0; i < f->nb_side_data; ++i)

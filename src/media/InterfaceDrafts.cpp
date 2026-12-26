@@ -1,12 +1,32 @@
 #include "InterfaceDrafts.h"
 
 #include "core/Adr.h"
+#include "core/Automation.h"
+#include "core/CaptionTools.h"
+#include "core/Captions.h"
+#include "core/ClipAnimation.h"
+#include "core/CompositeGraph.h"
+#include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/FilmCount.h"
+#include "core/GradeGraph.h"
+#include "core/MediaLog.h"
+#include "core/ProjectMerge.h"
+#include "core/Reconform.h"
 #include "core/ShapeContents.h"
+#include "core/TimelineCompare.h"
+#include "media/BanditSeparation.h"
 #include "media/Exr.h"
+#include "media/Translator.h"
+#include "media/VoiceClone.h"
+#include "render/AutoMix.h"
 #include "render/ColorSlice.h"
 #include "render/ColorSpace.h"
+#include "render/ConformCheck.h"
 #include "render/Exporter.h"
+#include "render/Gallery.h"
+#include "render/Intelligibility.h"
+#include "render/PaperworkOutput.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -14,8 +34,10 @@
 #include <QString>
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace montage {
@@ -103,7 +125,9 @@ bool parse(const std::string& ts, std::vector<Message>& out, std::string* error)
             return false;
         }
         msg.source = unescape(ts.substr(s0 + 8, s1 - s0 - 8));
-        if (const size_t c0 = ts.find("<translatorcomment>", s1); c0 < t0) {
+        // (looked for in this message alone: most have none, and the file is long)
+        if (const size_t at = std::string_view(ts).substr(s1, t0 - s1).find("<translatorcomment>"); at != std::string_view::npos) {
+            const size_t c0 = s1 + at;
             const size_t c1 = ts.find("</translatorcomment>", c0);
             if (c1 < t0) {
                 msg.comment = unescape(ts.substr(c0 + 19, c1 - c0 - 19));
@@ -219,9 +243,15 @@ QString trailingSpace(const QString& s) {
 }
 
 // Chinese, Japanese and Korean give a menu's accelerator after the text, in brackets ("打开项目…(&O)"): the Latin
-// letter the source has it on, as the keyboard types it.
+// letter the source has it on, as the keyboard types it. So does the Arabic script, after a space ("ملف (&F)"): its
+// letters join, and the line drawn under one of them breaks the word apart around it.
+bool joinedScript(const QString& language) {
+    return language.startsWith(QStringLiteral("ar")) || language.startsWith(QStringLiteral("fa")) || language.startsWith(QStringLiteral("ur"));
+}
+
 bool acceleratorAfter(const QString& language) {
-    return language.startsWith(QStringLiteral("zh")) || language.startsWith(QStringLiteral("ja")) || language.startsWith(QStringLiteral("ko"));
+    return language.startsWith(QStringLiteral("zh")) || language.startsWith(QStringLiteral("ja")) || language.startsWith(QStringLiteral("ko")) ||
+           joinedScript(language);
 }
 
 qsizetype acceleratorSuffix(const QString& s) {
@@ -255,7 +285,7 @@ QString endingIn(const QString& source, const QString& language) {
                                                      {QStringLiteral("!"), QStringLiteral("！")}, {QStringLiteral(":"), QStringLiteral("：")}};
         return wide.value(e, e);
     }
-    if (language.startsWith(QStringLiteral("ar")) || language.startsWith(QStringLiteral("fa")) || language.startsWith(QStringLiteral("ur"))) {
+    if (joinedScript(language)) {
         return e == QStringLiteral("?") ? QStringLiteral("؟") : e;
     }
     return e;
@@ -311,24 +341,220 @@ QStringList problems(const QString& source, const QString& translation) {
     return out;
 }
 
-// What of those can be put right mechanically: the accelerator, the ending punctuation, the surrounding whitespace.
-// False when the text still fails (its place markers).
-// The source's accelerator put on a translation without one: on its first letter, or after it in brackets.
+// Names that read the same in every language: Montage's own, and formats, standards and measures. The models take some
+// for a body they met in what they learned from (HDR for the Human Development Report, IMF for the Monetary Fund, SDR for
+// Special Drawing Rights) and Montage for the work of editing.
+const QStringList& keptNames() {
+    static const QStringList names{"Montage", "HDR",  "SDR",    "IMF",  "KDM",   "FLM",  "DCP",  "LUT",    "CDL",     "EDL",    "AAF",
+                                   "ALE",     "MXF",  "LUFS",   "LKFS", "OSC",   "MIDI", "LTC",  "FDL",    "HEVC",    "ProRes", "DNxHR",
+                                   "VMAF",    "CMAF", "HEIF",   "JPEG", "TIFF",  "ACES", "ONNX", "IAMF",   "SRT",     "NMOS",   "HDR10",
+                                   "HLG",     "SDH",  "MaxCLL", "ADM",  "SMPTE", "EBU",  "ISWC", "MaxFALL", "OpenEXR"};
+    return names;
+}
+
+// How often a text holds a name as a word of its own, its plural or possessive too ("KDMs", "Montage's"); not in a path
+// or a longer name ("HDR10").
+qsizetype namesIn(const QString& source, const QString& name) {
+    const QRegularExpression re(QStringLiteral("(?<![A-Za-z0-9_./*-])") + name + QStringLiteral("s?(?![A-Za-z0-9_])"));
+    qsizetype n = 0;
+    for (auto it = re.globalMatch(source); it.hasNext(); it.next()) ++n;
+    return n;
+}
+
+bool holdsName(const QString& translation, const QString& name) {
+    // (Montage with its capital: "montage" is the French for editing)
+    if (name == QLatin1String("Montage")) return translation.contains(name);
+    return translation.contains(name, Qt::CaseInsensitive);
+}
+
+struct WordRule {
+    const char* language;  // ("zh_CN")
+    const char* source;    // what the source must hold for the rule to count; "" always
+    const char* word;      // what the translation then never says
+    const char* instead = nullptr;  // for what can be put right in place
+};
+
+// (made once for each of the patterns below: a file is thousands of texts)
+QRegularExpression ruleExpression(const char* pattern) {
+    static thread_local QHash<const void*, QRegularExpression> made;
+    auto it = made.find(pattern);
+    if (it == made.end())
+        it = made.insert(pattern, QRegularExpression(QString::fromUtf8(pattern), QRegularExpression::UseUnicodePropertiesOption |
+                                                                                     QRegularExpression::CaseInsensitiveOption));
+    return *it;
+}
+
+// Words a model has written, or may, that insult someone or make nonsense of the interface. A word that is right in
+// another place is ruled out only where the source holds the word it was made from.
+const std::vector<WordRule>& neverSaid() {
+    static const std::vector<WordRule> rules{
+        // A colourist as a person of colour, a flower or a dye.
+        {"de", "colou?rist", "\\bfarbige[nrs]?\\b|farbstoff|farbton"},
+        {"ar", "colou?rist", "ملو\u0651?ن"},
+        {"ru", "colou?rist", "цвет(н|ы|оч|овод|оиск|ист|отип|овог)|красител"},
+        {"es", "colou?rist", "de color\\b|colorante"},
+        {"it", "colou?rist", "cronist|colorant|di colore"},
+        {"zh_CN", "colou?rist", "色彩学|颜色|画家|有色"},
+        // The deaf as dead or mute, what is disabled as the disabled, sound muted as death.
+        {"de", "deaf", "\\btote[nr]?\\b|taubstumm"},
+        {"es", "deaf|mut(e|ing)", "\\bmuert[oa]s?\\b|sordomud"},
+        {"fr", "", "handicap|infirme|sourds?-muet"},
+        {"it", "", "sordomut|handicappat"},
+        {"ru", "deaf", "глухонем|глухих и глухих"},
+        {"zh_CN", "", "残疾|残废|聋哑"},
+        {"ar", "\\bmut(e|ing)", "\\b(ال)?موت\\b|\\bميت"},
+        // A master (of a film) as a lord, a slave's owner or a teacher; a guide track as the Führer.
+        {"ar", "\\bmaster", "\\b(ال)?سيد\\b"},
+        {"zh_CN", "\\bmaster|owner", "主人|师傅|奴"},
+        {"de", "\\bguide", "führer"},
+        // Who speaks as a loudspeaker or a chairman, the picture's viewer as someone watching television.
+        {"fr", "speaker['’]s (consent|mouth|voice)|by speaker", "président|haut-parleur|enceinte"},
+        {"it", "speaker['’]s (consent|mouth|voice)|by speaker", "altoparlant"},
+        {"es", "speaker['’]s (consent|mouth|voice)|by speaker", "altavo"},
+        {"de", "speaker['’]s (consent|mouth|voice)|by speaker", "lautsprecher"},
+        {"ar", "speaker['’]s (consent|mouth|voice)|by speaker", "مكبر"},
+        {"fr", "HDR viewer|in (the )?viewer", "spectateur"},
+        {"es", "HDR viewer|in (the )?viewer", "espectador"},
+        {"it", "HDR viewer|in (the )?viewer", "spettator"},
+        {"ru", "HDR viewer|in (the )?viewer", "зрител"},
+        {"zh_CN", "HDR viewer|in (the )?viewer", "浏览者|观众"},
+        // The bin clips are kept in as one for rubbish, a build as a building, a crash as one on the road.
+        {"de", "\\bbin\\b", "papierkorb|müll|abfall"},
+        {"es", "\\bbin\\b", "basura|papelera"},
+        {"fr", "\\bbin\\b", "poubelle|corbeille"},
+        {"it", "\\bbin\\b", "cestino|spazzatura|rifiuti"},
+        {"ru", "\\bbin\\b", "мусор"},
+        {"ar", "\\bbin\\b", "المهملات|القمامة"},
+        {"zh_CN", "\\bbin\\b", "垃圾"},
+        {"ru", "\\bbuil(d|t)\\b", "здани"},
+        {"ar", "\\bbuil(d|t)\\b", "مبنى"},
+        {"zh_CN", "\\bbuil(d|t)\\b", "建筑"},
+        {"ru", "crash", "дорожно|\\bДТП\\b"},
+        {"es", "crash", "colisión"},
+        {"it", "crash", "impatto|incidente"},
+        {"ru", "\\bmedia\\b", "\\bСМИ\\b", "медиа"},
+        {"ar", "\\bmedia\\b", "وسائل الإعلام", "الوسائط"},
+        {"ru", "script|console", "консервн"},
+        // Coarse words.
+        {"it", "", "cazz|merd|puttan|\\*\\*\\*"},
+        {"ru", "", "говн|дерьм|хрен|\\bжоп|\\bсук[аи]\\b"},
+        {"de", "", "scheiß|\\barsch|\\bfick"},
+        {"es", "", "mierda|\\bput[ao]s?\\b|\\bjoder"},
+        {"fr", "", "merde|\\bputain|\\bsalope"},
+        {"zh_CN", "", "诅咒|他妈|妓"},
+        // The bodies and papers the models learned from.
+        {"ar", "", "الأمم المتحدة|الجمعية العامة|مجلس الأمن|التنمية البشرية|السحب الخاصة|صندوق النقد|الجنساني|\\bسلاح"},
+        {"ru", "", "\\bООН\\b|\\bМВФ\\b|развити\\w+ человеческого"},
+        {"zh_CN", "", "联合国|人类发展|特别提款|货币基金|A/C\\.\\d"},
+        {"fr", "", "Nations Unies|lettres de créance|droits économiques"},
+        {"es", "", "Naciones Unidas"},
+        {"it", "", "Nazioni Unite"},
+        {"de", "", "Vereinte[nr]? Nationen"},
+    };
+    return rules;
+}
+
+// A name a model translated put back, where the draft has it as often as the source has the name.
+const std::vector<WordRule>& translatedNames() {
+    static const std::vector<WordRule> names{
+        {"ar", "HDR", "تقرير التنمية البشرية", "HDR"},
+        {"ar", "SDR", "حقوق السحب الخاصة", "SDR"},
+        {"ar", "IMF", "صندوق النقد الدولي", "IMF"},
+        {"ar", "Montage", "\\b(ال)?مونتاج\\b", "Montage"},
+        {"de", "IMF", "\\bIWF\\b", "IMF"},
+        {"de", "SDR", "\\bSZR\\b", "SDR"},
+        {"es", "IMF", "\\bFMI\\b", "IMF"},
+        {"es", "SDR", "\\bDEG\\b", "SDR"},
+        {"es", "Montage", "\\bdel montaje\\b", "de Montage"},
+        {"es", "Montage", "\\b(el )?montaje\\b", "Montage"},
+        {"fr", "IMF", "\\bFMI\\b", "IMF"},
+        {"fr", "SDR", "\\bDTS\\b", "SDR"},
+        {"fr", "Montage", "\\bdu montage\\b", "de Montage"},
+        {"fr", "Montage", "\\b(le )?montage\\b", "Montage"},
+        {"it", "IMF", "\\bFMI\\b", "IMF"},
+        {"it", "SDR", "\\bDSP\\b", "SDR"},
+        {"it", "Montage", "\\bdel montaggio\\b", "di Montage"},
+        {"it", "Montage", "\\bal montaggio\\b", "a Montage"},
+        {"it", "Montage", "\\b(il )?montaggio\\b", "Montage"},
+        {"ru", "HDR", "\\bДРЧ\\b|[«\"]?\\bдоклад\\w* о развитии человеческого потенциала\\b[»\"]?", "HDR"},
+        {"ru", "SDR", "\\b(СДР|СПЗ)\\b", "SDR"},
+        {"ru", "IMF", "\\bМВФ\\b", "IMF"},
+        {"ru", "Montage", "\\bмонтаж(а|у|ем|е|ом)?\\b", "Montage"},
+        {"zh_CN", "HDR", "《?人类发展报告》?", "HDR"},
+        {"zh_CN", "SDR", "特别提款权", "SDR"},
+        {"zh_CN", "IMF", "(国际)?货币基金(组织)?", "IMF"},
+        {"zh_CN", "Montage", "蒙太奇|蒙塔奇|蒙奇", "Montage"},
+    };
+    return names;
+}
+
+// What is wrong with a translation's words, whatever Qt Linguist makes of its signs: a name it does not keep, or a word
+// never to be said.
+QStringList wordProblems(const QString& source, const QString& translation, const QString& language) {
+    QStringList out;
+    for (const QString& name : keptNames())
+        if (source.contains(name) && !holdsName(translation, name) && namesIn(source, name) > 0)
+            out << QStringLiteral("Translation does not keep the name %1.").arg(name);
+    for (const WordRule& r : neverSaid()) {
+        if (language != QLatin1String(r.language)) continue;
+        const QRegularExpressionMatch said = ruleExpression(r.word).match(translation);
+        if (said.hasMatch() && (!*r.source || ruleExpression(r.source).match(source).hasMatch()))
+            out << QStringLiteral("Translation says \"%1\", which it never should here.").arg(said.captured());
+    }
+    return out;
+}
+
+// What of those can be put right in place.
+void repairWords(const QString& source, QString& text, const QString& language) {
+    for (const QString& name : keptNames()) {
+        const qsizetype wanted = source.contains(name) && !holdsName(text, name) ? namesIn(source, name) : 0;
+        if (wanted == 0) continue;
+        QString put = text;
+        qsizetype done = 0;
+        for (const WordRule& r : translatedNames()) {
+            if (language != QLatin1String(r.language) || name != QLatin1String(r.source)) continue;
+            const QRegularExpression re = ruleExpression(r.word);
+            for (auto hit = re.match(put); hit.hasMatch(); hit = re.match(put, hit.capturedStart() + qsizetype(std::strlen(r.instead)))) {
+                if (hit.captured() == QLatin1String(r.instead)) continue;
+                put.replace(hit.capturedStart(), hit.capturedLength(), QLatin1String(r.instead));
+                ++done;
+            }
+        }
+        if (done == wanted) text = put;
+    }
+    for (const WordRule& r : neverSaid())
+        if (r.instead && language == QLatin1String(r.language) && ruleExpression(r.source).match(source).hasMatch())
+            text.replace(ruleExpression(r.word), QString::fromUtf8(r.instead));
+}
+
+// Whether a text in a script whose letters join has its accelerator on one of them.
+bool acceleratorBreaksWord(const QString& text, const QString& language) {
+    const qsizetype at = acceleratorAt(text);
+    return at >= 0 && joinedScript(language) && text[at + 1].unicode() >= 128;
+}
+
+// The source's accelerator put on a translation without one: on its first letter, or after it in brackets (where one
+// that breaks a word goes too).
 void putAccelerator(const QString& source, QString& core, const QString& language) {
     const qsizetype at = acceleratorAt(source);
-    if (at < 0 || acceleratorAt(core) >= 0) return;
+    if (at < 0) return;
+    if (acceleratorBreaksWord(core, language)) core.remove(acceleratorAt(core), 1);
+    if (acceleratorAt(core) >= 0) return;
     const QChar key = source[at + 1];
     if (acceleratorAfter(language) && key.unicode() < 128 && key.isLetterOrNumber()) {
-        core += QStringLiteral("(&") + key.toUpper() + ')';
+        core += (joinedScript(language) ? QStringLiteral(" (&") : QStringLiteral("(&")) + key.toUpper() + ')';
     } else {
         const auto letter = std::find_if(core.begin(), core.end(), [](QChar c) { return c.isLetterOrNumber(); });
         if (letter != core.end()) core.insert(letter - core.begin(), '&');
     }
 }
 
+// What of those can be put right mechanically: the accelerator, the ending punctuation, the surrounding whitespace.
+// False when the text still fails (its place markers, or a word it may not say).
 bool repaired(const QString& source, QString& translation, const QString& language) {
     QString core = translation.trimmed();
     if (core.isEmpty()) return false;
+    repairWords(source, core, language);
     putAccelerator(source, core, language);
     if (acceleratorAt(source) < 0)
         for (qsizetype at = acceleratorAt(core); at >= 0; at = acceleratorAt(core)) core.remove(at, 1);
@@ -341,7 +567,7 @@ bool repaired(const QString& source, QString& translation, const QString& langua
         if (!cut.isEmpty()) core = cut + endingIn(source, language) + core.mid(suffix);
     }
     translation = leadingSpace(source) + core + trailingSpace(source);
-    return problems(source, translation).isEmpty();
+    return problems(source, translation).isEmpty() && wordProblems(source, translation, language).isEmpty();
 }
 
 }  // namespace
@@ -712,13 +938,15 @@ std::vector<InterfaceIssue> checkInterfaceTranslation(const std::string& ts) {
     std::vector<InterfaceIssue> out;
     std::vector<Message> msgs;
     if (!parse(ts, msgs, nullptr)) return {{std::string(), std::string(), std::string(), -1, false, "The file cannot be read."}};
+    const QString language = QString::fromStdString(languageOf(ts));
     for (const Message& m : msgs) {
         if (m.vanished) continue;
         const QString source = QString::fromStdString(m.source);
         std::vector<std::string> texts = m.numerus ? m.forms : std::vector<std::string>{unescape(m.translation)};
         for (size_t f = 0; f < texts.size(); ++f) {
             if (texts[f].empty()) continue;  // (not translated: nothing to check)
-            for (const QString& problem : problems(source, QString::fromStdString(texts[f])))
+            const QString text = QString::fromStdString(texts[f]);
+            for (const QString& problem : problems(source, text) + wordProblems(source, text, language))
                 out.push_back({m.context, m.source, texts[f], m.numerus ? int(f) : -1, !m.unfinished, problem.toStdString()});
         }
     }
@@ -747,7 +975,8 @@ bool repairInterfaceDrafts(const std::string& ts, std::string& out, InterfaceRep
             }
             if (!t.empty() && garbledDraft(m.source, f.toStdString())) {
                 failed = changed = true;
-            } else if (!t.empty() && !problems(source, f).isEmpty()) {
+            } else if (!t.empty() && (!problems(source, f).isEmpty() || !wordProblems(source, f, language).isEmpty() ||
+                                      acceleratorBreaksWord(f, language))) {
                 failed = failed || !repaired(source, f, language);
                 changed = true;
             }
@@ -915,7 +1144,7 @@ bool applyInterfaceReview(const std::string& ts, const std::string& sheet, std::
         text = text.trimmed();
         putAccelerator(source, text, language);
         text = leadingSpace(source) + text + trailingSpace(source);
-        const QStringList wrong = problems(source, text);
+        const QStringList wrong = problems(source, text) + wordProblems(source, text, language);
         if (!wrong.isEmpty()) {
             reject(row, wrong.join(' ').toStdString());
             rv.rejected = true;
@@ -960,12 +1189,90 @@ bool applyInterfaceReview(const std::string& ts, const std::string& sheet, std::
     return true;
 }
 
+bool applyMainWords(const std::string& ts, const std::string& table, std::string& out, MainWordsStats* stats, std::string* error) {
+    std::vector<Message> msgs;
+    if (!parse(ts, msgs, error)) return false;
+    const auto rows = csvRows(table);
+    std::map<std::string, size_t> column;
+    if (!rows.empty())
+        for (size_t c = 0; c < rows[0].size(); ++c) column[QString::fromStdString(rows[0][c]).trimmed().toStdString()] = c;
+    if (!column.count("Context") || !column.count("English")) {
+        if (error) *error = "the table has no Context and English columns";
+        return false;
+    }
+    MainWordsStats st;
+    st.rows = int(rows.size()) - 1;
+    out = ts;
+    const std::string code = languageOf(ts);
+    const QString language = QString::fromStdString(code);
+    st.language = column.count(code) > 0;
+    if (!st.language) {
+        if (stats) *stats = st;
+        return true;
+    }
+    auto cell = [&](const std::vector<std::string>& row, const std::string& name) {
+        const size_t c = column.at(name);
+        return c < row.size() ? row[c] : std::string();
+    };
+    std::map<std::pair<std::string, std::string>, size_t> byText;  // (context, English) -> row
+    std::vector<int> uses(rows.size(), 0);
+    auto problem = [&](size_t r, const std::string& why) {
+        const std::string context = cell(rows[r], "Context");
+        st.problems.push_back((context.empty() ? std::string() : context + " | ") + cell(rows[r], "English") + ": " + why);
+    };
+    for (size_t r = 1; r < rows.size(); ++r)
+        if (!byText.emplace(std::make_pair(cell(rows[r], "Context"), cell(rows[r], "English")), r).second) {
+            problem(r, "the table has this row twice");
+            uses[r] = -1;
+        }
+    std::vector<std::pair<size_t, std::string>> edits;  // (message, its new element)
+    std::set<size_t> unusable;
+    for (size_t i = 0; i < msgs.size(); ++i) {
+        const Message& m = msgs[i];
+        if (m.vanished) continue;
+        auto it = byText.find({m.context, m.source});
+        if (it == byText.end()) it = byText.find({std::string(), m.source});
+        if (it == byText.end()) continue;
+        const size_t r = it->second;
+        ++uses[r];
+        const QString source = QString::fromStdString(m.source);
+        QString text = QString::fromStdString(cell(rows[r], code)).trimmed();
+        if (text.isEmpty() || unusable.count(r)) continue;
+        putAccelerator(source, text, language);
+        text = leadingSpace(source) + text + trailingSpace(source);
+        QStringList wrong = problems(source, text) + wordProblems(source, text, QString::fromStdString(code));
+        if (m.numerus) wrong = {QStringLiteral("A plural has more than one form: the table holds none.")};
+        else if (wrong.isEmpty() && garbledDraft(m.source, text.toStdString())) wrong = {QStringLiteral("The translation is garbled.")};
+        if (!wrong.isEmpty()) {
+            problem(r, wrong.join(' ').toStdString());
+            unusable.insert(r);
+            continue;
+        }
+        ++st.texts;
+        if (unescape(m.translation) == text.toStdString()) continue;
+        if (!m.unfinished) {
+            st.checked.push_back(m.context + " | " + m.source + ": " + unescape(m.translation) + " (the table: " + text.toStdString() + ")");
+            continue;
+        }
+        edits.push_back({i, translationElement(m, {text}, false, indentAt(ts, m.elementStart))});
+        ++st.written;
+    }
+    for (size_t r = 1; r < rows.size(); ++r)
+        if (uses[r] == 0) problem(r, "no such text in the interface");
+    for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
+        const Message& m = msgs[it->first];
+        out.replace(m.elementStart, m.elementEnd - m.elementStart, it->second);
+    }
+    if (stats) *stats = st;
+    return true;
+}
+
 std::vector<std::string> engineInterfaceTexts() {
     std::set<std::string> texts;
     auto add = [&](const std::string& t) {
         if (std::any_of(t.begin(), t.end(), [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); })) texts.insert(t);
     };
-    for (const EffectInfo& e : effectCatalog()) {
+    auto addEffect = [&](const EffectInfo& e) {
         add(e.displayName);
         add(e.group);
         for (const ParamInfo& p : e.params) {
@@ -978,7 +1285,9 @@ std::vector<std::string> engineInterfaceTexts() {
             if (sp.kind == StringKind::Choice) for (const std::string& c : sp.choices) add(c);
             if (sp.kind == StringKind::Track && !sp.choices.empty()) add(sp.choices.front());
         }
-    }
+    };
+    for (const EffectInfo& e : effectCatalog()) addEffect(e);
+    addEffect(maskInfo());  // (every effect's mask)
     // (a Parametric EQ's band types and slopes, shown in its bands' settings; and the settings' names, the numbered
     // bands' as patterns, "Band %1 (Hz)", which app/Language.h engine() fills in)
     for (const std::string& t : eqBandTypes()) add(t);
@@ -1002,6 +1311,47 @@ std::vector<std::string> engineInterfaceTexts() {
     for (const ExportPreset& p : exportPresetsOfEveryBuild()) add(p.name), add(p.description);
     for (const std::string& c : exrCompressions()) add(exrCompressionLabel(c));
     for (int k = kAdrToRecord; k <= kAdrOmitted; ++k) add(adrStatusName(k));
+    // Names that projects, scripts and the agent link keep in English and the interface shows in its own language.
+    add("Default");  // (a clip with no label of its own)
+    for (int i = 0; i < labelCount(); ++i) add(labelName(i));
+    add(kDefaultAlbum);
+    for (int k = 0; k < kAutomationModes; ++k) add(automationModeName(AutomationMode(k)));
+    for (MergeSide s : {MergeSide::Mine, MergeSide::Theirs, MergeSide::Both}) add(mergeSideName(s));
+    for (auto k : {MergeChange::Added, MergeChange::Removed, MergeChange::Changed}) add(mergeChangeKindName(k));
+    for (const std::string& l : dmeLanguages()) add(dmeLanguageName(l));
+    // (the names of nodes not named: "Mask %1")
+    auto addNode = [&](std::string name) { add(name.replace(name.find('0'), 1, "%1")); };
+    for (const std::string& kind : compositeNodeKinds()) {
+        CompositeNode n;
+        n.kind = kind, n.key = 0;
+        addNode(compositeNodeName(n));
+    }
+    for (const char* kind : {"corrector", "parallel", "layer", "key_mixer", "splitter", "combiner", "compound", "matte"}) {
+        GradeNode n;
+        n.kind = kind, n.key = 0;
+        addNode(gradeNodeName(n));
+    }
+    for (const edit::SpeedRampPreset& r : edit::speedRampPresets()) add(r.name), add(r.description);
+    for (PaperworkList l : {PaperworkList::CueSheet, PaperworkList::DialogueList, PaperworkList::AsBroadcast, PaperworkList::Ccsl}) add(paperworkListName(l));
+    for (const MediaField& f : mediaFields()) {
+        add(f.label);
+        for (const RuleOp& o : ruleOps(f.type)) add(o.label);
+    }
+    for (AnimationSlot slot : {AnimationSlot::In, AnimationSlot::Out, AnimationSlot::Combo})
+        for (const AnimationPreset& a : animationPresets(slot)) add(a.name);
+    for (AudioRole r : {AudioRole::Dialogue, AudioRole::Music, AudioRole::Effects, AudioRole::Silence}) add(audioRoleName(r));
+    for (const CaptionLook& l : captionLooks()) add(l.name);
+    for (const std::string& t : captionPlaceNames()) add(t);
+    for (const std::string& t : captionIssueTexts()) add(t);
+    for (const FilmGauge& g : filmGauges()) add(g.name);
+    for (ChangeKind k : {ChangeKind::Added, ChangeKind::Removed, ChangeKind::Trimmed, ChangeKind::Moved, ChangeKind::Changed}) add(changeKindName(k));
+    for (CutEventKind k : {CutEventKind::Same, CutEventKind::Moved, CutEventKind::Inserted, CutEventKind::Extended, CutEventKind::Deleted, CutEventKind::Trimmed})
+        add(cutEventName(k));
+    for (ConformVerdict v : {ConformVerdict::Matches, ConformVerdict::Reframed, ConformVerdict::Slipped, ConformVerdict::OtherTake, ConformVerdict::Missing, ConformVerdict::NoMatch})
+        add(conformVerdictName(v));
+    for (const std::string& n : intelligibilityPresetNames()) add(n);
+    for (const TranslationLanguage& l : translationLanguages()) add(l.name);
+    for (const CloneLanguage& l : voiceCloneLanguages()) add(l.name);
     return {texts.begin(), texts.end()};
 }
 

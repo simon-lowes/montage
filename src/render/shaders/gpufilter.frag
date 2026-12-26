@@ -1,4 +1,7 @@
 #version 440
+// (Loops whose length is known only as they run are marked [[dont_unroll]]: Direct3D's compiler never need try to unroll
+// one, cannot, and refuse the whole shader, which leaves Windows without the GPU compositor.)
+#extension GL_EXT_control_flow_attributes : require
 // A pass of an effect that reads beyond its own pixel, on a layer at its source size, as render/Processing and
 // render/VideoFx do it on the CPU (premultiplied colour throughout):
 //   1  a box blur along a row (p[1].y 0) or a column (1) of radius p[1].x, edges clamped, in the channels p[2] says
@@ -79,6 +82,18 @@ layout(binding = 2) uniform sampler2D extra;   // RGBA32F: what an earlier pass 
 layout(binding = 5) uniform sampler2D table;   // RGBA32F: the pass's table, rows as its mode says
 
 float clamp01(float v) { return v > 0.0 ? min(v, 1.0) : 0.0; }
+// The angle of (x, y), as the CPU's atan2 gives it, within 1e-7. Direct3D's compiler works atan out within 1e-5 and asin
+// within 1e-4, which shows where a picture turns on the angle sharply.
+float angleOf(float y, float x) {
+    const float ax = abs(x), ay = abs(y), most = max(ax, ay);
+    if (most == 0.0) return 0.0;
+    const float a = min(ax, ay) / most, s = a * a;
+    float r = a + a * s * (-0.3333314528 + s * (0.1999355085 + s * (-0.1420889944 + s * (0.1065626393 + s * (-0.0752896400 +
+              s * (0.0429096138 + s * (-0.0161657367 + s * 0.0028662257)))))));
+    if (ay > ax) r = 1.5707963267949 - r;
+    if (x < 0.0) r = 3.14159265358979 - r;
+    return y < 0.0 ? -r : r;
+}
 float smoothstepCpu(float e0, float e1, float x) {
     if (e1 == e0) return x < e0 ? 0.0 : 1.0;
     float t = clamp01((x - e0) / (e1 - e0));
@@ -314,7 +329,7 @@ float valueNoise(float x, float y, float z, uint seed) {
 }
 float fbm(float x, float y, float z, int octaves, uint seed) {
     float sum = 0.0, amp = 1.0, norm = 0.0, f = 1.0;
-    for (int o = 0; o < octaves; ++o) {
+    [[dont_unroll]] for (int o = 0; o < octaves; ++o) {
         sum += amp * valueNoise(x * f, y * f, z * f + float(o) * 17.31, seed + uint(o) * 101u);
         norm += amp;
         amp *= 0.5;
@@ -433,7 +448,7 @@ vec4 shapePaint(int at, float x, float y) {
     }
     const int n = int(h.z), s0 = int(h.w);
     if (!(t > tableTexel(s0).x)) return tableTexel(s0 + 1);
-    for (int i = 1; i < n; ++i) {
+    [[dont_unroll]] for (int i = 1; i < n; ++i) {
         const float p0 = tableTexel(s0 + 2 * (i - 1)).x, p1 = tableTexel(s0 + 2 * i).x;
         if (t < p1) {
             const float f = (t - p0) / (p1 - p0);
@@ -450,8 +465,8 @@ vec3 glareLight(int gx, int gy, int f, float threshold) {
     const ivec2 full = textureSize(orig, 0);
     vec3 sum = vec3(0.0);
     int n = 0;
-    for (int y = gy * f; y < min(full.y, (gy + 1) * f); ++y)
-        for (int x = gx * f; x < min(full.x, (gx + 1) * f); ++x) {
+    [[dont_unroll]] for (int y = gy * f; y < min(full.y, (gy + 1) * f); ++y)
+        [[dont_unroll]] for (int x = gx * f; x < min(full.x, (gx + 1) * f); ++x) {
             const vec4 q = texelFetch(orig, ivec2(x, y), 0);
             const float l = q.a > 0.0 ? lumaOf(q) / q.a : 0.0;
             if (!isinf(l) && !isnan(l) && l > threshold) sum += q.rgb * ((l - threshold) / l);
@@ -475,11 +490,10 @@ float rgcDistance(float dist, float lim, float thr, bool inverse) {
     return thr + scl * pow(-(q / (q - 1.0)), 1.0 / pwr);
 }
 
-void main() {
-    const ivec2 xy = ivec2(gl_FragCoord.xy);
-    const ivec2 size = textureSize(srcTex, 0);
-    const int mode = int(p[0].x);
-    const vec4 px = texelFetch(srcTex, xy, 0);
+// main() in four parts, each true when the mode was one of its own: Direct3D keeps what follows a return inside it, 64 deep
+// at most, and refuses every loop beyond that (an error about unrolling: X3511 or X3531). A new mode goes into a part with
+// room (test_gpu_shaders counts).
+bool drawnFirst(ivec2 xy, ivec2 size, int mode, vec4 px) {
     if (mode == 72) {
         vec4 c = px;
         if (p[1].x > 0.5 && c.a > 0.0) {
@@ -490,12 +504,12 @@ void main() {
             }
         }
         fragColor = c * p[1].y;
-        return;
+        return true;
     }
     if (mode == 54) {
         if (px.a <= 0.0) {
             fragColor = px;
-            return;
+            return true;
         }
         const int tf = int(p[1].x);
         const vec3 l = linearOf(tf, px.rgb / px.a);
@@ -506,7 +520,7 @@ void main() {
             for (int k = 0; k < 3; ++k) c[k] = ach - rgcDistance((ach - c[k]) / abs(ach), lim[k], thr[k], p[1].y > 0.5) * abs(ach);
         }
         fragColor = vec4(codeOf(tf, vec3(dot(p[5].xyz, c), dot(p[6].xyz, c), dot(p[7].xyz, c))) * px.a, px.a);
-        return;
+        return true;
     }
     if (mode == 1) {
         const int r = int(p[1].x);
@@ -514,42 +528,42 @@ void main() {
         const int n = column ? size.y : size.x;
         const int at = column ? xy.y : xy.x;
         vec4 acc = vec4(0.0);
-        for (int i = -r; i <= r; ++i) {
+        [[dont_unroll]] for (int i = -r; i <= r; ++i) {
             const int k = clamp(at + i, 0, n - 1);
             acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
         }
         const vec4 blurred = acc * (1.0 / float(2 * r + 1));
         fragColor = mix(px, blurred, greaterThan(p[2], vec4(0.5)));
-        return;
+        return true;
     }
     if (mode == 2) {
         const int taps = int(p[1].y);
         vec4 acc = vec4(0.0);
-        for (int k = 0; k < taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k < taps; ++k) {
             const float s = (float(k) / float(taps - 1) - 0.5) * p[1].x;
             acc += bilinear(size, float(xy.x) + 0.5 + p[1].z * s, float(xy.y) + 0.5 + p[1].w * s);
         }
         fragColor = acc / float(taps);
-        return;
+        return true;
     }
     if (mode == 3) {
         const vec4 o = texelFetch(orig, xy, 0);
         const float top = max(o.a, 1e-6) * 4.0;
         vec3 v = o.rgb + p[1].x * (o.rgb - px.rgb);
         fragColor = vec4(clamp(v, vec3(0.0), vec3(top)), o.a);
-        return;
+        return true;
     }
     if (mode == 4) {
         const float a = px.a;
         const float l = a > 0.0 ? (0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b) / a : 0.0;
         const float k = l > p[1].x ? (l - p[1].x) / max(1e-4, 1.0 - p[1].x) : 0.0;
         fragColor = px * k;
-        return;
+        return true;
     }
     if (mode == 5) {
         const vec4 o = texelFetch(orig, xy, 0);
         fragColor = vec4(o.rgb + px.rgb * p[1].x, min(1.0, o.a + px.a * p[1].x));
-        return;
+        return true;
     }
     if (mode == 6) {
         const float cx = float(size.x) * 0.5, cy = float(size.y) * 0.5;
@@ -558,18 +572,18 @@ void main() {
         const float d = sqrt(dx * dx + dy * dy) / norm;
         const float k = 1.0 - p[1].x * smoothstepCpu(p[1].y - p[1].z * 0.5, p[1].y + p[1].z * 0.5, d);
         fragColor = vec4(px.rgb * k, px.a);
-        return;
+        return true;
     }
     if (mode == 7) {
         const float a = px.a, n = p[1].x;
         if (a <= 0.0) {
             fragColor = px;
-            return;
+            return true;
         }
         vec3 o;
         for (int c = 0; c < 3; ++c) o[c] = floor(clamp(px[c] / a, 0.0, 1.0) * n + 0.5) / n * a;
         fragColor = vec4(o, a);
-        return;
+        return true;
     }
     if (mode == 8) {
         const float want = p[1].x, have = float(size.x) / float(max(1, size.y)), op = p[1].y;
@@ -582,7 +596,7 @@ void main() {
             bar = xy.x < b || xy.x >= size.x - b;
         }
         fragColor = bar ? vec4(px.rgb * (1.0 - op), px.a * (1.0 - op) + op) : px;
-        return;
+        return true;
     }
     if (mode == 9) {
         const int m = int(p[1].x), w = size.x, h = size.y;
@@ -593,7 +607,7 @@ void main() {
         else if (m == 2) write = xy.y >= h / 2, s.y = h - 1 - xy.y;
         else write = xy.y < h / 2, s.y = h - 1 - xy.y;
         fragColor = write ? texelFetch(srcTex, s, 0) : px;
-        return;
+        return true;
     }
     if (mode == 10) {
         // (separable: the cell's span along the row, then those along the column)
@@ -602,9 +616,9 @@ void main() {
         const int at = column ? xy.y : xy.x, n = column ? size.y : size.x;
         const int b = at / s * s, e = min(n, b + s);
         vec4 acc = vec4(0.0);
-        for (int k = b; k < e; ++k) acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
+        [[dont_unroll]] for (int k = b; k < e; ++k) acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
         fragColor = acc / float(e - b);
-        return;
+        return true;
     }
     if (mode == 11) {
         const float cx = float(size.x) / 2.0, cy = float(size.y) / 2.0, k = p[1].x / sqrt(cx * cx + cy * cy);
@@ -612,13 +626,13 @@ void main() {
         const vec4 r = bilinear(size, cx + ox / (1.0 + k), cy + oy / (1.0 + k));
         const vec4 b = bilinear(size, cx + ox / (1.0 - k), cy + oy / (1.0 - k));
         fragColor = vec4(r.r, px.g, b.b, max(px.a, max(r.a, b.a)));
-        return;
+        return true;
     }
     if (mode == 12) {
         const float a = px.a;
         if (a <= 0.0) {
             fragColor = px;
-            return;
+            return true;
         }
         const uint frame = uint(p[2].x) + uint(p[2].y) * 65536u;
         const bool colour = p[1].y > 0.5, keep = p[1].z > 0.5;
@@ -630,11 +644,11 @@ void main() {
             o[c] = v * a;
         }
         fragColor = vec4(o, a);
-        return;
+        return true;
     }
     if (mode == 21) {
         fragColor = px.a >= p[1].x ? vec4(px.rgb / px.a, 1.0) : vec4(0.0);
-        return;
+        return true;
     }
     if (mode == 22) {
         float sw = 0.0;
@@ -651,13 +665,13 @@ void main() {
                 acc += v.a * v.rgb;
             }
         fragColor = vec4(sw > 0.0 ? acc / sw : vec3(0.0), sw / float(max(1, n)));
-        return;
+        return true;
     }
     if (mode == 23) {
         const vec4 f = texelFetch(extra, xy, 0);
         if (f.a >= 1.0) {
             fragColor = f;
-            return;
+            return true;
         }
         const float cy = clamp((float(xy.y) + 0.5) / 2.0 - 0.5, 0.0, float(size.y - 1));
         const float cx = clamp((float(xy.x) + 0.5) / 2.0 - 0.5, 0.0, float(size.x - 1));
@@ -666,12 +680,12 @@ void main() {
         const vec3 up = (texelFetch(srcTex, ivec2(i0, j0), 0).rgb * (1.0 - a) + texelFetch(srcTex, ivec2(i1, j0), 0).rgb * a) * (1.0 - b) +
                         (texelFetch(srcTex, ivec2(i0, j1), 0).rgb * (1.0 - a) + texelFetch(srcTex, ivec2(i1, j1), 0).rgb * a) * b;
         fragColor = vec4(f.a * f.rgb + (1.0 - f.a) * up, f.a);
-        return;
+        return true;
     }
     if (mode == 24) {
         if (((xy.x + xy.y) & 1) != int(p[1].x) || px.a >= 1.0) {
             fragColor = px;
-            return;
+            return true;
         }
         vec3 sum = vec3(0.0);
         int n = 0;
@@ -680,16 +694,16 @@ void main() {
         if (xy.y > 0) sum += texelFetch(srcTex, xy - ivec2(0, 1), 0).rgb, ++n;
         if (xy.y + 1 < size.y) sum += texelFetch(srcTex, xy + ivec2(0, 1), 0).rgb, ++n;
         fragColor = n == 0 ? px : vec4(sum / float(n), px.a);
-        return;
+        return true;
     }
     if (mode == 25) {
         const vec4 o = texelFetch(orig, xy, 0);
         if (o.a >= p[1].x || o.a <= 0.0 || texelFetch(table, ivec2(0, 0), 0).a <= 0.0) {
             fragColor = o;
-            return;
+            return true;
         }
         fragColor = vec4(o.rgb + (px.rgb * o.a - o.rgb) * p[1].y, o.a);
-        return;
+        return true;
     }
     if (mode == 26) {
         // Each pixel from where the warp says, bilinear (or left as it was where the warp does not reach)
@@ -701,7 +715,7 @@ void main() {
             const float dx = p[1].y, dy = p[1].z, height = p[1].w;
             const float s = 6.283185307179586 * (x * dx + y * dy) / p[2].x + p[2].y;
             float w = sin(s);
-            if (int(p[2].z) == 1) w = asin(clamp(w, -1.0, 1.0)) * 2.0 / 3.14159265358979;
+            if (int(p[2].z) == 1) w = angleOf(w, sqrt(max(0.0, 1.0 - w * w))) * 2.0 / 3.14159265358979;
             else if (int(p[2].z) == 2) w = tanh(6.0 * w) / tanh(6.0);
             sx = x + dy * height * w;
             sy = y - dx * height * w;
@@ -709,7 +723,7 @@ void main() {
             const float cx = p[2].x, cy = p[2].y, R = p[2].z, rx = x - cx, ry = y - cy, r = sqrt(rx * rx + ry * ry);
             if (r >= R || (kind != 1 && r < 1e-9)) {
                 fragColor = px;
-                return;
+                return true;
             }
             if (kind == 1) {
                 const float a = -p[2].w * (1.0 - r / R) * (1.0 - r / R), c = cos(a), s = sin(a);
@@ -747,12 +761,12 @@ void main() {
             const float w = dot(p[4].xyz, vec3(x, y, 1.0));
             if (abs(w) < 1e-12) {
                 fragColor = vec4(0.0);
-                return;
+                return true;
             }
             const float u = dot(p[2].xyz, vec3(x, y, 1.0)) / w, v = dot(p[3].xyz, vec3(x, y, 1.0)) / w;
             if (u < 0.0 || v < 0.0 || u > 1.0 || v > 1.0) {
                 fragColor = vec4(0.0);
-                return;
+                return true;
             }
             sx = u * float(size.x);
             sy = v * float(size.y);
@@ -765,16 +779,20 @@ void main() {
             sy = cy + ny * f * norm;
             if (!(sx >= 0.0 && sy >= 0.0 && sx <= float(size.x) && sy <= float(size.y))) {
                 fragColor = vec4(0.0);
-                return;
+                return true;
             }
             edge = 0;
         }
         fragColor = sampleEdge(size, sx, sy, edge);
-        return;
+        return true;
     }
+    return false;
+}
+
+bool drawnSecond(ivec2 xy, ivec2 size, int mode, vec4 px) {
     if (mode >= 27 && mode <= 30 && px.a <= 0.0) {
         fragColor = px;  // (nothing there to style)
-        return;
+        return true;
     }
     if (mode == 27) {
         // Find Edges: Sobel, each colour on its own, on straight colour, edges clamped
@@ -794,7 +812,7 @@ void main() {
             o[c] = (e + (px[c] / a - e) * p[1].y) * a;
         }
         fragColor = vec4(o, a);
-        return;
+        return true;
     }
     if (mode == 28) {
         // Emboss: grey, raised where the picture brightens towards the light (p[1] the light's offset, contrast, blend)
@@ -802,7 +820,7 @@ void main() {
         const vec4 lit = sampleEdge(size, x + p[1].x, y + p[1].y, 1), shade = sampleEdge(size, x - p[1].x, y - p[1].y, 1);
         const float v = clamp(0.5 + p[1].z * (lumaOf(lit) - lumaOf(shade)), 0.0, 1.0);
         fragColor = vec4((v + (px.rgb / a - v) * p[1].w) * a, a);
-        return;
+        return true;
     }
     if (mode == 29) {
         // Halftone: p[1] the cell, colour; p[2] the cos and sin of the cyan and magenta screens, p[3] the yellow's and black's
@@ -814,14 +832,14 @@ void main() {
             const float v = 1.0 - halftoneDot(size, x, y, p[3].z, p[3].w, -1);
             fragColor = vec4(vec3(v * a), a);
         }
-        return;
+        return true;
     }
     if (mode == 30) {
         // Duotone: p[1].xyz the shadows' colour, p[2].xyz the highlights', p[1].w the mix
         const float a = px.a, l = clamp(lumaOf(px) / a, 0.0, 1.0);
         const vec3 v = p[1].xyz + (p[2].xyz - p[1].xyz) * l;
         fragColor = vec4(px.rgb + (v * a - px.rgb) * p[1].w, a);
-        return;
+        return true;
     }
     if (mode == 31) {
         // VHS: p[1] amount, bleed, noise; p[2] softness, the seed's low and high 16 bits, the bleed's taps; p[3].x the
@@ -832,14 +850,14 @@ void main() {
         const float a = here.a;
         if (a <= 0.0) {
             fragColor = here;
-            return;
+            return true;
         }
         const float amount = p[1].x, bleed = p[1].y, soft = p[2].x;
         const vec4 l0 = sampleEdge(size, sx - soft, y, 1), l1 = sampleEdge(size, sx + soft, y, 1);
         float l = (lumaOf(here) * 2.0 + lumaOf(l0) + lumaOf(l1)) / 4.0 / a;
         float cb = 0.0, cr = 0.0, wsum = 0.0;
         const int taps = int(p[2].w);
-        for (int k = 0; k <= 2 * taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k <= 2 * taps; ++k) {
             const vec4 q = sampleEdge(size, sx - bleed * float(k) / float(taps), y, 1);
             const float qa = q.a > 0.0 ? q.a : 1.0, ql = lumaOf(q) / qa;
             cb += q.b / qa - ql, cr += q.r / qa - ql, wsum += 1.0;
@@ -854,7 +872,7 @@ void main() {
         const float sat = 1.0 - 0.2 * amount;
         const float r = l + cr * sat, b = l + cb * sat, g = (l - 0.2126 * r - 0.0722 * b) / 0.7152;
         fragColor = vec4(max(0.0, r * row.z) * a, max(0.0, g * row.z) * a, max(0.0, b * row.z) * a, a);
-        return;
+        return true;
     }
     if (mode == 32) {
         // Tilt-Shift's last step: the picture (orig) towards its blur (srcTex, when p[3].x) away from the band (p[1] its
@@ -871,7 +889,7 @@ void main() {
             o.rgb = max(vec3(0.0), l + (o.rgb - l) * p[2].w);
         }
         fragColor = o;
-        return;
+        return true;
     }
     if (mode == 33) {
         // Mesh Warp and Grid Warp (drawWarp): the triangles that may cover the pixel's tile, back to front, each drawing
@@ -887,7 +905,7 @@ void main() {
         const int first = int(list.x), n = int(list.y);
         const float x = float(xy.x) + 0.5, y = float(xy.y) + 0.5;
         vec4 o = vec4(0.0);
-        for (int i = 0; i < n; ++i) {
+        [[dont_unroll]] for (int i = 0; i < n; ++i) {
             const int at = tris + int(tableTexel(first + i).x) * 6;
             const vec4 vals = tableTexel(at + 3);
             const int own = int(vals.w);
@@ -906,14 +924,14 @@ void main() {
         }
         if (p[2].x > 0.0) o = mix(texelFetch(extra, xy, 0), o, 1.0 / (p[2].x + 1.0));
         fragColor = o;
-        return;
+        return true;
     }
     if (mode == 34) {
         // Depth Map and Depth Fog: towards the table's colour (xyz, straight) by its w, both worked out on the CPU from
         // the frame's depth
         const vec4 to = texelFetch(table, xy, 0);
         fragColor = vec4(px.rgb + (to.xyz * px.a - px.rgb) * to.w, px.a);
-        return;
+        return true;
     }
     if (mode == 35) {
         // Light Rays' light: what is above the threshold (p[1].x), tinted (p[2].xyz), no coverage of its own
@@ -921,7 +939,7 @@ void main() {
         const float l = a > 0.0 ? lumaOf(px) / a : 0.0;
         const float k = !isinf(l) && !isnan(l) && l > p[1].x ? (l - p[1].x) / l : 0.0;
         fragColor = vec4(k > 0.0 ? px.rgb * k * p[2].xyz : vec3(0.0), 0.0);
-        return;
+        return true;
     }
     if (mode == 36) {
         // One of its passes: eight samples (weights p[2..3]) along the line to the centre (p[1].xy), p[1].z apart,
@@ -933,7 +951,7 @@ void main() {
             acc += p[2 + j / 4][j % 4] * bilinear(size, x + (p[1].x - x) * f, y + (p[1].y - y) * f).rgb;
         }
         fragColor = vec4(acc, 0.0);
-        return;
+        return true;
     }
     if (mode == 37) {
         // The rays (srcTex) added to the picture (orig) by p[1].x; light shows on transparent areas too. With p[1].y,
@@ -955,7 +973,7 @@ void main() {
         }
         const vec3 add = rays * k;
         fragColor = vec4(o.rgb + add, min(1.0, o.a + max(add.r, max(add.g, add.b))));
-        return;
+        return true;
     }
     if (mode == 40) {
         // Shadows Block Rays' small copy: of the picture's (orig) pixels this one covers (the table's x of the column
@@ -964,14 +982,14 @@ void main() {
         const vec4 cols = texelFetch(table, ivec2(xy.x, 0), 0), rows = texelFetch(table, ivec2(xy.y, 0), 0);
         const int ax = int(cols.x), bx = int(cols.y), ay = int(rows.z), by = int(rows.w);
         float sum = 0.0;
-        for (int sy = ay; sy < by; ++sy)
-            for (int sx = ax; sx < bx; ++sx) {
+        [[dont_unroll]] for (int sy = ay; sy < by; ++sy)
+            [[dont_unroll]] for (int sx = ax; sx < bx; ++sx) {
                 const vec4 q = texelFetch(orig, ivec2(sx, sy), 0);
                 const float l = q.a > 0.0 ? lumaOf(q) / q.a : 0.0;
                 sum += isinf(l) || isnan(l) ? 1.0 : clamp(l / p[1].x, 0.0, 1.0);
             }
         fragColor = vec4(1.0 - p[1].y * (1.0 - sum / float((bx - ax) * (by - ay))), 0.0, 0.0, 0.0);
-        return;
+        return true;
     }
     if (mode == 41) {
         // The light let through to each of the small copy's pixels (srcTex, 40) from the centre's side: a step a pixel
@@ -982,7 +1000,7 @@ void main() {
         const float dx = p[1].x - x, dy = p[1].y - y, reach = sqrt(dx * dx + dy * dy) * len;
         const int steps = max(1, int(ceil(reach)));
         float logT = 0.0;
-        for (int j = 1; j <= steps; ++j) {
+        [[dont_unroll]] for (int j = 1; j <= steps; ++j) {
             const float f = len * float(j) / float(steps);
             const float qx = x + dx * f, qy = y + dy * f;
             if (!(qx >= 0.0 && qy >= 0.0 && qx < float(n.x) && qy < float(n.y))) break;
@@ -994,7 +1012,7 @@ void main() {
             logT += log(max(1e-4, v)) * (reach / float(steps)) * p[1].w;
         }
         fragColor = vec4(exp(logT), 0.0, 0.0, 0.0);
-        return;
+        return true;
     }
     if (mode == 39) {
         // Radial Blur: Zoom Blur's and Spin's taps, one every 1.5 px the smear reaches (up to 64), towards the centre and
@@ -1003,18 +1021,18 @@ void main() {
         const float d = sqrt(fx * fx + fy * fy), zr = p[1].z * d, sr = p[1].w * d;
         const int taps = clamp(int(sqrt(zr * zr + sr * sr) / 1.5) + 1, 1, 64);
         vec4 acc = vec4(0.0);
-        for (int k = 0; k < taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k < taps; ++k) {
             const float f = taps > 1 ? float(k) / float(taps - 1) : 0.0;
             const float sc = 1.0 - p[1].z * f, ang = taps > 1 ? p[1].w * (f - 0.5) : 0.0;
             const float cs = cos(ang), sn = sin(ang);
             acc += bilinear(size, p[1].x + (fx * cs - fy * sn) * sc, p[1].y + (fx * sn + fy * cs) * sc);
         }
         fragColor = acc / float(taps);
-        return;
+        return true;
     }
     if (mode == 45) {
         fragColor = vec4(0.0);
-        return;
+        return true;
     }
     if (mode == 42) {
         // A tile's light above the threshold (p[1].x) at the glare's size (each its picture's pixels shrunk p[1].y times
@@ -1022,29 +1040,29 @@ void main() {
         const int f = int(p[1].y), tx = int(p[1].z), ty = int(p[1].w);
         if (xy.x >= int(p[2].x) || xy.y >= int(p[2].y)) {
             fragColor = vec4(0.0);
-            return;
+            return true;
         }
         fragColor = vec4(glareLight(tx + xy.x, ty + xy.y, f, p[1].x), 0.0);
-        return;
+        return true;
     }
     if (mode == 70) {
         // Whether any of a row's light (as 42 has it) in tile p[2].x wide is more than nothing: 1 or 0
         const int f = int(p[1].y), T = int(p[2].x), GW = int(p[2].y);
         float lit = 0.0;
-        for (int gx = xy.x * T; gx < min(GW, (xy.x + 1) * T) && lit == 0.0; ++gx) {
+        [[dont_unroll]] for (int gx = xy.x * T; gx < min(GW, (xy.x + 1) * T) && lit == 0.0; ++gx) {
             const vec3 l = glareLight(gx, xy.y, f, p[1].x);
             if (l.r > 0.0 || l.g > 0.0 || l.b > 0.0) lit = 1.0;
         }
         fragColor = vec4(lit, 0.0, 0.0, 0.0);
-        return;
+        return true;
     }
     if (mode == 71) {
         // Whether any row of the tile (70's, srcTex) is
         const int T = int(p[2].x), GH = int(p[2].z);
         float lit = 0.0;
-        for (int gy = xy.y * T; gy < min(GH, (xy.y + 1) * T); ++gy) lit = max(lit, texelFetch(srcTex, ivec2(xy.x, gy), 0).r);
+        [[dont_unroll]] for (int gy = xy.y * T; gy < min(GH, (xy.y + 1) * T); ++gy) lit = max(lit, texelFetch(srcTex, ivec2(xy.x, gy), 0).r);
         fragColor = vec4(lit, 0.0, 0.0, 0.0);
-        return;
+        return true;
     }
     if (mode == 43) {
         // A stage of a transform, M (p[1].x) along rows (p[1].z 0) or columns (1), forward or inverse (p[1].w): pairs
@@ -1060,7 +1078,7 @@ void main() {
         if (p[1].w > 0.5) w.y = -w.y;
         const vec4 v = vec4(b.x * w.x - b.y * w.y, b.x * w.y + b.y * w.x, b.z * w.x - b.w * w.y, b.z * w.y + b.w * w.x);
         fragColor = r < ns ? a + v : a - v;
-        return;
+        return true;
     }
     if (mode == 44) {
         // Through the kernel: red and green parted by the transform's symmetry, each by its own spectrum, blue by its
@@ -1074,8 +1092,12 @@ void main() {
         const vec2 gs = vec2(green.x * s01.z - green.y * s01.w, green.x * s01.w + green.y * s01.z);
         const vec2 bs = vec2(x.z * s2.x - x.w * s2.y, x.z * s2.y + x.w * s2.x);
         fragColor = vec4(rs.x - gs.y, rs.y + gs.x, bs.x, bs.y);  // red + i green
-        return;
+        return true;
     }
+    return false;
+}
+
+bool drawnThird(ivec2 xy, ivec2 size, int mode, vec4 px) {
     if (mode == 46) {
         // A tile's glare (srcTex, unscaled: by p[2].z) added where it reaches (its tile, p[1], and the kernel's radius
         // p[2].x round it) to what the tiles before made (extra, when p[2].w)
@@ -1086,7 +1108,7 @@ void main() {
             o.rgb += vec3(g.x, g.y, g.z) * p[2].z;
         }
         fragColor = o;
-        return;
+        return true;
     }
     if (mode == 47) {
         // The glare (extra, shrunk p[1].x times: drawn back up between its pixels) added to the picture by p[1].y
@@ -1106,7 +1128,7 @@ void main() {
         }
         const vec3 add = max(vec3(0.0), g) * p[1].y;
         fragColor = vec4(o.rgb + add, min(1.0, o.a + max(add.r, max(add.g, add.b))));
-        return;
+        return true;
     }
     if (mode == 48) {
         // a Gaussian's kernel along a row (p[1].y 0) or down a column (1), its p[1].x + 1 weights from the centre in
@@ -1115,12 +1137,12 @@ void main() {
         const bool column = p[1].y > 0.5;
         const int n = column ? size.y : size.x, at = column ? xy.y : xy.x;
         vec4 acc = vec4(0.0);
-        for (int i = -r; i <= r; ++i) {
+        [[dont_unroll]] for (int i = -r; i <= r; ++i) {
             const int k = clamp(at + i, 0, n - 1), a = abs(i);
             acc += p[2 + a / 4][a % 4] * texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
         }
         fragColor = acc;
-        return;
+        return true;
     }
     if (mode == 49) {
         // the structure tensor of the picture's luma (Sobel, edges held): gx^2, gx gy, gy^2
@@ -1134,7 +1156,7 @@ void main() {
         const float gx = ((L[2] + 2.0 * L[5] + L[8]) - (L[0] + 2.0 * L[3] + L[6])) / 4.0;
         const float gy = ((L[6] + 2.0 * L[7] + L[8]) - (L[0] + 2.0 * L[1] + L[2])) / 4.0;
         fragColor = vec4(gx * gx, gx * gy, gy * gy, 0.0);
-        return;
+        return true;
     }
     if (mode == 50) {
         // the flow from the smoothed tensor: the unit tangent (across the gradient) and the anisotropy; the tangent
@@ -1148,17 +1170,17 @@ void main() {
         if (len > 1e-12) t /= len;
         else t = E >= G && E > 0.0 ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
         fragColor = vec4(t, E + G > 1e-12 ? root / (E + G) : 0.0, 0.0);
-        return;
+        return true;
     }
     if (mode == 51) {
         // the picture's squares (for a wide brush's box of them), 55 the picture as it is
         const vec4 c = texelFetch(orig, xy, 0);
         fragColor = vec4(c.rgb * c.rgb, 0.0);
-        return;
+        return true;
     }
     if (mode == 55) {
         fragColor = texelFetch(orig, xy, 0);
-        return;
+        return true;
     }
     if (mode == 52) {
         // the anisotropic Kuwahara filter (render/PaintFx's anisotropicKuwahara): p[1] the radius, alpha, q and the
@@ -1178,8 +1200,8 @@ void main() {
         for (int s = 0; s < 8; ++s) m[s] = vec4(0.0), sq[s] = vec3(0.0), mw[s] = 0.0;
         const ivec2 hi = size - ivec2(1);
         const float h = sqrt(0.5);
-        for (int j = -maxY; j <= maxY; j += step)
-            for (int k = -maxX; k <= maxX; k += step) {
+        [[dont_unroll]] for (int j = -maxY; j <= maxY; j += step)
+            [[dont_unroll]] for (int k = -maxX; k <= maxX; k += step) {
                 float vx = (c * float(k) + sn * float(j)) * 0.5 / a, vy = (-sn * float(k) + c * float(j)) * 0.5 / b;
                 const float d2 = vx * vx + vy * vy;
                 if (d2 > 0.25) continue;
@@ -1222,7 +1244,7 @@ void main() {
         const vec4 before = texelFetch(orig, xy, 0);
         const vec4 painted = total > 0.0 ? outc / total : before;
         fragColor = before + (painted - before) * p[2].x;
-        return;
+        return true;
     }
     if (mode == 53) {
         // the smear along the flow (render/PaintFx's contourSmear): p[1] the steps each way, the Gaussian's sigma along
@@ -1236,7 +1258,7 @@ void main() {
         for (int dir = -1; dir <= 1; dir += 2) {
             vec2 o = vec2(0.5);  // (the position less the pixel's corner)
             vec2 l = texelFetch(srcTex, xy, 0).xy * float(dir);
-            for (int k = 1; k <= steps; ++k) {
+            [[dont_unroll]] for (int k = 1; k <= steps; ++k) {
                 const vec2 mid = o + l * 0.5;
                 vec2 t = texelFetch(srcTex, clamp(xy + ivec2(floor(mid)), ivec2(0), hi), 0).xy;
                 if (t.x * l.x + t.y * l.y < 0.0) t = -t;
@@ -1261,7 +1283,7 @@ void main() {
         }
         const vec4 before = texelFetch(orig, xy, 0);
         fragColor = before + (d - before) * p[1].w;
-        return;
+        return true;
     }
     if (mode == 38) {
         // Lens Flare (render/StyleFx's lensFlare): p[1] the light's place, half the diagonal, the lens; p[2] the frame's
@@ -1278,7 +1300,7 @@ void main() {
             const float streak = exp(-(dy / (0.006 * R)) * (dy / (0.006 * R))) * exp(-abs(dx) / (0.8 * R));
             light += vec3(0.25, 0.45, 0.9) * streak;
         } else {
-            const float a = dx == 0.0 && dy == 0.0 ? 0.0 : atan(dy, dx);  // (undefined at the light itself: 0, as on the CPU)
+            const float a = angleOf(dy, dx);  // (0 at the light itself, as on the CPU)
             const float ray = pow(abs(cos(float(spokes) * 0.5 * a)), lens == 0 ? 60.0 : 120.0) * exp(-d / (lens == 0 ? 0.25 : 0.35));
             light += 0.5 * ray;
         }
@@ -1288,7 +1310,7 @@ void main() {
                 light[c] += 0.07 * exp(-ring * ring);
             }
         const int n = textureSize(table, 0).x / 2;
-        for (int k = 0; k < n; ++k) {
+        [[dont_unroll]] for (int k = 0; k < n; ++k) {
             const vec4 g = texelFetch(table, ivec2(2 * k, 0), 0), rgb = texelFetch(table, ivec2(2 * k + 1, 0), 0);
             const float gx = p[1].x + (p[2].x - p[1].x) * g.x, gy = p[1].y + (p[2].y - p[1].y) * g.x;
             const float ex = (x - gx) / (lens == 3 ? 1.6 : 1.0), ey = y - gy;
@@ -1299,18 +1321,22 @@ void main() {
         }
         const vec3 add = p[2].z * light * tint;
         fragColor = vec4(px.rgb + add, min(1.0, px.a + max(add.r, max(add.g, add.b))));
-        return;
+        return true;
     }
+    return false;
+}
+
+bool drawnFourth(ivec2 xy, ivec2 size, int mode, vec4 px) {
     if (mode >= 13 && mode <= 20 && px.a <= 0.0) {
         fragColor = px;  // (no colour to change)
-        return;
+        return true;
     }
     const int tf = int(p[1].x);
     if (mode == 13) {
         const float a = px.a;
         const vec3 l = linearOf(tf, px.rgb / a);
         fragColor = vec4(codeOf(tf, mat3Rows(2, l)) * a, a);
-        return;
+        return true;
     }
     if (mode == 14) {
         const float a = px.a;
@@ -1337,7 +1363,7 @@ void main() {
             }
         }
         fragColor = vec4(codeOf(tf, rgb) * a, a);
-        return;
+        return true;
     }
     if (mode == 15) {
         const float a = px.a, toWhite = p[1].y;
@@ -1356,7 +1382,7 @@ void main() {
         }
         for (int k = 0; k < 3; ++k) o[k] = code[k] + (tableEncode(tf, (o[k] + p[1].z) / toWhite) - code[k]) * p[1].w;
         fragColor = vec4(o * a, a);
-        return;
+        return true;
     }
     if (mode == 16) {
         const float a = px.a;
@@ -1364,7 +1390,7 @@ void main() {
         const float v = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), ch = v - mn;
         if (v <= 0.0) {
             fragColor = vec4(c * a, a);
-            return;
+            return true;
         }
         const float s = ch / v;
         float h = 0.0;
@@ -1394,7 +1420,7 @@ void main() {
             if (after > 1e-6) o *= before / after;
         }
         fragColor = vec4((c + (o - c) * p[1].x) * a, a);
-        return;
+        return true;
     }
     if (mode == 17) {
         const float a = px.a, white = p[1].y;
@@ -1408,7 +1434,7 @@ void main() {
         const float mx = max(c.x, max(c.y, c.z)), mn = min(c.x, min(c.y, c.z)), ch = mx - mn;
         if (ch <= 1e-6) {
             fragColor = px;
-            return;
+            return true;
         }
         float h;
         if (mx == c.x) h = fmodC((c.y - c.z) / ch + 6.0, 6.0);
@@ -1419,7 +1445,7 @@ void main() {
         const float ws = cosineWeight(hueDistance(h, skin.x), skin.y);
         float hueShift = ws * skin.z, sat = 1.0 + ws * (skin.w - 1.0), density = ws * p[11].x;
         const int n = int(p[1].z);
-        for (int i = 0; i < n; ++i) {
+        [[dont_unroll]] for (int i = 0; i < n; ++i) {
             const vec4 v = texelFetch(table, ivec2(i, 1), 0);
             const float w = (1.0 - ws) * cosineWeight(hueDistance(h, v.x), v.y);
             if (w <= 0.0) continue;
@@ -1431,7 +1457,7 @@ void main() {
         density += p[2].y;
         if (hueShift == 0.0 && sat == 1.0 && density == 0.0) {
             fragColor = px;
-            return;
+            return true;
         }
         vec3 o = c;
         if (hueShift != 0.0) o = fromHue(fmodC(h + hueShift + 720.0, 360.0) / 60.0, ch) + (mx - ch);
@@ -1450,7 +1476,7 @@ void main() {
         vec3 outc;
         for (int k = 0; k < 3; ++k) outc[k] = (code[k] + (tableEncode(tf, l[k] / white) - code[k]) * amount) * a;
         fragColor = vec4(outc, a);
-        return;
+        return true;
     }
     if (mode == 18) {
         const ivec2 grid = ivec2(p[1].zw);
@@ -1466,12 +1492,12 @@ void main() {
         const float l = clamp((0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b) / px.a, 0.0, 1.0);
         const float k = p[1].x * (0.4 + 2.4 * l * (1.0 - l)) * px.a;
         fragColor = vec4(max(vec3(0.0), px.rgb + g * k), px.a);
-        return;
+        return true;
     }
     if (mode == 19) {
         const float a = px.a;
         fragColor = vec4(mat3Rows(2, px.rgb * (1.0 / a)) * a, a);
-        return;
+        return true;
     }
     if (mode == 20) {
         const float a = px.a, power = p[1].z, scale = p[1].w;
@@ -1486,7 +1512,7 @@ void main() {
             o[c] = grainEncoded(tf, l[c] + p[1].y * grainAmplitude(c, light) * gn) * a;
         }
         fragColor = vec4(o, a);
-        return;
+        return true;
     }
     if (mode >= 58 && mode <= 69 && mode != 62) {
         const int W = int(p[1].w);
@@ -1497,7 +1523,7 @@ void main() {
             // p[1] the transfer tables or none, the lift's threshold and strength; p[2].x the transfer function
             if (right) {
                 fragColor = texelFetch(table, ivec2(xx, 1 + y), 0);
-                return;
+                return true;
             }
             const vec4 o = texelFetch(orig, ivec2(xx, y), 0);
             vec4 q = o;
@@ -1512,11 +1538,11 @@ void main() {
                 }
             }
             fragColor = q;
-            return;
+            return true;
         }
         if (mode == 59) {
             fragColor = vec4(0.0);
-            return;
+            return true;
         }
         if (mode == 60) {
             // A sharp layer (p[2].x) over its box (p[2].yzw, p[3].x): S in extra, the picture and layers in the table
@@ -1524,16 +1550,16 @@ void main() {
             const int k = int(p[2].x);
             if (xx < int(p[2].y) || y < int(p[2].z) || xx > int(p[2].w) || y > int(p[3].x)) {
                 fragColor = sv;
-                return;
+                return true;
             }
             const float w = lbWeight(texelFetch(table, ivec2(xx + W, y), 0), k);
             if (!(w > 0.0)) {
                 fragColor = sv;
-                return;
+                return true;
             }
             if (right) fragColor = vec4(w + sv.x * (1.0 - w), w >= 1.0 ? 1.0 : 0.0, 0.0, 0.0);
             else fragColor = texelFetch(table, ivec2(xx, y), 0) * w + sv * (1.0 - w);
-            return;
+            return true;
         }
         if (mode == 61) {
             // A level pulled: from S (extra; p[2].x 1) over the box from (p[2].y, p[2].z), or from the level below
@@ -1542,7 +1568,7 @@ void main() {
             const int ox = int(p[2].y), oy = int(p[2].z), w = int(p[2].w), h = int(p[3].x), halfW = int(p[3].y);
             vec4 c = vec4(0.0);
             float a = 0.0;
-            // (over the two by two below, by constant bounds: Direct3D's HLSL would unroll it, and cannot by these)
+            // (over the two by two below)
             for (int dy = 0; dy < 2; ++dy)
                 for (int dx = 0; dx < 2; ++dx) {
                     const int yy = 2 * y + dy, x2 = 2 * xx + dx;
@@ -1554,7 +1580,7 @@ void main() {
                     c += fromS ? texelFetch(extra, at, 0) : texelFetch(srcTex, at, 0);
                 }
             fragColor = right ? vec4(a, 0.0, 0.0, 0.0) : c;
-            return;
+            return true;
         }
         if (mode == 63) {
             // A level's mean colours (its sums in extra, p[1].w wide), or its parent's (srcTex; p[2].x 1 when it has one)
@@ -1563,7 +1589,7 @@ void main() {
             if (a > 1e-6) fragColor = c / a;
             else if (p[2].x > 0.5) fragColor = texelFetch(srcTex, xy / 2, 0);
             else fragColor = c;
-            return;
+            return true;
         }
         if (mode == 64) {
             // What is behind filled in over the box (p[2]), from the first level's means (srcTex), S in extra, when the
@@ -1572,17 +1598,17 @@ void main() {
             const int rx0 = int(p[2].x), ry0 = int(p[2].y);
             if (texelFetch(table, ivec2(1, 0), 0).x <= 1e-6 || xx < rx0 || y < ry0 || xx > int(p[2].z) || y > int(p[2].w)) {
                 fragColor = sv;
-                return;
+                return true;
             }
             const float cov = texelFetch(extra, ivec2(xx + W, y), 0).x;
             const float missing = 1.0 - min(1.0, cov);
             if (missing <= 1e-4) {
                 fragColor = sv;
-                return;
+                return true;
             }
             if (right) fragColor = vec4(1.0, sv.y, sv.z, sv.w);
             else fragColor = sv + missing * texelFetch(srcTex, ivec2((xx - rx0) / 2, (y - ry0) / 2), 0);
-            return;
+            return true;
         }
         if (mode == 65) {
             // Layer p[2].x at 1/f (p[3].y; each pixel's weight p[3].z) over its window (p[2].yzw, p[3].x), from the
@@ -1591,15 +1617,15 @@ void main() {
             const int SW = int(p[3].w);
             vec4 c = vec4(0.0);
             float a = 0.0;
-            for (int yy = y0 + y * f; yy < min(y1 + 1, y0 + (y + 1) * f); ++yy)
-                for (int x2 = x0 + xx * f; x2 < min(x1 + 1, x0 + (xx + 1) * f); ++x2) {
+            [[dont_unroll]] for (int yy = y0 + y * f; yy < min(y1 + 1, y0 + (y + 1) * f); ++yy)
+                [[dont_unroll]] for (int x2 = x0 + xx * f; x2 < min(x1 + 1, x0 + (xx + 1) * f); ++x2) {
                     const float w = lbWeight(texelFetch(extra, ivec2(x2 + SW, yy), 0), k) * p[3].z;
                     if (w <= 0.0) continue;
                     a += w;
                     c += texelFetch(extra, ivec2(x2, yy), 0) * w;
                 }
             fragColor = right ? vec4(a, 0.0, 0.0, 0.0) : c;
-            return;
+            return true;
         }
         if (mode == 66) {
             // Gathered through the taps (the table, two texels each: where from, the aperture's position; the weight):
@@ -1614,7 +1640,7 @@ void main() {
             }
             vec4 sum = vec4(0.0);
             float a = 0.0, norm = 0.0;
-            for (int i = 0; i < n; ++i) {
+            [[dont_unroll]] for (int i = 0; i < n; ++i) {
                 const vec4 t = tableTexel(2 * i);
                 float w = tableTexel(2 * i + 1).x;
                 if (cat > 0.0) w = min(w, clamp(rr - length(vec2(t.z - ox, (t.w - oy) / sq)) + 0.5, 0.0, 1.0));
@@ -1630,7 +1656,7 @@ void main() {
             }
             if (norm <= 0.0) fragColor = vec4(0.0);
             else fragColor = right ? vec4(a / norm, 0.0, 0.0, 0.0) : sum / norm;
-            return;
+            return true;
         }
         if (mode == 67) {
             // The gathered layer (srcTex, lw p[3].y by lh p[3].z) laid over S (extra) over its window (p[2]), drawn up
@@ -1640,7 +1666,7 @@ void main() {
             const float f = p[3].x;
             if (xx < x0 || y < y0 || xx > int(p[2].z) || y > int(p[2].w)) {
                 fragColor = sv;
-                return;
+                return true;
             }
             const float fy = clamp((float(y - y0) + 0.5) / f - 0.5, 0.0, float(lh - 1));
             const int ly0 = int(fy), ly1 = min(ly0 + 1, lh - 1);
@@ -1659,11 +1685,11 @@ void main() {
             const float A = min(1.0, rtop + (rbottom - rtop) * wy);
             if (A <= 0.0) {
                 fragColor = sv;
-                return;
+                return true;
             }
             if (right) fragColor = vec4(A + sv.x * (1.0 - A), 0.0, 0.0, 0.0);
             else fragColor = v + sv * (1.0 - A);
-            return;
+            return true;
         }
         if (mode == 68) {
             // Back from light (S in extra), highlights brought down: p[1] as 58's, p[2].x the transfer function
@@ -1671,7 +1697,7 @@ void main() {
             const vec4 sv = texelFetch(extra, xy, 0), r = texelFetch(extra, xy + ivec2(W, 0), 0);
             if (r.y > 0.5 || r.x <= 1e-4) {
                 fragColor = o;
-                return;
+                return true;
             }
             vec4 q = sv / r.x;
             const float thr = p[1].y, la = p[1].z;
@@ -1687,13 +1713,13 @@ void main() {
             if (p[1].x > 0.5 && q.a > 1e-6)
                 for (int c = 0; c < 3; ++c) outc[c] = tableEncode(int(p[2].x), q[c] / q.a) * a;
             fragColor = outc;
-            return;
+            return true;
         }
         if (mode == 69) {
             // Focus Breathing: the picture scaled about its centre by p[2].x, the edges held
             const float cx = float(size.x) / 2.0, cy = float(size.y) / 2.0, k = p[2].x;
             fragColor = warpSample(size, cx + (float(x) + 0.5 - cx) / k, cy + (float(y) + 0.5 - cy) / k, false);
-            return;
+            return true;
         }
     }
     if (mode == 56) {
@@ -1708,7 +1734,7 @@ void main() {
         vec4 acc = vec4(0.0);
         vec4 stack[8];
         int sp = 0;
-        while (i < end) {
+        [[dont_unroll]] while (i < end) {
             const vec4 c = tableTexel(i);
             const int type = int(c.x);
             if (type == 1) {
@@ -1728,7 +1754,7 @@ void main() {
             }
             const int lines = int(c.z);
             float wind = tableTexel(i + 1 + row / 4)[row % 4];
-            for (int l = 0; l < lines; ++l) wind += shapeLineCover(tableTexel(i + 5 + l), lx, ly);
+            [[dont_unroll]] for (int l = 0; l < lines; ++l) wind += shapeLineCover(tableTexel(i + 5 + l), lx, ly);
             float cov;
             if (c.w > 0.5) {
                 float a = abs(wind);
@@ -1745,7 +1771,19 @@ void main() {
             i += 5 + lines;
         }
         fragColor = acc;
-        return;
+        return true;
     }
+    return false;
+}
+
+void main() {
+    const ivec2 xy = ivec2(gl_FragCoord.xy);
+    const ivec2 size = textureSize(srcTex, 0);
+    const int mode = int(p[0].x);
+    const vec4 px = texelFetch(srcTex, xy, 0);
+    if (drawnFirst(xy, size, mode, px)) return;
+    if (drawnSecond(xy, size, mode, px)) return;
+    if (drawnThird(xy, size, mode, px)) return;
+    if (drawnFourth(xy, size, mode, px)) return;
     fragColor = px;
 }

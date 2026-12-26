@@ -27,6 +27,7 @@
 #include "PlaybackController.h"
 #include "Settings.h"
 #include "core/Surround.h"
+#include "core/WorkCount.h"
 
 namespace montage {
 
@@ -146,7 +147,6 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     driver_->setObjectName(QStringLiteral("monitorDriver"));
     driver_->setToolTip(tr("What playback and recording go through: the system's devices through Qt Multimedia, or a driver "
                            "for professional interfaces with its latency reported and taken off every recording"));
-    for (audiodev::Host h : audiodev::availableHosts()) driver_->addItem(hostName(h), QString::fromLatin1(audiodev::hostId(h)));
     df->addRow(tr("Driver"), driver_);
     deviceOut_ = new QComboBox(deviceBox);
     deviceOut_->setObjectName(QStringLiteral("monitorDeviceOutput"));
@@ -254,7 +254,6 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     output_->setObjectName(QStringLiteral("monitorOutput"));
     language::keepUntranslated(output_);  // (the computer's own names for its devices)
     output_->addItem(tr("System default"), QString());
-    for (const QAudioDevice& d : QMediaDevices::audioOutputs()) output_->addItem(d.description(), d.description());
     room->addRow(tr("Output"), output_);
     speakers_ = new QComboBox(body);
     speakers_->setObjectName(QStringLiteral("monitorSpeakers"));
@@ -460,6 +459,27 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
         audiodev::Engine::shared().resetXruns();
         showDeviceStatus();
     });
+    starting_ = true;  // (what is set; the rest of what there is to choose from: listDevices)
+    refreshDevice();
+    starting_ = false;
+    refresh();
+}
+
+void MonitoringPanel::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    listDevices();
+}
+
+void MonitoringPanel::listDevices() {
+    if (listed_) return;
+    listed_ = true;
+    work::add(work::Kind::DeviceListsRead);
+    refreshing_ = true;  // (only the lists grow: nothing is chosen)
+    driver_->clear();
+    for (audiodev::Host h : audiodev::availableHosts()) driver_->addItem(hostName(h), QString::fromLatin1(audiodev::hostId(h)));
+    for (const QAudioDevice& d : QMediaDevices::audioOutputs()) output_->addItem(d.description(), d.description());
+    listedHost_.clear();
+    refreshing_ = false;
     refreshDevice();
     refresh();
 }
@@ -543,7 +563,7 @@ void MonitoringPanel::refreshDevice() {
         deviceIn_->addItem(tr("Default"), QString());
         moreDevice_->clear();
         moreDevice_->addItem(tr("No other device"), QString());
-        for (const audiodev::DeviceInfo& d : audiodev::devices(s.host)) {
+        for (const audiodev::DeviceInfo& d : starting_ ? std::vector<audiodev::DeviceInfo>{} : audiodev::devices(s.host)) {
             if (d.outputs > 0) deviceOut_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
             if (d.inputs > 0) deviceIn_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
             moreDevice_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
@@ -585,7 +605,7 @@ void MonitoringPanel::refreshDevice() {
     talkInput_->addItem(device ? tr("First input") : tr("System default"), QString());
     if (device)
         for (int k = 0; k < s.inputs; ++k) talkInput_->addItem(QString::fromStdString(audiodev::inputName(s, k)), QString::fromStdString(audiodev::inputName(s, k)));
-    else
+    else if (listed_)
         for (const QAudioDevice& d : QMediaDevices::audioInputs()) talkInput_->addItem(d.description(), d.description());
     talkInput_->setCurrentIndex(std::max(0, talkInput_->findData(talk)));
     refreshing_ = was;

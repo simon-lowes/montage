@@ -18,6 +18,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "Language.h"
 #include "Settings.h"
 #include "render/Exporter.h"
 
@@ -157,8 +158,8 @@ void showEncodeFoldersDialog(QWidget* window, EditorState* state) {
         in->setFlags(in->flags() & ~Qt::ItemIsEditable);
         table->setItem(r, 0, in);
         auto* presets = new QComboBox(table);
-        for (const ExportPreset& p : exportPresets()) presets->addItem(QString::fromStdString(p.name));
-        presets->setCurrentText(f.preset);
+        for (const ExportPreset& p : exportPresets()) presets->addItem(language::engine(p.name), QString::fromStdString(p.name));
+        presets->setCurrentIndex(std::max(0, presets->findData(f.preset)));
         table->setCellWidget(r, 1, presets);
         auto* out = new QTableWidgetItem(QDir::toNativeSeparators(f.output));
         out->setData(Qt::UserRole, f.output);
@@ -193,7 +194,7 @@ void showEncodeFoldersDialog(QWidget* window, EditorState* state) {
     std::vector<EncodeFolder> folders;
     for (int r = 0; r < table->rowCount(); ++r) {
         const auto* presets = qobject_cast<QComboBox*>(table->cellWidget(r, 1));
-        folders.push_back({table->item(r, 0)->data(Qt::UserRole).toString(), presets ? presets->currentText() : QString(),
+        folders.push_back({table->item(r, 0)->data(Qt::UserRole).toString(), presets ? presets->currentData().toString() : QString(),
                            table->item(r, 2)->data(Qt::UserRole).toString()});
     }
     saveEncodeFolders(folders);

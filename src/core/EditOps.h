@@ -49,6 +49,10 @@ bool trackEmpty(const Track& t, FrameTime a, FrameTime b, const std::vector<Id>&
 Clip subClip(const Clip& c, FrameTime from, FrameTime to);
 // Shifts keyframes of every parameter in the clip by `delta` frames.
 void shiftKeyframes(Clip& c, FrameTime delta);
+// Fresh ids for a copied clip's effects, its own (transform, sound, generator, timing) with those added to it, those of
+// the grades put aside and of its trim passes: it may come from another project, whose numbers this one has yet to give
+// out, and an effect given one of them later would be taken for the clip's own.
+void freshEffectIds(Project& p, Clip& c);
 void normalize(Track& t);
 void clearRange(Project& p, Track& t, FrameTime a, FrameTime b);
 // Splits clip at index into [start,t) and [t,end); returns the new right-hand id or 0.
@@ -392,8 +396,14 @@ FrameTime snap(const std::vector<FrameTime>& points, FrameTime frame, FrameTime 
 FrameTime nextEdit(const Sequence& s, FrameTime frame);
 FrameTime prevEdit(const Sequence& s, FrameTime frame);
 
-// Adopts the media's frame size and rate if the sequence is still empty
-// (like "match sequence settings to clip"). Returns true if anything changed.
+// The frame rate a sequence takes to be cut from footage at `fps`: that, up to 60 a second; high frame rates at the whole
+// share of them that is a standard rate (120 and 240 at 60, 119.88 at 59.94, 100 at 50), and stop motion and slow screen
+// recordings at the multiple of theirs that is one (12 at 24, 15 at 30), so titles and movement are smooth over them.
+Rational sequenceRateFor(Rational fps);
+// Adopts the media's frame size, rate (sequenceRateFor) and, for HDR footage, colour space (in place of the Rec.709 a new
+// sequence has, not one chosen: Sequence::colorSpaceChosen) if the sequence is still empty
+// (like "match sequence settings to clip"); its playhead, In, Out and markers stay at the moments they were. Returns true
+// if anything changed.
 bool matchSequenceToMedia(Sequence& s, const MediaItem& m);
 
 // ---- Nesting --------------------------------------------------------------------------

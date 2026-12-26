@@ -10,6 +10,7 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 
 #include "Automation.h"
@@ -823,16 +824,22 @@ struct TrackPlan {
     std::vector<PlannedFade> fades;
 };
 
-// The points of a lane (in time order) that set its values over [from, to]: those inside, and the nearest on each side
-// (each of them where several share that time), their times less `shift`.
+// The points of a lane (in time order) that set its values over [from, to]: those inside, and the nearest on each side,
+// their times less `shift`. Where several nearest points share their time the last two of them are taken: the value held
+// up to that time and the value from it on, which are all laneParam makes of them. (So a clip cut into many pieces holds
+// a point more than once only as the neighbour of a piece, two at each end, however many points the lane has.)
 std::vector<DawPoint> laneOver(const std::vector<DawPoint>& lane, double from, double to, double shift) {
     const auto early = [](const DawPoint& p, double t) { return p.t < t; };
     const auto late = [](double t, const DawPoint& p) { return t < p.t; };
-    auto lo = std::lower_bound(lane.begin(), lane.end(), from, early);
-    if (lo != lane.begin()) lo = std::lower_bound(lane.begin(), lo, std::prev(lo)->t, early);
-    auto hi = std::upper_bound(lo, lane.end(), to, late);
-    if (hi != lane.end()) hi = std::upper_bound(hi, lane.end(), hi->t, late);
-    std::vector<DawPoint> out(lo, hi);
+    const auto lo = std::lower_bound(lane.begin(), lane.end(), from, early);
+    const auto hi = std::upper_bound(lo, lane.end(), to, late);
+    auto before = lo;  // [before, lo): the nearest earlier ones
+    for (int k = 0; k < 2 && before != lane.begin() && std::prev(before)->t == std::prev(lo)->t; ++k) --before;
+    const auto end = hi == lane.end() ? hi : std::upper_bound(hi, lane.end(), hi->t, late);
+    auto after = end;  // [after, end): the nearest later ones
+    for (int k = 0; k < 2 && after != hi; ++k) --after;
+    std::vector<DawPoint> out(before, hi);
+    out.insert(out.end(), after, end);
     for (DawPoint& p : out) p.t -= shift;
     return out;
 }
@@ -843,14 +850,21 @@ std::vector<DawPoint> laneOver(const std::vector<DawPoint>& lane, double from, d
 // one starts, and the inner one meet it in the middle of their overlap. Returns how many it split.
 // Each track's clips are gone through once in time order, each part made put in its place in that order (the second
 // part starts after the clip it came from, so it is come to in turn and split again around the next clip inside it);
-// each part keeps only the points of the outer clip's gain and pan that it plays. A crafted session (thousands of
-// clips inside one, or all overlapping) is bounded: at most 100,000 splits and 2^26 clips looked at.
+// each part keeps only the points of the outer clip's gain and pan that it plays, taken once every split is made (the
+// points were copied on to the rest of the clip at each split: 100,000 points round 100,000 clips, 10^10 copies). A
+// crafted session (thousands of clips inside one, or all overlapping) is bounded: at most 100,000 splits and 2^26 clips
+// looked at.
 int splitContained(DawSession& session) {
     constexpr int kMostSplits = 100000;
     constexpr size_t kMostLooks = size_t(1) << 26;
     int splits = 0;
     size_t looks = 0;
     bool bounded = false;
+    // The gain and pan of a clip that was split, in time order, shared by its parts, and where each part starts in them.
+    struct Lanes {
+        std::vector<DawPoint> gain, pan;
+    };
+    std::map<size_t, std::pair<std::shared_ptr<const Lanes>, double>> parts;
     // (by time, then as the session gives them: a part made later comes after a clip that starts with it)
     std::map<int, std::set<std::pair<double, size_t>>> tracks;
     for (size_t i = 0; i < session.clips.size(); ++i) tracks[session.clips[i].track].insert({session.clips[i].time, i});
@@ -868,10 +882,16 @@ int splitContained(DawSession& session) {
                 if (inner.time >= outerEnd) break;
                 if (inner.time <= outer.time + 1e-9 || innerEnd >= outerEnd - 1e-9) continue;
                 DawClip& o = session.clips[oi];
-                std::vector<DawPoint> gain = std::move(o.gain), pan = std::move(o.pan);
-                for (std::vector<DawPoint>* lane : {&gain, &pan})
-                    if (!std::is_sorted(lane->begin(), lane->end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; }))
-                        std::stable_sort(lane->begin(), lane->end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; });
+                auto part = parts.find(oi);
+                if (part == parts.end()) {
+                    auto lanes = std::make_shared<Lanes>();
+                    lanes->gain = std::move(o.gain), lanes->pan = std::move(o.pan);
+                    for (std::vector<DawPoint>* lane : {&lanes->gain, &lanes->pan})
+                        if (!std::is_sorted(lane->begin(), lane->end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; }))
+                            std::stable_sort(lane->begin(), lane->end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; });
+                    o.gain.clear(), o.pan.clear();
+                    part = parts.emplace(oi, std::make_pair(std::move(lanes), 0.0)).first;
+                }
                 DawClip second = o;  // (its lanes taken out: a copy of the rest)
                 const double innerFadeIn = inner.fadeIn, innerFadeOut = inner.fadeOut, innerTime = inner.time;
                 o.duration = std::min(innerTime + innerFadeIn, innerEnd) - o.time;
@@ -882,16 +902,19 @@ int splitContained(DawSession& session) {
                 second.duration = outerEnd - from;
                 second.source = o.source + shift * o.speed;
                 second.fadeIn = innerFadeOut;
-                o.gain = laneOver(gain, 0, o.duration, 0), o.pan = laneOver(pan, 0, o.duration, 0);
-                second.gain = laneOver(gain, shift, shift + second.duration, shift);
-                second.pan = laneOver(pan, shift, shift + second.duration, shift);
                 const size_t index = session.clips.size();
+                parts.emplace(index, std::make_pair(part->second.first, part->second.second + shift));
                 session.clips.push_back(std::move(second));
                 order.insert({from, index});
                 ++splits;
                 break;  // (nothing else of this part lies inside it: the next clip it held is in the second part)
             }
         }
+    }
+    for (const auto& [index, part] : parts) {
+        DawClip& c = session.clips[index];
+        c.gain = laneOver(part.first->gain, part.second, part.second + c.duration, part.second);
+        c.pan = laneOver(part.first->pan, part.second, part.second + c.duration, part.second);
     }
     if (bounded)
         session.warnings.push_back("The session has more clips inside one another than are split apart: the rest are left overlapping");

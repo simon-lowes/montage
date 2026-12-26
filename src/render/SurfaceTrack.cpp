@@ -21,6 +21,7 @@
 #include "core/LinearSolve.h"
 #include "media/Decoder.h"
 #include "media/Exr.h"
+#include "media/FrameTiming.h"
 #include "media/MediaPool.h"
 
 namespace montage {
@@ -910,7 +911,7 @@ constexpr int kSurfaceWidth = 960;  // the most the frames are tracked at
 
 struct ClipFrames {
     std::string path;
-    double first = 0, last = 0, fps = 25;
+    double first = 0, last = 0, fps = 25, lead = 0;
     int width = 0, height = 0, count = 0;
 };
 
@@ -921,7 +922,9 @@ bool clipFrames(const Project& p, const Sequence& seq, const Clip& c, ClipFrames
         return false;
     }
     if (!dec.open(out.path, error)) return false;
-    out.fps = dec.fps() > 0 ? dec.fps() : m->fps.valid() ? m->fps.toDouble() : 25;
+    const FramesOf media(*m);
+    out.fps = media.rate(dec.fps());
+    out.lead = media.lead;
     const int mw = std::max(1, dec.displayWidth()), mh = std::max(1, dec.displayHeight());
     out.width = std::min(kSurfaceWidth, mw);
     out.height = std::max(16, int(std::lround(double(out.width) * mh / mw)));
@@ -964,7 +967,7 @@ bool trackClipSurface(const Project& p, const Sequence& seq, const Clip& c, cons
         if (t.mesh.tris.empty()) return fail("The mask is too small to track");
     }
     const SurfaceFrames frames = [&](int i, GrayImage& out) {
-        Frame16Ptr f = dec.frameAt(cf.first + double(i) / cf.fps, cf.width, cf.height);
+        Frame16Ptr f = dec.frameAt(cf.first + double(i) / cf.fps + cf.lead, cf.width, cf.height);
         if (!f || f->width != cf.width || f->height != cf.height) return false;
         out = toGray(*f);
         return true;

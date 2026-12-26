@@ -16,6 +16,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QToolTip>
 #include <QUrl>
@@ -168,7 +169,12 @@ TimelineWidget::TimelineWidget(EditorState* state, QWidget* parent) : QAbstractS
         duplicatesDirty_ = throughDirty_ = syncDirty_ = true;
         horizontalScrollBar()->setValue(0);
         zoomToFit();
+        scrolledUpDown_ = false;
+        showBothSides();
         access::timelineChanged(this);
+    });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (!settlingScroll_) scrolledUpDown_ = true;
     });
     connect(state_, &EditorState::mediaReady, viewport(), qOverload<>(&QWidget::update));
     connect(&ThumbnailCache::instance(), &ThumbnailCache::ready, viewport(), qOverload<>(&QWidget::update));
@@ -592,12 +598,24 @@ void TimelineWidget::updateScrollBars() {
     horizontalScrollBar()->setRange(0, std::max(0, content - vw / 2));
     int vh = viewport()->height() - pinnedBandBottom();
     verticalScrollBar()->setPageStep(std::max(1, vh));
+    const QScopedValueRollback<bool> settling(settlingScroll_, true);
     verticalScrollBar()->setRange(0, std::max(0, contentHeight() - vh));
 }
 
 void TimelineWidget::resizeEvent(QResizeEvent* e) {
     QAbstractScrollArea::resizeEvent(e);
     updateScrollBars();
+    if (!scrolledUpDown_) showBothSides();
+}
+
+// A timeline too short for its tracks opens on where V1 meets A1, rather than on empty tracks above them; it stays
+// where it is once scrolled.
+void TimelineWidget::showBothSides() {
+    const Sequence* s = state_->sequence();
+    if (!s || s->videoTracks.empty() || s->audioTracks.empty()) return;
+    const int divider = dividerY() - scrollTop(), room = viewport()->height() - pinnedBandBottom();
+    const QScopedValueRollback<bool> settling(settlingScroll_, true);
+    verticalScrollBar()->setValue(divider - std::max(room / 2, trackHeight(s->videoTracks.front()) + 4));
 }
 
 void TimelineWidget::scrollContentsBy(int, int) { viewport()->update(); }
@@ -1392,7 +1410,7 @@ void TimelineWidget::paintTrackLane(QPainter& p, const Row& row, const Track& t)
     f.setPointSize(7);
     p.setFont(f);
     p.drawText(QRect(band.left() + 4, row.y + 1, 160, 12), Qt::AlignLeft | Qt::AlignTop,
-               trimmed ? tr("Volume · %1 · trimmed").arg(tr(automationModeName(m))) : tr("Volume · %1").arg(tr(automationModeName(m))));
+               trimmed ? tr("Volume · %1 · trimmed").arg(language::engine(automationModeName(m))) : tr("Volume · %1").arg(language::engine(automationModeName(m))));
     p.restore();
 }
 
@@ -2052,7 +2070,8 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         p.setBrush(on ? onColor.darker(160) : theme::kPanelAlt);
         p.drawRoundedRect(r, 3, 3);
         p.setPen(on ? Qt::white : theme::kTextDim);
-        p.drawText(r, Qt::AlignCenter, text);
+        if (text == QLatin1String("eye")) theme::paintIcon(p, QRectF(r).adjusted(1, 1, -1, -1), "eye", p.pen().color());
+        else p.drawText(r, Qt::AlignCenter, text);
     };
     if (!band) {
         int y = scrollTop();
@@ -2080,10 +2099,15 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         p.drawLine(0, r.y + r.h - 1, kHeaderW, r.y + r.h - 1);
         bool video = r.ref.kind == TrackKind::Video;
         bool target = video ? state_->targetVideoTrack() == r.ref.index : state_->targetAudioTrack() == r.ref.index;
-        button(headerButtonRect(r, HeaderButton::Target), QString::fromStdString(t->name), target, theme::kAccent);
+        // (a name too long for the button stands beside it, the button showing which track it is)
+        const QString name = QString::fromStdString(t->name);
+        const QRect targetR = headerButtonRect(r, HeaderButton::Target), nameR = headerButtonRect(r, HeaderButton::Name);
+        const bool beside = p.fontMetrics().horizontalAdvance(name) > targetR.width() - 4;
+        button(targetR, beside ? QStringLiteral("%1%2").arg(video ? QLatin1Char('V') : QLatin1Char('A')).arg(r.ref.index + 1) : name, target, theme::kAccent);
+        if (beside) p.setPen(theme::kText), p.drawText(nameR, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(name, Qt::ElideRight, nameR.width()));
         button(headerButtonRect(r, HeaderButton::Lock), QStringLiteral("L"), t->locked, QColor(0xc8, 0x8a, 0x3c));
         if (video) {
-            button(headerButtonRect(r, HeaderButton::Visible), t->muted ? QStringLiteral("—") : QStringLiteral("◉"), !t->muted,
+            button(headerButtonRect(r, HeaderButton::Visible), t->muted ? QStringLiteral("—") : QStringLiteral("eye"), !t->muted,
                    QColor(0x4a, 0x80, 0xc8));
         } else {
             button(headerButtonRect(r, HeaderButton::Mute), QStringLiteral("M"), t->muted, QColor(0xc8, 0x46, 0x46));
@@ -2112,7 +2136,7 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         }
         const Row fake{{f.kind, 0}, f.y, f.h};
         if (f.kind == TrackKind::Video) {
-            button(headerButtonRect(fake, HeaderButton::Visible), muted ? QStringLiteral("—") : QStringLiteral("◉"), !muted, QColor(0x4a, 0x80, 0xc8));
+            button(headerButtonRect(fake, HeaderButton::Visible), muted ? QStringLiteral("—") : QStringLiteral("eye"), !muted, QColor(0x4a, 0x80, 0xc8));
         } else {
             button(headerButtonRect(fake, HeaderButton::Mute), QStringLiteral("M"), muted, QColor(0xc8, 0x46, 0x46));
             button(headerButtonRect(fake, HeaderButton::Solo), QStringLiteral("S"), solo, QColor(0xd8, 0xc2, 0x3a));
@@ -2186,7 +2210,7 @@ void TimelineWidget::paintFolderRow(QPainter& p, const FolderRow& f, bool header
         const QRect hr(0, f.y, kHeaderW, f.h);
         p.fillRect(hr, band.lighter(115));
         p.setPen(QColor(0xd8, 0xa8, 0x5a));
-        p.drawText(QRect(6, f.y, 18, f.h), Qt::AlignCenter, f.collapsed ? QStringLiteral("▸") : QStringLiteral("▾"));
+        theme::paintIcon(p, QRectF(8, f.y + f.h / 2.0 - 7, 14, 14), f.collapsed ? "next" : "down", p.pen().color());
         p.setPen(theme::kText);
         const QString label = tr("%1 (%2)").arg(QString::fromStdString(f.name)).arg(f.tracks.size());
         p.drawText(QRect(26, f.y, kHeaderW - 30 - 3 * kBtn, f.h), Qt::AlignVCenter | Qt::AlignLeft,
@@ -3153,7 +3177,7 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent* e) {
                 QPixmap px(12, 12);
                 px.fill(theme::labelColor(k));
                 const QString c = theme::labelColor(k).name();
-                colors->addAction(QIcon(px), tr(theme::labelName(k)), this, [setColor, c] { setColor(c); });
+                colors->addAction(QIcon(px), language::engine(theme::labelName(k)), this, [setColor, c] { setColor(c); });
             }
             colors->addAction(tr("Custom..."), this, [this, ref, setColor] {
                 const Track* t = trackAt(*state_->sequence(), ref);
@@ -3318,13 +3342,20 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
     int at = row && row->ref.kind == TrackKind::Audio ? row->ref.index : state_->targetAudioTrack();
     std::vector<Id> created;
     QString matched, nested;
+    std::string space;  // (the colour space it took from the first of them)
     state_->apply(insertMode ? tr("Insert") : tr("Overwrite"), [&](Project& p, Sequence& sq) {
         FrameTime f = start;
         edit::Result last = edit::Result::fail("Nothing to place");
         TrackRef v{TrackKind::Video, std::min(vt, int(sq.videoTracks.size()) - 1)};
         TrackRef a{TrackKind::Audio, std::min(at, int(sq.audioTracks.size()) - 1)};
+        // (what was marked, and where it was dropped, are counted at the rate the sequence had)
+        const double was = sq.fpsValue();
+        const std::string spaceWas = sq.colorSpace;
         if (const MediaItem* first = p.findMedia(refs.front().id); first && edit::matchSequenceToMedia(sq, *first))
             matched = QString::fromStdString(first->name);
+        if (sq.colorSpace != spaceWas) space = sq.colorSpace;
+        const double rate = sq.fpsValue() / was;
+        if (rate != 1) f = FrameTime(std::llround(double(f) * rate));
         for (const auto& r : refs) {
             const MediaItem* m = p.findMedia(r.id);
             if (!m) continue;
@@ -3332,8 +3363,8 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
                 last = edit::Result::fail("A sequence cannot be placed inside itself");
                 continue;
             }
-            double in = r.in >= 0 ? double(r.in) : 0.0;
-            double out = r.out >= 0 ? double(r.out + 1) : -1.0;
+            double in = r.in >= 0 ? double(r.in) * rate : 0.0;
+            double out = r.out >= 0 ? double(r.out + 1) * rate : -1.0;
             // With Insert Sequences as Clips, a sequence at this frame rate comes in as its clips.
             const Sequence* src = m->kind == MediaKind::Sequence && state_->sequencesAsClips() ? p.findSequence(m->sequenceId) : nullptr;
             if (src && !(src->fps == sq.fps)) {
@@ -3361,7 +3392,7 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
     });
     if (!created.empty()) state_->setSelection(created);
     if (!matched.isEmpty() && !created.empty())
-        state_->message(tr("Sequence settings changed to match %1").arg(matched), 6000);
+        state_->message(EditorState::matchedText(matched, space), 6000);
     else if (!nested.isEmpty() && !created.empty())
         state_->message(tr("%1 runs at another frame rate, so it went in nested").arg(nested), 6000);
 }

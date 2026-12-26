@@ -9,6 +9,8 @@ panel or the Source monitor onto a track. J, K and L play backwards, stop and pl
 I and O mark In and Out. The tools in **Sequence** and **Clip** cut, ripple, roll, slip and slide; the Trim mode shows
 both sides of an edit. Every change is an undo step (**Edit › Undo**).
 
+![The Trim mode: red brackets on both sides of an edit in the timeline, and the Program monitor showing the last frame before it and the first frame after it side by side.](pictures/trimming.jpg)
+
 Tracks can be locked, hidden, muted or soloed from their headers, and given roles. Caption tracks show their captions
 on lanes of their own. Right-click a clip for what can be done to it: speed, transitions, nesting, linking and more.
 
@@ -20,6 +22,10 @@ it into the timeline, or drag it there. The **Program** monitor plays the sequen
 bar and transport controls; the Program monitor also shows safe areas, overlays, the master beside a trim target and
 comparisons with stills from the Gallery. Double-click a clip in the timeline to open its source in the Source monitor.
 
+The Program monitor plays at the resolution chosen under the picture. **Automatic** lowers it while frames come late and
+raises it again when there is time to spare; a paused picture is always whole. **Playback › Show Playback Figures** shows
+over the picture how many frames came late or not at all.
+
 <!-- panels: media -->
 ## Media
 
@@ -27,6 +33,15 @@ The **Media** panel holds the project's media in bins, as thumbnails or as a lis
 or folders by dragging them in. Media are logged here: ratings (0 to 5 keys, X rejects), colour labels, keywords and
 fields such as scene and take, all searchable. **Smart bins** gather media by rules on those fields. Proxies, relinking
 and transcoding are in the panel's context menu.
+
+The first clip put in an empty sequence sets the sequence's size and frame rate, and its colour space when the clip is
+HLG or PQ (a colour space you chose for the sequence yourself is kept). Phones and screen recorders do not keep a steady
+frame rate: such a clip is marked *variable* in the frame rate column, with its slowest and fastest rate in its tooltip.
+Montage shows each of its frames at the time it was recorded, so its sound stays with it.
+
+A project saved by an earlier version looks and sounds as it did. Where that differs from how Montage now reads a
+file (a selfie clip that asks to be mirrored, or a recording whose sound has gaps), a message names the clips when the
+project opens, and **Interpret Footage** in the bin's context menu switches each to what its file says.
 
 <!-- panels: inspector -->
 ## Inspector
@@ -42,6 +57,8 @@ dragging, switched off or removed.
 The **Effects** panel lists the video and audio effects, transitions, generators and the audio plug-ins installed on
 this computer, in a searchable tree. Drag one onto a clip or an edit point, or select it and press Enter to apply it to
 the selected clips.
+
+![The Effects workspace: the Inspector and the Program monitor at the top, the tree of effects beneath at the left, and beside it the timeline with the node graph of the selected clip’s composite under it.](pictures/effects.jpg)
 
 <!-- panels: keyframes -->
 ## Keyframes

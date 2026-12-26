@@ -9,6 +9,8 @@
 #include <map>
 #include <mutex>
 
+#include "WorkCount.h"
+
 namespace montage {
 
 namespace {
@@ -88,6 +90,7 @@ const SpellChecker* SpellChecker::forLanguage(const std::string& language) {
     std::lock_guard lock(m);
     auto& slot = loaded[dict];
     if (!slot) {
+        work::add(work::Kind::DictionariesLoaded);
         slot.reset(new SpellChecker(dict));
         if (slot->exact_.empty()) {
             slot.reset();

@@ -1,5 +1,6 @@
 #include "CaptionsPanel.h"
 #include "SpellUi.h"
+#include "WorkThreads.h"
 #include "core/SpellCheck.h"
 #include "Settings.h"
 
@@ -42,6 +43,8 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "ExportPath.h"
+#include "Language.h"
 #include "core/ProjectIO.h"
 #include "ModelPacks.h"
 #include "media/SoundSearch.h"
@@ -321,7 +324,7 @@ void CaptionsPanel::rebuild() {
             check->setFlags(check->flags() & ~Qt::ItemIsEditable);
             if (problems[i] || !spelling[i].empty()) {
                 QStringList tip;
-                if (problems[i]) tip << QString::fromStdString(describeCaptionIssues(problems[i], c, s->fps, lim));
+                if (problems[i]) tip << QString::fromStdString(describeCaptionIssues(problems[i], c, s->fps, lim, [](const std::string& t) { return language::engine(t).toStdString(); }));
                 if (!spelling[i].empty()) {
                     QStringList words;
                     for (const Misspelling& m : spelling[i]) words << QString::fromStdString(m.word);
@@ -335,7 +338,7 @@ void CaptionsPanel::rebuild() {
             where += c.align == kCaptionLeft ? QStringLiteral("\u2190") : c.align == kCaptionRight ? QStringLiteral("\u2192") : QString();
             auto* placeItem = new QTableWidgetItem(where);
             placeItem->setFlags(placeItem->flags() & ~Qt::ItemIsEditable);
-            if (!where.isEmpty()) placeItem->setToolTip(QString::fromStdString(captionPlaceName(c)));
+            if (!where.isEmpty()) placeItem->setToolTip(language::engine(captionPlaceName(c)));
             for (auto* item : {in, out, text, check, placeItem}) item->setData(kIndexRole, int(i));
             table_->setItem(int(i), 0, in);
             table_->setItem(int(i), 1, out);
@@ -454,7 +457,7 @@ Id CaptionsPanel::translateTrack(const std::string& to, QString* error) {
     if (translationRoute(from, to).empty()) {
         if (error)
             *error = tr("There is no translation from %1 to %2")
-                         .arg(QString::fromStdString(translationLanguageName(from)), QString::fromStdString(translationLanguageName(to)));
+                         .arg(language::engine(translationLanguageName(from)), language::engine(translationLanguageName(to)));
         return 0;
     }
     // Translating takes a while: a background job (DialogJobs.h, "captions-translate" in DialogTasks.cpp), watched
@@ -483,17 +486,17 @@ void CaptionsPanel::translateDialog() {
     std::vector<std::string> codes;
     for (const TranslationLanguage& l : translationLanguages())
         if (l.code != from && !translationRoute(from, l.code).empty()) {
-            names << QString::fromStdString(l.name);
+            names << language::engine(l.name);
             codes.push_back(l.code);
         }
     if (codes.empty()) {
-        state_->message(tr("There is no translation from %1").arg(QString::fromStdString(translationLanguageName(from))));
+        state_->message(tr("There is no translation from %1").arg(language::engine(translationLanguageName(from))));
         return;
     }
     bool ok = false;
     const QString pick = QInputDialog::getItem(this, tr("Translate Captions"),
                                                tr("Translate \"%1\" (%2) into:").arg(QString::fromStdString(src->name),
-                                                                                   QString::fromStdString(translationLanguageName(from))),
+                                                                                   language::engine(translationLanguageName(from))),
                                                names, 0, false, &ok);
     if (!ok) return;
     const std::string to = codes[size_t(names.indexOf(pick))];
@@ -562,16 +565,17 @@ void CaptionsPanel::dubDialog() {
             if (std::string(l.code) != "ja" && (l.code == from || !translationRoute(from, l.code).empty())) cloneTargets.push_back(&l);
     const auto toEnglish = from == "en" ? std::vector<const ModelPack*>{} : translationRoute(from, "en");
     if (from != "en" && toEnglish.empty() && cloneTargets.empty()) {
-        state_->message(tr("There is no translation from %1 to English").arg(QString::fromStdString(translationLanguageName(from))));
+        state_->message(tr("There is no translation from %1 to English").arg(language::engine(translationLanguageName(from))));
         return;
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Dub"));
+    dlg.setObjectName(QStringLiteral("dubDialog"));
     auto* lay = new QVBoxLayout(&dlg);
     auto* about = new QLabel(tr("Speaks \"%1\" (%2) with an AI voice on a new audio track, each caption at its time, translated first "
                                 "where it is in another language, and lowers the other audio under it. The voice is an English "
                                 "one, or the speaker's own, cloned, in any of the languages listed under Into.")
-                                 .arg(QString::fromStdString(src->name), QString::fromStdString(translationLanguageName(from))),
+                                 .arg(QString::fromStdString(src->name), language::engine(translationLanguageName(from))),
                              &dlg);
     about->setWordWrap(true);
     lay->addWidget(about);
@@ -587,7 +591,7 @@ void CaptionsPanel::dubDialog() {
     form->addRow(tr("Voice:"), voice);
     auto* language = new QComboBox(&dlg);
     language->setObjectName(QStringLiteral("dubLanguage"));
-    for (const CloneLanguage* l : cloneTargets) language->addItem(QString::fromUtf8(l->name), QString::fromUtf8(l->code));
+    for (const CloneLanguage* l : cloneTargets) language->addItem(language::engine(l->name), QString::fromUtf8(l->code));
     language->setCurrentIndex(std::max(0, language->findData(QStringLiteral("en"))));
     form->addRow(tr("Into:"), language);
     // The picture under the dub with its speaker's mouth redrawn to say it (Lip Sync on those clips).
@@ -739,6 +743,7 @@ void CaptionsPanel::generateDialog() {
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Generate Captions"));
+    dlg.setObjectName(QStringLiteral("generateCaptionsDialog"));
     auto* form = new QFormLayout(&dlg);
     QSettings settings = appSettings();
     auto* chars = new QSpinBox(&dlg);
@@ -856,6 +861,7 @@ int CaptionsPanel::draftSdh(const SdhDraftOptions& options, QString* error) {
 void CaptionsPanel::editSoundCaptions() {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Sounds to Caption"));
+    dlg.setObjectName(QStringLiteral("soundsToCaptionDialog"));
     auto* layout = new QVBoxLayout(&dlg);
     layout->addWidget(new QLabel(tr("One sound a line, as its caption reads (\"Door slams\"), optionally followed by | and what it "
                                     "sounds like (\"Door slams|a door slamming shut\"). The project keeps its own list."),
@@ -1011,10 +1017,10 @@ void CaptionsPanel::exportDialog() {
     QStringList filters;
     for (const auto& f : formats) filters << f.first;
     QString filter = filters.front();
-    QString path = QFileDialog::getSaveFileName(this, tr("Export Captions"),
-                                                settings.value("captions/dir").toString() + "/" +
-                                                    QString::fromStdString(t->name) + ".srt",
-                                                filters.join(";;"), &filter);
+    QString path = exportFileName(state_, this, tr("Export Captions"),
+                                  settings.value("captions/dir").toString() + "/" +
+                                      QString::fromStdString(t->name) + ".srt",
+                                  filters.join(";;"), &filter);
     if (path.isEmpty()) return;
     if (QFileInfo(path).suffix().isEmpty())
         for (const auto& f : formats)
@@ -1036,12 +1042,13 @@ void CaptionsPanel::styleDialog() {
     CaptionStyle st = t->style;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Caption Style"));
+    dlg.setObjectName(QStringLiteral("captionStyleDialog"));
     auto* form = new QFormLayout(&dlg);
     // A ready-made look to start from (or one saved earlier), then any changes.
     auto* look = new QComboBox(&dlg);
     look->setObjectName(QStringLiteral("captionLook"));
     look->addItem(tr("Custom"), QString());
-    for (const CaptionLook& l : captionLooks()) look->addItem(tr(l.name.c_str()), QString::fromStdString(l.id));
+    for (const CaptionLook& l : captionLooks()) look->addItem(language::engine(l.name), QString::fromStdString(l.id));
     for (const QString& name : savedLooks()) look->addItem(name, QStringLiteral("saved:") + name);
     form->addRow(tr("Look:"), look);
     std::vector<std::function<void()>> refresh;  // puts the controls back to `st`
@@ -1318,10 +1325,10 @@ int CaptionsPanel::lookForShotChanges(bool wait) {
             look->watcher = new QFutureWatcher<std::pair<std::vector<double>, std::string>>(this);
             connect(look->watcher, &QFutureWatcherBase::finished, this, [this, id, look] { shotLookFinished(id, look); });
             looking_[id] = look;
-            const std::string source = look->source;
+            const FramesOf source(*m, look->source);
             const auto cancel = look->cancel;
             const auto done = look->done;
-            look->watcher->setFuture(QtConcurrent::run([source, cancel, done] {
+            look->watcher->setFuture(QtConcurrent::run(fileWork(), [source, cancel, done] {
                 std::string error;
                 std::vector<double> cuts = detectSceneCuts(source, 0.5, [done](double f) { *done = f; }, cancel.get(), &error);
                 return std::make_pair(std::move(cuts), std::move(error));
@@ -1512,6 +1519,7 @@ void CaptionsPanel::syncDialog() {
     if (rows.size() < 2) rows = {0, t->captions.size() - 1};
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Sync to Two Points"));
+    dlg.setObjectName(QStringLiteral("syncTwoPointsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* help = new QLabel(tr("Say where two captions should start; the others are moved and stretched to match "
                                "(subtitles timed for another cut or frame rate). Tip: put the playhead on the line and "
@@ -1542,6 +1550,7 @@ void CaptionsPanel::findReplaceDialog() {
     if (!track()) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Find and Replace in Captions"));
+    dlg.setObjectName(QStringLiteral("findCaptionsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* find = new QLineEdit(&dlg);
     auto* with = new QLineEdit(&dlg);
@@ -1568,6 +1577,7 @@ void CaptionsPanel::limitsDialog() {
     CaptionLimits l = limits();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Reading Limits"));
+    dlg.setObjectName(QStringLiteral("readingLimitsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* preset = new QComboBox(&dlg);
     preset->addItems({tr("Custom"), tr("Netflix (adults)"), tr("Netflix (children)"), tr("BBC")});

@@ -14,6 +14,7 @@
 #include <QUdpSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QJsonObject>
@@ -57,6 +58,7 @@
 #include <thread>
 #include <cstdio>
 
+#include "Scheduling.h"
 #include "core/GradeGraph.h"
 #include "media/CodecSupport.h"
 #include "core/AudioChannels.h"
@@ -80,6 +82,7 @@
 #include "render/MeshWarp.h"
 #include "render/Iab.h"
 #include "core/Expression.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
 #include "render/GrainMatch.h"
@@ -197,6 +200,7 @@
 #include "media/Psd.h"
 #include "media/MicBleed.h"
 #include "core/GraphicsTemplate.h"
+#include "core/ResourceUse.h"
 #include "core/Storyboard.h"
 #include "render/ProjectManager.h"
 #include "PsdWriter.h"
@@ -355,6 +359,10 @@ extern "C" {
 #include <libavutil/iamf.h>
 #endif
 }
+
+#if defined(__SANITIZE_ADDRESS__)
+extern "C" void __sanitizer_purge_allocator();  // (AddressSanitizer's own: what it keeps of freed memory, handed back)
+#endif
 
 using namespace montage;
 
@@ -2000,10 +2008,17 @@ bool av2Frames(const std::string& file, QByteArray& raw, int64_t& frames, std::s
 class TestMedia : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
+    QString schedulingAtStart_;  // (this thread's, before the first test)
     std::string path(const char* name) { return (dir_.path() + "/" + name).toStdString(); }
 
 private slots:
+    void cleanup() {
+        // A test leaves this thread as it was: every thread started later would inherit a change.
+        QCOMPARE(scheduling::now(), schedulingAtStart_);
+    }
+
     void initTestCase() {
+        schedulingAtStart_ = scheduling::now();
         // MCP's background calls kept in a job store of the tests' own.
         qputenv("MONTAGE_JOBS_DIR", QByteArray::fromStdString(path("jobs")));
         // And beat grids kept on disk in a folder of their own.
@@ -11416,12 +11431,20 @@ private slots:
             for (const bool keepPitch : {true, false}) {
                 in.keepPitch = keepPitch;
                 for (const auto& [file, channels] : {std::pair{interpretedPath(tenMinutes, in), std::vector<int>{}}, std::pair{tenMinutes, std::vector<int>{0}}}) {
+                    // (What earlier tests freed is handed back first: left with the allocator, it may take the block's
+                    // memory without a sign of it, or go back while the file is read, and less be held than before.)
+                    handBackFreeMemory();
+#if defined(__SANITIZE_ADDRESS__)
+                    __sanitizer_purge_allocator();
+#endif
                     const long long before = resident();
-                    long long grew = -1;
-                    QVERIFY2(decodeAudioStereoBlocks(file, rate, 4096, [&](const std::vector<float>&) { return grew = resident() - before, false; }, &err, nullptr,
-                                                     channels),
+                    long long grew = 0;
+                    int blocks = 0;
+                    QVERIFY2(decodeAudioStereoBlocks(file, rate, 4096, [&](const std::vector<float>&) { return ++blocks, grew = resident() - before, false; }, &err,
+                                                     nullptr, channels),
                              err.c_str());
-                    QVERIFY2(grew >= 0 && grew < 100 << 20, qPrintable(QString("%1 %2: %3 MB").arg(QString::fromStdString(file)).arg(channels.size()).arg(grew >> 20)));
+                    QCOMPARE(blocks, 1);
+                    QVERIFY2(grew < 100 << 20, qPrintable(QString("%1 %2: %3 MB").arg(QString::fromStdString(file)).arg(channels.size()).arg(grew >> 20)));
                 }
             }
             std::remove(tenMinutes.c_str());
@@ -28091,6 +28114,39 @@ if ui["pressed"] == "add":
         // is refused, its memory calls with it; a fresh ctypes is refused as a module that is not there.
         QVERIFY(!runScript("import sys\nsys.modules.pop('_posixsubprocess', None)\nimport _posixsubprocess", "q.py", o, &error));
         QVERIFY2(error.contains("_posixsubprocess"), qPrintable(error));
+        // Nightly 25 Dec #21: the same by importlib or by the loader itself, which raise no import event for a module built
+        // into Python. The module came back fresh, and multiprocessing's own way of starting its Python ran a program. (Nor
+        // is the module that makes them made again, nor ctypes.) Other modules are still imported by both.
+        for (const char* way : {"importlib.import_module(name)",
+                                "s = importlib.util.find_spec(name)\nif s is None: raise ImportError(name)\nm = importlib.util.module_from_spec(s)\n"
+                                "s.loader.exec_module(m)"})
+            for (const char* name : {"_posixsubprocess", "_ctypes", "ctypes", "_imp"}) {
+                const QString script = QStringLiteral("import sys, importlib, importlib.util, multiprocessing.util\nname = '%1'\nsys.modules.pop(name, None)\n%2")
+                                           .arg(QString::fromUtf8(name), QString::fromUtf8(way));
+                QVERIFY2(!runScript(script, "q.py", o, &error), qPrintable(script));
+                // (On Windows a fresh ctypes asks for kernel32 as it is made, before anything else of it is there: that
+                // is refused as every library is, which ctypes itself says as an attribute it lacks.)
+                QVERIFY2(error.contains("not available") || error.contains("not made again") || error.contains("ImportError") ||
+                             error.contains("ModuleNotFoundError") ||
+                             (qstrcmp(name, "ctypes") == 0 && error.contains("AttributeError: kernel32")),
+                         qPrintable(script + "\n" + error));
+            }
+        // (the review of 25 Dec: the functions that write memory, by the private names ctypes itself keeps them under)
+        if (runScript("import ctypes", "q.py", o, &error))
+            for (const char* way : {"ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)(ctypes._memmove_addr)"
+                                    "(b, ctypes.c_char_p(b'WORLD'), 5)",
+                                    "ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t)(ctypes._memset_addr)(b, 65, 5)",
+                                    "ctypes._cast(b, None, ctypes.POINTER(ctypes.c_char))[0] = b'W'"}) {
+                printed.clear();
+                QVERIFY2(!runScript(QStringLiteral("import ctypes\nb = (ctypes.c_char * 5)()\n%1\nprint('written')").arg(QString::fromUtf8(way)), "q.py", o, &error), way);
+                QVERIFY(printed.isEmpty());
+            }
+        printed.clear();
+        QVERIFY2(runScript("import sys, importlib\nfor name in ('_struct', 'unicodedata', 'json'):\n    sys.modules.pop(name, None)\n"
+                           "    print(importlib.import_module(name).__name__)",
+                           "q.py", o, &error),
+                 qPrintable(error));
+        QCOMPARE(printed, (QStringList{"_struct", "unicodedata", "json"}));
 #if !defined(Q_OS_WIN)  // (Windows has no process groups to signal, nor Python a call for them there)
         QVERIFY(!runScript("import os\nos.killpg(os.getpgid(0), 0)", "q.py", o, &error) && error.contains("os.killpg"));
 #endif
@@ -37112,6 +37168,7 @@ private slots:
         QCOMPARE(nodes[0].limits.memoryGb, 8.0);
         QVERIFY(!nodes[0].limits.gpu);
         QCOMPARE(nodes[0].encoders.at("h264"), std::string("libx264"));
+        QCOMPARE(nodes[0].limits.projectLevel, kProjectLevel);
         QCOMPARE(nodes[0].encoders.at("hevc"), std::string("libx265"));
         QVERIFY(farmNodesAnswering(farm).empty());  // (stopped)
         // A node without those limits takes the rest.
@@ -37123,6 +37180,43 @@ private slots:
         QCOMPARE(rendered, 3);
         for (const FarmJob& j : farmJobs(farm)) QVERIFY2(j.state == FarmState::Done, (j.id + ": " + j.error).c_str());
         QVERIFY(QFileInfo::exists(dir.path() + "/out/prores.mov"));
+
+        // ---- A job whose project a newer Montage saved: a node that would leave part of it out does not take it, and
+        // the queue says why it waits; a job that does not say (sent before jobs did) is refused as its project is read,
+        // not rendered without what the node does not know.
+        std::string tomorrow, unsaid;
+        QVERIFY2(send("tomorrow", "libx264", nullptr, &tomorrow), err.c_str());
+        QVERIFY2(send("unsaid", "libx264", nullptr, &unsaid), err.c_str());
+        auto rewrite = [&](const std::string& id, const char* name, const std::function<void(QJsonObject&)>& change) {
+            QFile f(QString::fromStdString(farm + "/jobs/" + id + "/" + name));
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            QJsonObject j = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            change(j);
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(j).toJson()) > 0;
+        };
+        for (const std::string& id : {tomorrow, unsaid}) {
+            QVERIFY(rewrite(id, "project.json", [](QJsonObject& j) { j["level"] = kProjectLevel + 1; }));
+            QVERIFY(rewrite(id, "job.json", [&](QJsonObject& j) {
+                QJsonObject n = j["needs"].toObject();
+                QCOMPARE(n["projectLevel"].toInt(), kProjectLevel);
+                if (id == tomorrow) n["projectLevel"] = kProjectLevel + 1;
+                else n.remove("projectLevel");
+                j["needs"] = n;
+            }));
+        }
+        log.clear();
+        rendered = 0;
+        QVERIFY2(runFarmNode(o, &rendered, &err), err.c_str());
+        QCOMPARE(rendered, 1);  // (ended: the one refused)
+        for (const FarmJob& j : farmJobs(farm)) sent[j.id] = j;
+        QCOMPARE(sent[tomorrow].state, FarmState::Waiting);
+        QVERIFY2(log.join('\n').contains(QString::fromStdString("Left " + tomorrow + " for another node: its project was saved by a newer version")),
+                 qPrintable(log.join('\n')));
+        QVERIFY(farmJobBlocked(sent[tomorrow], farmNodes(farm)).find("newer version of Montage") != std::string::npos);
+        QCOMPARE(sent[unsaid].state, FarmState::Failed);
+        QVERIFY2(sent[unsaid].error.find("newer version of Montage") != std::string::npos, sent[unsaid].error.c_str());
+        for (const char* name : {"tomorrow", "unsaid"}) QVERIFY(!QFileInfo::exists(dir.path() + "/out/" + name + ".mp4"));
     }
 
     void farmNotifications() {
@@ -37695,6 +37789,124 @@ private slots:
         full.stop();
     }
 
+    // Nightly 25 Dec: what goes wrong at one node of a farm server is not taken out on the others, nor on it for longer.
+    void farmServerFairToNodes() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        so.maxWaiting = 4;
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const QByteArray key = QByteArray::fromStdString(server.key());
+        auto answer = [](QTcpSocket& s) {
+            QByteArray buffer, payload;
+            QJsonObject header;
+            bool bad = false;
+            while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+            return header;
+        };
+        // The server's answer to a client from `from`, with its key's proof made by `proof`.
+        auto enter = [&](QTcpSocket& s, const QByteArray& client, auto&& proof, int version) {
+            s.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            if (!s.waitForConnected(5000)) return QJsonObject{};
+            const QByteArray nonce = answer(s).value("nonce").toString().toLatin1();
+            s.write(farmwire::frame({{"op", "auth"}, {"version", version}, {"client", QString::fromLatin1(client)}, {"proof", QString::fromLatin1(proof(nonce, client))}}));
+            return answer(s);
+        };
+        auto right = [&](const QByteArray& nonce, const QByteArray& client) { return farmwire::proof(key, nonce, client); };
+        auto early = [&](const QByteArray& nonce, const QByteArray& client) { return farmwire::earlyProof(key, nonce, client); };
+        auto wrong = [](const QByteArray&, const QByteArray&) { return QByteArray(64, '0'); };
+
+        // A node of an older Montage, whose proof was made another way: told to update, not that its key is wrong, and it
+        // counts as no wrong key however often it comes. One of this Montage's version 1 gets in; one newer than the server is told.
+        for (int i = 0; i < 12; ++i) {
+            QTcpSocket s;
+            const QJsonObject said = enter(s, "old", early, 1);
+            QVERIFY(!said.value("ok").toBool() && !said.value("later").toBool());
+            QVERIFY2(said.value("error").toString().contains("older than the farm server's: update it"), qPrintable(said.value("error").toString()));
+        }
+        {
+            QTcpSocket one, next;
+            QVERIFY(enter(one, "one", right, 1).value("ok").toBool());
+            QVERIFY(enter(next, "next", right, farmwire::kVersion + 1).value("error").toString().contains("older than the client"));
+        }
+        // An address where wrong keys are tried: the next of them is told to wait, a node there with the farm's key gets in.
+        for (int i = 0; i < 10; ++i) {
+            QTcpSocket s;
+            QVERIFY(enter(s, "bad", wrong, 1).value("error").toString().contains("not the farm's"));
+        }
+        {
+            QTcpSocket s, node;
+            QVERIFY(enter(s, "bad", wrong, 1).value("later").toBool());
+            QVERIFY(enter(node, "node", right, farmwire::kVersion).value("ok").toBool());
+        }
+
+        // A change whose answer was lost with the server, asked again of the one started since: known to have been made, so
+        // the node that took a job is not told that another did. A change not made before is made.
+        QTcpSocket before;
+        QVERIFY(enter(before, "taker", right, 1).value("ok").toBool());
+        auto ask = [&](QTcpSocket& s, const char* op, const char* key, int seq, const char* to = nullptr) {
+            QJsonObject r{{"op", op}, {"key", key}, {"client", "taker"}, {"seq", seq}};
+            if (to) r["to"] = to;
+            s.write(farmwire::frame(r, op == QByteArray("create") ? QByteArray("mine") : QByteArray()));
+            return answer(s).value("ok").toBool();
+        };
+        QVERIFY(ask(before, "mkdir", "jobs", 1));
+        QVERIFY(ask(before, "create", "jobs/claim", 2));
+        for (const auto& [op, key, seq, to] : {std::tuple{"create", "jobs/claim", 2, (const char*)nullptr}, std::tuple{"rename", "jobs/claim", 3, "jobs/aside"},
+                                               std::tuple{"remove", "jobs/aside", 4, (const char*)nullptr}}) {
+            if (seq > 2) {
+                QTcpSocket s;
+                QVERIFY(enter(s, "taker", right, 1).value("ok").toBool());
+                QVERIFY(ask(s, op, key, seq, to));
+            }
+            so.port = server.port();
+            server.stop();
+            QVERIFY2(server.start(so, &err), err.c_str());
+            QTcpSocket s;
+            QVERIFY(enter(s, "taker", right, 1).value("ok").toBool());
+            QVERIFY2(ask(s, op, key, seq, to), op);
+            QVERIFY2(!ask(s, op, key, seq + 100, to), op);  // (asked as another change: it cannot be made twice)
+        }
+
+        // An outage: a watcher says how long the farm was away, and what is watched does not age by it (a node's lock on a
+        // farm's encoder was taken for one left behind), nor is judged as if seen later than now.
+        struct Patience {
+            int was = farmServerPatience();
+            ~Patience() { setFarmServerPatience(was); }
+        } patience;
+        setFarmServerPatience(200);
+        FarmWatchOptions w;
+        w.farm = server.url();
+        w.staleMs = 60000;
+        FarmWatcher watcher(w);
+        QCOMPARE(watcher.look(), int64_t(0));
+        so.port = server.port();
+        server.stop();
+        QCOMPARE(watcher.look(), int64_t(0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+        QVERIFY2(server.start(so, &err), err.c_str());
+        QVERIFY(watcher.look() >= 1000);
+        QCOMPARE(watcher.look(), int64_t(0));
+        FarmHeartbeats beats(1000);
+        QVERIFY(!beats.stale("lock", 0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        beats.pause(3600000);
+        QVERIFY(!beats.stale("lock", 0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        QVERIFY(beats.stale("lock", 0));
+        server.stop();
+    }
+
     // Nightly 20 Dec: the Render Queue's look at a farm server's jobs leaves out every job's copy of its project (which it
     // never reads), and a server hands a tree over in pages of bounded size, so a queue of any size is shown (one whole
     // answer stopped at the frame's limit, and then no job showed). Nodes' heartbeats are not waited onto the disk (each
@@ -37807,6 +38019,58 @@ private slots:
         QVERIFY(fs->rename(QStringLiteral("nodes/plain"), clef));
         QVERIFY(fs->read(clef + "/inner/file", &got));
         QCOMPARE(fs->list(clef + "/inner", FarmStore::Kind::Files), QStringList{"file"});
+
+        // Nightly 25 Dec: a job's file too large to come with the queue's listing is read on its own (it was taken for an
+        // empty one, so the job seemed to have no name, output or state).
+        const QString large = "jobs/" + QString::fromStdString(sent[1]) + "/job.json";
+        QByteArray jobText;
+        QVERIFY(fs->read(large, &jobText));
+        QVERIFY(fs->write(large, jobText + QByteArray((1 << 20) + 1, ' ')));
+        const std::vector<FarmJob> all = farmJobs(farm);
+        QCOMPARE(all.size(), size_t(6));
+        QCOMPARE(all[1].name, std::string("Job 1"));
+        QVERIFY(fs->write(large, jobText));
+
+        // A client from before pages, whose whole answer has a most: the projects never fill it (their data is left out),
+        // and jobs past it are refused, never listed as if their files were empty.
+        const auto wholeTree = [&](int64_t most, QJsonObject* header, QByteArray* payload) {
+            server.stop();
+            so.wholeTreeData = most;
+            if (!server.start(so, &err)) return false;
+            QTcpSocket raw;
+            raw.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            QByteArray buffer;
+            auto next = [&] {
+                bool bad = false;
+                while (!farmwire::takeFrame(buffer, header, payload, &bad))
+                    if (bad || !raw.waitForReadyRead(5000)) return false;
+                    else buffer += raw.readAll();
+                return true;
+            };
+            if (!raw.waitForConnected(5000) || !next()) return false;
+            const QByteArray nonce = header->value("nonce").toString().toLatin1();
+            raw.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "older"},
+                                       {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(server.key()), nonce, "older"))}}));
+            if (!next() || !header->value("ok").toBool()) return false;
+            raw.write(farmwire::frame({{"op", "tree"}, {"key", "jobs"}, {"limit", 1 << 20}, {"client", "older"}, {"seq", 1}}));
+            return next();
+        };
+        int64_t small = 0, projectData = 0;  // the bytes of the jobs' files, and of their projects
+        const std::vector<FarmEntry> then = fs->tree(QStringLiteral("jobs"), 1 << 20);
+        for (const FarmEntry& e : then) (e.path.endsWith(QLatin1String("/project.json")) ? projectData : small) += e.size;
+        QVERIFY(projectData > 1024);
+        QJsonObject listed;
+        QByteArray carried;
+        QVERIFY(wholeTree(small + 1024, &listed, &carried));
+        QVERIFY2(listed.value("ok").toBool(), qPrintable(listed.value("error").toString()));
+        QCOMPARE(qsizetype(listed.value("entries").toArray().size()), qsizetype(then.size()));
+        for (const QJsonValue& v : listed.value("entries").toArray()) {
+            const QJsonObject e = v.toObject();
+            if (!e.value("folder").toBool()) QCOMPARE(e.value("whole").toBool(true), !e.value("path").toString().endsWith(QLatin1String("/project.json")));
+        }
+        QVERIFY(wholeTree(small / 2, &listed, &carried));
+        QVERIFY(!listed.value("ok").toBool() && listed.value("entries").toArray().isEmpty());
+        QVERIFY2(listed.value("error").toString().contains("update"), qPrintable(listed.value("error").toString()));
         server.stop();
     }
 
@@ -37892,6 +38156,379 @@ private slots:
         }
         stop = true;
         node.t.join();
+        server.stop();
+    }
+
+    void farmFilesHeldOpenForAMoment() {
+        // A node or a window reading the farm's folder has its files open for a moment, and Windows renames, replaces and
+        // removes no file that is open: a node's claim on a job was not released, once in a while, and the job waited out
+        // the minute after which its node counts as gone. (Elsewhere an open file is no hindrance.)
+        QTemporaryDir dir;
+        const std::shared_ptr<FarmStore> fs = FarmStore::open(dir.path().toStdString());
+        std::string err;
+        QVERIFY2(fs->prepare(&err), err.c_str());
+        const QString claim = QStringLiteral("jobs/claim"), aside = QStringLiteral("jobs/.claim-1");
+        // `change` while the file is held open, and let go after a tenth of a second.
+        auto whileHeld = [&](const QString& key, const std::function<bool()>& change) {
+            QFile held(dir.filePath(key));
+            if (!held.open(QIODevice::ReadOnly)) return false;
+            std::thread lets([&] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                held.close();
+            });
+            const bool ok = change();
+            lets.join();
+            return ok;
+        };
+        QByteArray data;
+        QVERIFY(fs->create(claim, "one"));
+        QVERIFY(whileHeld(claim, [&] { return fs->write(claim, "two"); }));
+        QVERIFY(fs->read(claim, &data));
+        QCOMPARE(data, QByteArray("two"));
+        QVERIFY(whileHeld(claim, [&] { return fs->rename(claim, aside); }));
+        QVERIFY(!fs->exists(claim) && fs->read(aside, &data));
+        QCOMPARE(data, QByteArray("two"));
+        QVERIFY(whileHeld(aside, [&] { return fs->remove(aside); }));
+        QVERIFY(!fs->exists(aside));
+        // What cannot be done however long one waits is said at once: nothing there, or something in the way.
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(!fs->remove(claim) && !fs->rename(claim, aside));
+        QVERIFY(fs->create(claim, "one") && fs->create(aside, "other"));
+        QVERIFY(!fs->rename(claim, aside) && !fs->create(claim, "two"));
+        QVERIFY2(t.elapsed() < 400, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(fs->read(claim, &data) && data == "one" && fs->read(aside, &data) && data == "other");
+    }
+
+    // Review of 475399e: a farm that is a shared folder, gone as a render ends. Back between two looks at it, with the job
+    // another node's by then, the render was put over that node's file; and a node stopped while it waited to say how a job
+    // had ended went on trying, then counted the job as ended.
+    void farmFolderGoneAsARenderEnds() {
+        QTemporaryDir dir;
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        const QString jobs = dir.path() + "/farm/jobs", aside = dir.path() + "/farm/jobs-away";
+        std::mutex logged;
+        QStringList nodeLog;
+        std::function<void(const QString&)> onLine;
+        auto log = [&] {
+            std::lock_guard<std::mutex> lock(logged);
+            return nodeLog.join('\n');
+        };
+        std::string err;
+        struct Node {
+            std::thread t;
+            std::atomic<bool> stop{false};
+            // Held as it renders (asked whether to stop, every half second) until let go: what is done to the farm meanwhile
+            // comes before the render's end however fast or slow the computer is.
+            std::atomic<bool> hold{false}, rendering{false}, held{false};
+            int rendered = 0;
+            bool stopped() {
+                while (hold && rendering) {
+                    held = true;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                return stop;
+            }
+            void end() {
+                hold = false;
+                stop = true;
+                if (t.joinable()) t.join();
+            }
+            ~Node() { end(); }
+        };
+        auto run = [&](Node& n, const char* name) {
+            {
+                std::lock_guard<std::mutex> lock(logged);
+                nodeLog.clear();
+            }
+            FarmNodeOptions o;
+            o.farm = farm;
+            o.name = name;
+            o.pollMs = 200;
+            o.stopped = [&n] { return n.stopped(); };
+            o.log = [&](const std::string& l) {
+                const QString line = QString::fromStdString(l);
+                if (line.startsWith("Rendering ")) n.rendering = true;
+                {
+                    std::lock_guard<std::mutex> lock(logged);
+                    nodeLog << line;
+                }
+                if (onLine) onLine(line);
+            };
+            n.t = std::thread([o, &n] { runFarmNode(o, &n.rendered); });
+        };
+        Project p = makeDefaultProject();
+        Sequence& seq = *p.active();
+        seq.width = 1280;
+        seq.height = 720;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 500));
+        auto submit = [&](const char* name, std::string& id, std::string& out, int segments = 1, FrameTime length = 500) {
+            Project q = p;
+            trackAt(*q.active(), {TrackKind::Video, 0})->clips.front().duration = length;
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.videoCodec = "prores_ks";
+            st.profile = "4444";
+            st.path = out = (dir.path() + "/out/" + name + ".mov").toStdString();
+            return submitFarmJob(farm, name, q, seq.id, st, 0, &id, &err, segments);
+        };
+        auto job = [&](const std::string& id) {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+        auto over = [](FarmState s) { return s == FarmState::Done || s == FarmState::Failed || s == FarmState::Cancelled; };
+        auto put = [](const QString& file, const QByteArray& text) {
+            QFile f(file);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        auto get = [](const QString& file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+
+        std::string first, firstOut;
+        QVERIFY2(submit("First", first, firstOut), err.c_str());
+        {
+            std::atomic<bool> armed{false};
+            struct Hook {
+                ~Hook() { farmFolderLostForTest = {}; }
+            } hook;  // (after the node, which ends first)
+            farmFolderLostForTest = [&] {
+                if (armed.exchange(false)) QDir().rename(aside, jobs);
+            };
+            Node node;
+            node.hold = true;
+            run(node, "Slow");
+            QTRY_VERIFY_WITH_TIMEOUT(node.held, 60000);
+            QVERIFY(QDir().rename(jobs, aside));
+            node.hold = false;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
+            // Another node has taken the job back meanwhile, and rendered it.
+            const QString there = aside + "/" + QString::fromStdString(first);
+            const QByteArray theirs = "{\"state\": \"done\", \"progress\": 1, \"node\": \"Other\"}";
+            QVERIFY(put(there + "/claim", "Other-1") && put(there + "/status.json", theirs));
+            QVERIFY(put(QString::fromStdString(firstOut), "the other node's"));
+            armed = true;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("Lost ") || log().contains("Done "), qPrintable(log()), 60000);
+            node.end();
+            QCOMPARE(get(QString::fromStdString(firstOut)), QByteArray("the other node's"));
+            QCOMPARE(get(jobs + "/" + QString::fromStdString(first) + "/status.json"), theirs);
+            QCOMPARE(node.rendered, 0);
+        }
+
+        // Review of e4422c0: the farm gone as a job is taken up. Its project, which could not be read then, is waited for
+        // and the job rendered (it was failed for good, though nothing was wrong with it); and with the node stopped before
+        // the farm is back, nothing is said of it.
+        std::string second, secondOut;
+        QVERIFY2(submit("Second", second, secondOut, 1, 100), err.c_str());
+        onLine = [&](const QString& line) {
+            if (line.startsWith("Rendering ")) QDir().rename(jobs, aside);
+        };
+        {
+            Node leaving;
+            run(leaving, "Leaving");
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 60000);
+            leaving.end();
+            QVERIFY2(log().contains("Gave up ") && !log().contains("Failed "), qPrintable(log()));
+            QCOMPARE(leaving.rendered, 0);
+        }
+        QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+        QVERIFY(job(second).state != FarmState::Failed);
+        QVERIFY(QFile::remove(jobs + "/" + QString::fromStdString(second) + "/claim"));
+        {
+            Node steady;
+            run(steady, "Steady");
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 60000);
+            QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+            QTRY_VERIFY2_WITH_TIMEOUT(over(job(second).state), qPrintable(log()), 120000);
+            QVERIFY2(job(second).state == FarmState::Done, qPrintable(log()));
+            QTRY_VERIFY_WITH_TIMEOUT(log().contains("Done "), 10000);
+            steady.end();
+            QCOMPARE(steady.rendered, 1);
+            QVERIFY(QFileInfo(QString::fromStdString(secondOut)).size() > 0);
+        }
+
+        // An export in two segments, the farm gone as its join is taken up: what the join reads of its segments is waited
+        // for too (they counted as removed).
+        std::string third, thirdOut;
+        QVERIFY2(submit("Third", third, thirdOut, 2, 100), err.c_str());
+        onLine = [&](const QString& line) {
+            if (line.startsWith(QString::fromStdString("Rendering " + third + " "))) QDir().rename(jobs, aside);
+        };
+        {
+            Node joining;
+            run(joining, "Joining");
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString(" " + third + " waits for it")), qPrintable(log()), 120000);
+            QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+            QTRY_VERIFY2_WITH_TIMEOUT(over(job(third).state), qPrintable(log()), 60000);
+            QVERIFY2(job(third).state == FarmState::Done, qPrintable(log()));
+            joining.end();
+            QVERIFY(QFileInfo(QString::fromStdString(thirdOut)).size() > 0);
+        }
+#if !defined(Q_OS_WIN)
+        // A segment that fails with the farm gone (its file taken away as it is written: not on Windows, where that cannot
+        // be): it is counted and given back once the farm answers, and rendered again. (Its claim stayed, for a watcher to
+        // find it silent, while the log said that it waits to be rendered again.)
+        std::string fourth, fourthOut;
+        QVERIFY2(submit("Fourth", fourth, fourthOut, 2, 1000), err.c_str());  // (long enough to be under way still)
+        onLine = {};
+        {
+            Node failing;
+            failing.hold = true;
+            run(failing, "Failing");
+            QTRY_VERIFY_WITH_TIMEOUT(failing.held, 60000);
+            std::string segment;
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.group == fourth && j.state == FarmState::Rendering) segment = j.id;
+            QVERIFY(!segment.empty());
+            QVERIFY(QDir().rename(jobs, aside));
+            // (the render's own thread opens it when it gets there; asked again once it is taken, as the check does)
+            int taken = 0;
+            auto take = [&] {
+                QDirIterator it(dir.path() + "/out", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+                while (it.hasNext())
+                    if (it.next().contains("/.montage-farm-")) taken += QFile::remove(it.filePath());
+                return taken;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(take() > 0, 60000);
+            failing.hold = false;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString("how " + segment + " failed waits for it")), qPrintable(log()), 60000);
+            QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString("Segment " + segment + " failed (")), qPrintable(log()), 60000);
+            QVERIFY(!QFileInfo::exists(jobs + "/" + QString::fromStdString(segment) + "/claim"));
+            QCOMPARE(get(jobs + "/" + QString::fromStdString(segment) + "/failures"), QByteArray("1"));
+            QTRY_VERIFY2_WITH_TIMEOUT(over(job(fourth).state), qPrintable(log()), 120000);
+            QVERIFY2(job(fourth).state == FarmState::Done, qPrintable(log()));
+            failing.end();
+        }
+#endif
+    }
+
+    // Nightly 25 Dec: a render that ends while its farm's server is away is put in place and done once the server is
+    // back; a node stopped meanwhile puts nothing in place and does not say it is done, so another node renders it.
+    // (Before, the job came back as done with no file where it should be.)
+    void farmServerGoneAsARenderEnds() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList nodeLog;
+        auto log = [&] {
+            std::lock_guard<std::mutex> lock(logged);
+            return nodeLog.join('\n');
+        };
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.staleMs = 3000;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const std::string farm = server.url();
+        so.port = server.port();
+        struct Patience {
+            int was = farmServerPatience();
+            ~Patience() { setFarmServerPatience(was); }
+        } patience;
+        setFarmServerPatience(1000);
+        struct Node {
+            std::thread t;
+            std::atomic<bool> stop{false};
+            // Held as it renders (asked whether to stop, every half second) until let go: what is done to the farm meanwhile
+            // comes before the render's end however fast or slow the computer is.
+            std::atomic<bool> hold{false}, rendering{false}, held{false};
+            int rendered = 0;
+            bool stopped() {
+                while (hold && rendering) {
+                    held = true;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                return stop;
+            }
+            void end() {
+                hold = false;
+                stop = true;
+                if (t.joinable()) t.join();
+            }
+            ~Node() { end(); }
+        };
+        auto run = [&](Node& n, const char* name) {
+            FarmNodeOptions o;
+            o.farm = farm;
+            o.name = name;
+            o.staleMs = 3000;
+            o.pollMs = 200;
+            o.stopped = [&n] { return n.stopped(); };
+            o.log = [&](const std::string& l) {
+                std::lock_guard<std::mutex> lock(logged);
+                nodeLog << QString::fromStdString(l);
+                if (nodeLog.back().startsWith("Rendering ")) n.rendering = true;
+            };
+            n.t = std::thread([o, &n] { runFarmNode(o, &n.rendered); });
+        };
+        Project p = makeDefaultProject();
+        Sequence& seq = *p.active();
+        seq.width = 1280;
+        seq.height = 720;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 500));
+        auto submit = [&](const char* name, std::string& id, std::string& out) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.videoCodec = "prores_ks";
+            st.profile = "4444";
+            st.path = out = (dir.path() + "/out/" + name + ".mov").toStdString();
+            return submitFarmJob(farm, name, p, seq.id, st, 0, &id, &err);
+        };
+        auto job = [&](const std::string& id) {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+
+        // The server goes as the node renders, and the render ends without it: the node waits, with nothing put in place.
+        std::string first, firstOut;
+        QVERIFY2(submit("First", first, firstOut), err.c_str());
+        {
+            Node steady;
+            steady.hold = true;
+            run(steady, "Steady");
+            QTRY_VERIFY_WITH_TIMEOUT(steady.held, 60000);
+            server.stop();
+            steady.hold = false;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
+            QVERIFY(!QFileInfo::exists(QString::fromStdString(firstOut)));
+            // Back: put in place, and only then done.
+            QVERIFY2(server.start(so, &err), err.c_str());
+            QTRY_VERIFY2_WITH_TIMEOUT(job(first).state == FarmState::Done, qPrintable(log()), 60000);
+            QVERIFY(QFileInfo(QString::fromStdString(firstOut)).size() > 0);
+        }
+
+        // The same, with the node stopped while the server is away: given up, not done.
+        std::string second, secondOut;
+        QVERIFY2(submit("Second", second, secondOut), err.c_str());
+        {
+            std::lock_guard<std::mutex> lock(logged);
+            nodeLog.clear();
+        }
+        {
+            Node leaving;
+            leaving.hold = true;
+            run(leaving, "Leaving");
+            QTRY_VERIFY_WITH_TIMEOUT(leaving.held, 60000);
+            server.stop();
+            leaving.hold = false;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
+            leaving.stop = true;
+            // (back before it has ended: what it says of the job is heard)
+            QVERIFY2(server.start(so, &err), err.c_str());
+            leaving.end();
+        }
+        QVERIFY2(job(second).state != FarmState::Done || QFileInfo::exists(QString::fromStdString(secondOut)), qPrintable(log()));
+        // Another node takes the job up and renders it.
+        Node other;
+        run(other, "Other");
+        QTRY_VERIFY2_WITH_TIMEOUT(job(second).state == FarmState::Done, qPrintable(log()), 120000);
+        QVERIFY(QFileInfo(QString::fromStdString(secondOut)).size() > 0);
+        other.end();
         server.stop();
     }
 
@@ -38151,6 +38788,12 @@ private slots:
         bool madeKey = false;
         QVERIFY2(farmServerKey((dir.path() + "/server/farm.db.key").toStdString(), &key, &err, &madeKey), err.c_str());
         QVERIFY(madeKey && key.size() == 43);
+        // Review of 7f80b0d: one saved with a byte order mark is the same key as without, as for the nodes that read it.
+        QFile marked(dir.path() + "/marked.key");
+        QVERIFY(marked.open(QIODevice::WriteOnly) && marked.write("\xEF\xBB\xBFsecret\n") > 0);
+        marked.close();
+        QVERIFY2(farmServerKey(marked.fileName().toStdString(), &key, &err, &madeKey), err.c_str());
+        QVERIFY(!madeKey && key == "secret");
 #ifdef Q_OS_UNIX
         QVERIFY(stat(QFile::encodeName(dir.path() + "/server/farm.db.key").constData(), &made) == 0);
         QCOMPARE(int(made.st_mode & 0777), 0600);
@@ -38820,6 +39463,104 @@ private slots:
         QVERIFY2(std::llabs(placed[1].end - (100 + 150 - 15)) <= 2, qPrintable(QString::number(placed[1].end)));     // 5 s in the file
     }
 
+    // A Photoshop file of more pixels than a frame holds is refused with its size and what to do, merged or in layers, and
+    // one just under is not (its size, that is: these are headers alone).
+    void psdTooLargeSaysSo() {
+        auto header = [&](const char* name, uint32_t w, uint32_t h) {
+            QByteArray b("8BPS\0\2\0\0\0\0\0\0\0\3", 14);
+            for (const uint32_t v : {h, w})
+                for (int s = 24; s >= 0; s -= 8) b.append(char(v >> s));
+            b.append("\0\x8\0\3", 4);
+            b.append(QByteArray(16, 0));  // no colour mode data, resources or layers
+            const std::string file = path(name);
+            QFile f(QString::fromStdString(file));
+            return f.open(QIODevice::WriteOnly) && f.write(b) == b.size() ? file : std::string();
+        };
+        const std::string big = header("matte.psb", 30000, 12000);
+        MediaItem m;
+        PsdInfo info;
+        std::string err;
+        QVERIFY(!probeMedia(big, m, &err));
+        QVERIFY2(err.find("30000 x 12000") != std::string::npos && err.find("268 million") != std::string::npos, err.c_str());
+        err.clear();
+        QVERIFY(!readPsdInfo(big, info, &err));
+        QVERIFY2(err.find("30000 x 12000") != std::string::npos, err.c_str());
+        Project p = makeDefaultProject();
+        err.clear();
+        QVERIFY(importPsd(p, big, PsdImport::Merged, 2, &err).empty());
+        QVERIFY2(err.find("30000 x 12000") != std::string::npos, err.c_str());
+        // (16384 x 16384 is 2^28 pixels, and FFmpeg's margin round it takes it past what a frame holds)
+        QVERIFY(!psdSizeReadable(header("edge.psb", 16384, 16384), &err));
+        QVERIFY(psdSizeReadable(header("fits.psb", 16250, 16250), &err));
+        QVERIFY2(readPsdInfo(path("fits.psb"), info, &err), err.c_str());
+        QCOMPARE(info.width, 16250);
+        QCOMPARE(av_image_check_size(16250, 16250, 0, nullptr), 0);
+        QVERIFY(av_image_check_size(16384, 16384, 0, nullptr) < 0);
+        QVERIFY(psdSizeReadable(path("no-such.psd")));
+    }
+
+    void psdChannelsNotDrawnAreNotUnpacked() {
+        // Review of the nightly fixes. Of the 56 channels a Photoshop file may have the merged picture draws three, four
+        // or five: the others are not unpacked. They all were, and kept: 28 GB for a file of 3.6 MB.
+        const int side = 3000, channels = 56;
+        QByteArray head("8BPS");
+        testpsd::be(head, 2, 2);
+        head.append(QByteArray(6, 0));
+        testpsd::be(head, channels, 2);
+        testpsd::be(head, side, 4), testpsd::be(head, side, 4);
+        const auto file = [&](int mode, int perRow) {
+            QByteArray f = head;
+            testpsd::be(f, 8, 2), testpsd::be(f, uint64_t(mode), 2);
+            testpsd::be(f, 0, 4), testpsd::be(f, 0, 4), testpsd::be(f, 0, 8);  // (no colour data, resources or layers)
+            testpsd::be(f, 1, 2);  // PackBits
+            for (int row = 0; row < side * channels; ++row) testpsd::be(f, uint64_t(row < side * 4 ? perRow : 0), 4);
+            // (each of four channels' rows: 40, 50, 60 or 70, then 255; the rest of the row is left out)
+            for (int row = 0; row < side * 4; ++row) f.append(char(1)).append(char(40 + row / side * 10)).append(char(255));
+            return f;
+        };
+        for (const int mode : {3, 4, 1}) {
+            const std::string name = path("channels.psb");
+            const QByteArray bytes = file(mode, 3);
+            {
+                QFile f(QString::fromStdString(name));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+            }
+            PsdInfo info;
+            std::string err;
+            std::vector<uint16_t> px;
+#ifdef __linux__
+            handBackFreeMemory();
+            auto memory = [](const char* what) {
+                QFile f(QStringLiteral("/proc/self/status"));
+                if (!f.open(QIODevice::ReadOnly)) return qint64(-1);
+                for (const QByteArray& line : f.readAll().split('\n'))
+                    if (line.startsWith(what)) return line.mid(int(qstrlen(what))).trimmed().split(' ').value(0).toLongLong();
+                return qint64(-1);
+            };
+            QFile reset(QStringLiteral("/proc/self/clear_refs"));
+            const bool counted = reset.open(QIODevice::WriteOnly) && reset.write("5") == 1;
+            reset.close();
+            const qint64 before = memory("VmRSS:");
+#endif
+            QVERIFY2(readPsdPixels(name, -1, info, px, &err), err.c_str());
+#ifdef __linux__
+            // (the picture itself is 72 MB and a channel 18 MB: all of them would be a gigabyte)
+            if (counted) QVERIFY2(memory("VmHWM:") - before < 600 * 1024, qPrintable(QString::number(memory("VmHWM:") - before)));
+#endif
+            auto of = [](int v) { return uint16_t(v * 257); };
+            if (mode == 3) QVERIFY(px[0] == of(40) && px[1] == of(50) && px[2] == of(60) && px[3] == 65535);
+            else if (mode == 1) QVERIFY(px[0] == of(40) && px[1] == of(40) && px[2] == of(40) && px[3] == 65535);
+            else QVERIFY(px[0] == uint16_t(uint32_t(of(40)) * of(70) / 65535) && px[2] == uint16_t(uint32_t(of(60)) * of(70) / 65535) && px[3] == 65535);
+            QCOMPARE(px[4], uint16_t(65535));
+            QVERIFY(px[8] == 0 && px[11] == 65535);
+            // Cut short, also in a channel that is not drawn: refused.
+            QVERIFY(QFile::resize(QString::fromStdString(name), bytes.size() - 1));
+            QVERIFY(!readPsdPixels(name, -1, info, px, &err));
+            QVERIFY(QFile::resize(QString::fromStdString(name), 200000));
+            QVERIFY(!readPsdPixels(name, -1, info, px, &err));
+        }
+    }
+
     void layeredPsd() {
         using Px = std::array<uint16_t, 4>;
         auto rgb = [](int r, int g, int b) { return Px{uint16_t(r * 257), uint16_t(g * 257), uint16_t(b * 257), 65535}; };
@@ -38966,6 +39707,46 @@ private slots:
         QCOMPARE(px[(size_t(4) * 16 + 5) * 4], uint16_t(0x1234 + 5));
         QCOMPARE(px[(size_t(4) * 16 + 5) * 4 + 2], uint16_t(0xfedc));
         QCOMPARE(px[(size_t(0) * 16 + 0) * 4 + 3], uint16_t(0));
+        // Its merged picture, which FFmpeg does not read: as a still, by the file's own name, and as a PSD's of the same.
+        for (const bool large : {true, false}) {
+            const std::string whole = path(large ? "whole.psb" : "whole.psd");
+            QVERIFY(testpsd::write(QString::fromStdString(whole), 16, 10, 16, large, deep, [](int x, int y) {
+                return Px{uint16_t(x * 4000), uint16_t(y * 6000), 0x8000, uint16_t(x < 8 ? 0xffff : 0x4000)};
+            }));
+            QCOMPARE(isLargeDocument(whole), large);
+            Project one = makeDefaultProject();
+            err.clear();
+            QVERIFY2(importPsd(one, whole, PsdImport::Merged, 2, &err).size() == 1, err.c_str());
+            const MediaItem& still = one.media.back();
+            QCOMPARE(still.kind, MediaKind::Image);
+            QVERIFY(still.width == 16 && still.height == 10);
+            QCOMPARE(still.name, std::string(large ? "whole.psb" : "whole.psd"));
+            const auto got = pixel(whole, 3, 7), clear = pixel(whole, 12, 7);
+            QVERIFY2(std::fabs(got[0] - 12000 / 65535.0) < 0.002 && std::fabs(got[1] - 42000 / 65535.0) < 0.002 && std::fabs(got[2] - 0.5) < 0.002 &&
+                         near(got[3], 1),
+                     qPrintable(QString("%1 %2 %3 %4").arg(got[0]).arg(got[1]).arg(got[2]).arg(got[3])));
+            QVERIFY2(std::fabs(clear[3] - 0.25) < 0.002, qPrintable(QString::number(clear[3])));
+        }
+        // What comes after the colours is the picture's transparency only where the file says so, in one of three places;
+        // otherwise it is a saved selection, and the picture is whole.
+        using testpsd::Fourth;
+        for (const auto& [fourth, clear] : {std::pair{Fourth::Transparency, true}, std::pair{Fourth::TransparencyDeep, true},
+                                            std::pair{Fourth::TransparencyBlock, true}, std::pair{Fourth::Selection, false},
+                                            std::pair{Fourth::SelectionFlat, false}}) {
+            const std::string file = path("fourth.psb");
+            QVERIFY(testpsd::write(QString::fromStdString(file), 16, 10, 16, true, deep,
+                                   [](int, int) { return Px{0x1111, 0x2222, 0x3333, 0x4000}; }, fourth));
+            QVERIFY2(readPsdPixels(file, -1, deepInfo, px, &err), err.c_str());
+            QCOMPARE(px.size(), size_t(16 * 10 * 4));
+            QVERIFY(px[0] == 0x1111 && px[1] == 0x2222 && px[2] == 0x3333);
+            QVERIFY2(px[3] == (clear ? 0x4000 : 0xffff), qPrintable(QString("%1: %2").arg(int(fourth)).arg(px[3])));
+        }
+        // A layer's channel that is no colour of the picture's is passed over.
+        std::vector<TestPsdLayer> stray = deep;
+        stray[0].stray = true;
+        QVERIFY(testpsd::write(QString::fromStdString(big), 16, 10, 16, true, stray, [](int, int) { return Px{0, 0, 0, 0xffff}; }));
+        QVERIFY2(readPsdPixels(big, 0, deepInfo, px, &err), err.c_str());
+        QCOMPARE(px[(size_t(4) * 16 + 5) * 4], uint16_t(0x1234 + 5));
         std::vector<TestPsdLayer> zipDeep = deep;
         zipDeep[0].compression = 3;
         QVERIFY(testpsd::write(QString::fromStdString(big), 16, 10, 16, false, zipDeep, [](int, int) { return Px{0, 0, 0, 0xffff}; }));
@@ -46460,13 +47241,202 @@ private slots:
         for (const int i : {0, colours - 1}) {
             const QImage img = QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(uris[size_t(i)]))).convertToFormat(QImage::Format_ARGB32);
             QCOMPARE(img.size(), QSize(side, side));
-            // (bits 1 0 1 0 ...: the colour, then clear)
-            const QRgb on = img.pixel(0, side - 1), off = img.pixel(1, 0);
+            // (bits 1 0 1 0 ...: clear, then the colour, as a stencil paints where its bit is 0)
+            const QRgb on = img.pixel(1, side - 1), off = img.pixel(0, 0);
             // (each component as the page gives it, in six decimals, at 255 a unit)
             const int r = int(std::stod(std::to_string((i % 256) / 255.0)) * 255), g = int(std::stod(std::to_string((i / 256) / 255.0)) * 255);
             QVERIFY2(qAlpha(on) == 255 && qRed(on) == r && qGreen(on) == g && qBlue(on) == int(0.5 * 255),
                      qPrintable(QString("colour %1: %2").arg(i).arg(on, 8, 16)));
             QCOMPARE(qAlpha(off), 0);
+        }
+    }
+
+    void pdfUnpackedDataBounded() {
+        // Nightly 25 Dec #9 and #10. What a PDF unpacks is limited for the whole file, not stream by stream: 4,000 object
+        // streams with numbers of their own, each a few hundred bytes that two filters turn into 64 MB of zeros (256 GB
+        // from 1 MB of file), are refused in seconds with a message, and so are 4,000 one-pixel pictures made the same
+        // way and an object stream of a hundred million numbers. 300 object streams of ordinary size still read. An 8 MB
+        // stencil drawn in 3,000 colours, more than a page can hold, is not copied, recoloured and thrown away for each
+        // colour past what fits (33 GB of memory before): drawn in as many as fit, the file in seconds.
+        auto flate = [](const QByteArray& data) { return qCompress(data, 9).mid(4); };
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
+        };
+        auto pdfOf = [](const std::vector<std::pair<int, std::string>>& objects) {
+            std::string pdf = "%PDF-1.7\n";
+            for (const auto& [n, text] : objects) pdf += std::to_string(n) + " 0 obj\n" + text + "\nendobj\n";
+            return pdf + "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        };
+        auto pageWith = [&](const std::string& content, const std::string& resources) {
+            return std::vector<std::pair<int, std::string>>{
+                {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+                {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+                {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << " + resources + " >> >>"},
+                {4, streamOf("", content)}};
+        };
+        const std::string blue = "0 0 1 rg 10 10 50 50 re f\n";
+        std::string svg, err;
+        QElapsedTimer t;
+        auto refused = [&](const char* name, const std::vector<std::pair<int, std::string>>& objects) {
+            writeBytes(path(name), pdfOf(objects));
+            err.clear();
+            t.start();
+            const bool read = pdfToSvg(path(name), svg, &err);
+            const qint64 ms = t.elapsed();
+            qInfo("%s: %lld ms", name, static_cast<long long>(ms));
+            return !read && err.find("unpacks to far more") != std::string::npos && ms < 60000;
+        };
+        const std::string zeros = flate(flate(QByteArray(64 << 20, '\0'))).toStdString();
+        QVERIFY2(zeros.size() < 1000, qPrintable(QString::number(zeros.size())));
+        auto packed = pageWith(blue, "");
+        for (int i = 0; i < 4000; ++i)
+            packed.push_back({100 + i, streamOf("/Type /ObjStm /N 1 /First 8 /Filter [/FlateDecode /Fl]", zeros)});
+        QVERIFY2(refused("packed-bomb.pdf", packed), err.c_str());
+
+        std::string draws, names;
+        for (int i = 0; i < 4000; ++i) {
+            draws += "/I" + std::to_string(i) + " Do\n";
+            names += "/I" + std::to_string(i) + " " + std::to_string(100 + i) + " 0 R ";
+        }
+        auto pictures = pageWith(blue + draws, "/XObject << " + names + ">>");
+        for (int i = 0; i < 4000; ++i)
+            pictures.push_back({100 + i, streamOf("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 "
+                                                  "/Filter [/Fl /Fl]",
+                                                  zeros)});
+        QVERIFY2(refused("picture-bomb.pdf", pictures), err.c_str());
+
+        QByteArray numbers = "50 0 [";
+        numbers += QByteArray("0 ").repeated(100000000);
+        numbers += "]";
+        auto counted = pageWith(blue, "");
+        counted.push_back({6, streamOf("/Type /ObjStm /N 1 /First 5 /Filter /FlateDecode", flate(numbers).toStdString())});
+        numbers = QByteArray();
+        QVERIFY2(refused("number-bomb.pdf", counted), err.c_str());
+
+        // Three hundred object streams as a long document has them; the page's own content named from the last of them.
+        auto usual = pageWith(blue, "");
+        usual.erase(usual.begin() + 2);
+        for (int i = 0; i < 300; ++i) {
+            const int number = i == 299 ? 3 : 1000 + i;
+            const std::string head = std::to_string(number) + " 0 ";
+            const std::string body = i == 299 ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>"
+                                              : "[" + QByteArray("1 2 3 4 5 ").repeated(2000).toStdString() + "]";
+            usual.push_back({100 + i, streamOf("/Type /ObjStm /N 1 /First " + std::to_string(head.size()) + " /Filter /FlateDecode",
+                                               flate(QByteArray::fromStdString(head + body)).toStdString())});
+        }
+        writeBytes(path("many-objstm.pdf"), pdfOf(usual));
+        QVERIFY2(pdfToSvg(path("many-objstm.pdf"), svg, &err), err.c_str());
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+
+        // The stencil: noise, so that its picture is as large as its bits.
+        const int side = 8000, colours = 3000;
+        std::string bits(size_t(side / 8) * size_t(side), '\0');
+        QRandomGenerator noise(27);
+        for (char& c : bits) c = char(noise.bounded(256));
+        draws.clear();
+        for (int i = 0; i < colours; ++i)
+            draws += std::to_string((i % 256) / 255.0) + " " + std::to_string((i / 256) / 255.0) + " 0.5 rg q 10 0 0 10 " + std::to_string(i % 190) +
+                     " 0 cm /S Do Q\n";
+        auto stencil = pageWith(draws + blue, "/XObject << /S 5 0 R >>");
+        stencil.push_back({5, streamOf("/Type /XObject /Subtype /Image /Width " + std::to_string(side) + " /Height " + std::to_string(side) +
+                                           " /ImageMask true /BitsPerComponent 1",
+                                       bits)});
+        writeBytes(path("stencil-full.pdf"), pdfOf(stencil));
+        t.start();
+        QVERIFY2(pdfToSvg(path("stencil-full.pdf"), svg, &err), err.c_str());
+        qInfo("stencil-full.pdf: %lld ms", static_cast<long long>(t.elapsed()));
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        size_t drawn = 0;
+        for (size_t at = svg.find("<image"); at != std::string::npos; at = svg.find("<image", at + 1)) ++drawn;
+        // (each some 10.7 MB as text, of the 256 MB a page may hold)
+        QVERIFY2(drawn >= 20 && drawn <= 25, qPrintable(QString::number(drawn)));
+        QVERIFY(svg.size() < (size_t(260) << 20));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);  // (what comes after them is drawn)
+    }
+
+    void pdfStencilsAndDecode() {
+        // Nightly 25 Dec #12. A stencil (an image mask) paints its colour where its bits are 0 and leaves the page clear
+        // where they are 1, and the other way round where its /Decode is [1 0]; it was painted the wrong way round, a
+        // negative, and /Decode was not read. The same for one-bit and 8-bit pictures, a palette's and a soft mask's:
+        // each as it is with no /Decode or the plain one, turned round with [1 0]. (The expected pictures are those the
+        // PDF specification defines, checked against another reader.) The stencil is a left half, red on nothing; it is
+        // drawn in a second colour too, which is made another way.
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< /Type /XObject /Subtype /Image /Width 8 /Height 8 " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data +
+                   "\nendstream";
+        };
+        const std::string half(8, '\x0f');  // (each row 0 0 0 0 1 1 1 1)
+        std::string ramp;
+        for (int i = 0; i < 64; ++i) ramp += char(i % 8 * 36);
+        std::string entries;
+        for (int i = 0; i < 64; ++i) entries += char(i % 8 < 4 ? 0 : 1);
+        const std::string grey = "/ColorSpace /DeviceGray /BitsPerComponent 8 ", bit = "/ColorSpace /DeviceGray /BitsPerComponent 1 ",
+                          mask = "/ImageMask true /BitsPerComponent 1 ", palette = "/ColorSpace [/Indexed /DeviceRGB 1 <FF000000FF00>] /BitsPerComponent 8 ";
+        const std::vector<std::string> images = {
+            streamOf(mask, half),                        // 0
+            streamOf(mask + "/Decode [0 1]", half),      // 1
+            streamOf(mask + "/Decode [1 0]", half),      // 2
+            streamOf(bit, half),                         // 3
+            streamOf(bit + "/Decode [1 0]", half),       // 4
+            streamOf(grey, ramp),                        // 5
+            streamOf(grey + "/Decode [0 1]", ramp),      // 6
+            streamOf(grey + "/Decode [1 0]", ramp),      // 7
+            streamOf(palette, entries),                  // 8
+            streamOf(palette + "/Decode [0 255]", entries),    // 9
+            streamOf(palette + "/Decode [1 -254]", entries),   // 10: entry 1 for a 0, entry 0 for a 1
+            streamOf(grey + "/SMask 31 0 R", std::string(64, '\0')),  // 11
+            streamOf(grey + "/SMask 32 0 R", std::string(64, '\0')),  // 12
+        };
+        std::string content, names;
+        for (size_t i = 0; i < images.size(); ++i) {
+            content += "1 0 0 rg /I" + std::to_string(i) + " Do\n";
+            names += "/I" + std::to_string(i) + " " + std::to_string(10 + i) + " 0 R ";
+        }
+        content += "0 1 0 rg /I0 Do /I2 Do\n";  // 13, 14
+        std::string pdf = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+                          "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 8 8] /Contents 4 0 R /Resources << /XObject << " +
+                          names + ">> >> >>\nendobj\n4 0 obj\n<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content +
+                          "\nendstream\nendobj\n";
+        for (size_t i = 0; i < images.size(); ++i) pdf += std::to_string(10 + i) + " 0 obj\n" + images[i] + "\nendobj\n";
+        pdf += "31 0 obj\n" + streamOf(grey, ramp) + "\nendobj\n32 0 obj\n" + streamOf(grey + "/Decode [1 0]", ramp) + "\nendobj\n";
+        pdf += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        writeBytes(path("decode.pdf"), pdf);
+        std::string svg, err;
+        QVERIFY2(pdfToSvg(path("decode.pdf"), svg, &err), err.c_str());
+        std::vector<QImage> drawn;
+        const std::string mark = "xlink:href=\"data:image/png;base64,";
+        for (size_t at = svg.find(mark); at != std::string::npos; at = svg.find(mark, at + 1)) {
+            const size_t from = at + mark.size(), to = svg.find('"', from);
+            drawn.push_back(QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(svg.substr(from, to - from)))).convertToFormat(QImage::Format_ARGB32));
+        }
+        QCOMPARE(drawn.size(), images.size() + 2);
+        const QRgb red = qRgb(255, 0, 0), green = qRgb(0, 255, 0), white = qRgb(255, 255, 255), black = qRgb(0, 0, 0);
+        for (size_t i = 0; i < drawn.size(); ++i) {
+            QCOMPARE(drawn[i].size(), QSize(8, 8));
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 8; ++x) {
+                    const bool left = x < 4;
+                    const int v = x * 36;
+                    QRgb want = 0;
+                    switch (i) {
+                        case 0: case 1: want = left ? red : 0; break;
+                        case 2: want = left ? 0 : red; break;
+                        case 3: want = left ? black : white; break;
+                        case 4: want = left ? white : black; break;
+                        case 5: case 6: want = qRgb(v, v, v); break;
+                        case 7: want = qRgb(255 - v, 255 - v, 255 - v); break;
+                        case 8: case 9: want = left ? red : green; break;
+                        case 10: want = left ? green : red; break;
+                        case 11: want = qRgba(0, 0, 0, v); break;
+                        case 12: want = qRgba(0, 0, 0, 255 - v); break;
+                        case 13: want = left ? green : 0; break;
+                        default: want = left ? 0 : green; break;
+                    }
+                    const QRgb got = drawn[i].pixel(x, y);
+                    // (nothing painted is nothing, whatever colour the picture keeps under it)
+                    QVERIFY2(got == want || (qAlpha(want) == 0 && qAlpha(got) == 0),
+                             qPrintable(QString("image %1 at %2, %3: %4, not %5").arg(i).arg(x).arg(y).arg(got, 8, 16).arg(want, 8, 16)));
+                }
         }
     }
 
@@ -48709,7 +49679,8 @@ private slots:
         QVERIFY(repairInterfaceDrafts(fixed, again, &rs));
         QCOMPARE(again, fixed);
         QCOMPARE(rs.repaired + rs.cleared, 0);
-        // In Arabic, a question ends with its own question mark; elsewhere the accelerator goes on the first letter.
+        // In Arabic, a question ends with its own question mark, and the accelerator goes after the text (its letters
+        // join, and an underlined one breaks the word); one inside the text is moved there.
         const std::string arabic = R"(<TS version="2.1" language="ar"><context><name>X</name>
     <message>
         <source>Save &amp;them?</source>
@@ -48717,7 +49688,12 @@ private slots:
     </message>
 </context></TS>)";
         QVERIFY(repairInterfaceDrafts(arabic, again));
-        QVERIFY2(again.find("<translation type=\"unfinished\">&amp;احفظها؟</translation>") != std::string::npos, again.c_str());
+        QVERIFY2(again.find("<translation type=\"unfinished\">احفظها؟ (&amp;T)</translation>") != std::string::npos, again.c_str());
+        std::string inside = again;
+        inside.replace(inside.find("احفظها؟ (&amp;T)"), std::string_view("احفظها؟ (&amp;T)").size(), "احفظ&amp;ها؟");
+        QVERIFY(checkInterfaceTranslation(inside).empty());
+        QVERIFY(repairInterfaceDrafts(inside, inside));
+        QCOMPARE(inside, again);
         // A text without words is not the model's to translate: what it made up goes back to the source, and the
         // language's own way of writing the signs stays. An untranslated one is its own draft, never asked for.
         auto signs = [](const char* source, const char* draft) {
@@ -48796,6 +49772,229 @@ private slots:
                 first += QString::fromStdString("\n" + found[i].context + " | " + found[i].source + " -> " + found[i].translation + ": " + found[i].problem);
             QVERIFY2(found.empty(), qPrintable(name + first));
         }
+    }
+
+    void interfaceMainWords() {
+        // The table of main words goes into a translation in place of a draft: a row without a context wherever its text
+        // stands, a row with one only there. The texts stay unfinished, and a speaker's own words are kept.
+        const std::string ts = R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_CN">
+<context>
+    <name>montage::MainWindow</name>
+    <message>
+        <source>&amp;Open Project…</source>
+        <translation type="unfinished">公开项目…(&amp;O)</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Slip</source>
+        <translation>滑移</translation>
+    </message>
+    <message>
+        <source>Level (dB): </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s)</source>
+        <translation type="unfinished">
+            <numerusform>%n 个剪辑</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Gone</source>
+        <translation type="vanished">旧</translation>
+    </message>
+</context>
+<context>
+    <name>Engine</name>
+    <message>
+        <source>Cut</source>
+        <translation type="unfinished">砍</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation type="unfinished">移除 %1</translation>
+    </message>
+    <message>
+        <source>Bezier</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+)";
+        const std::string table =
+            "\xEF\xBB\xBF" "Context,English,Place,de,zh_CN\n"
+            ",&Open Project…,File menu,Projekt ö&ffnen…,打开项目…\n"  // (its accelerator left off)
+            ",Cut,Transitions,Schnitt,切\n"
+            "montage::MainWindow,Cut,Edit menu,Ausschneiden,剪切\n"
+            ",Slip,Tools,Slip,外滑\n"
+            ",Level (dB): ,Mixer,Pegel (dB):,电平 (dB)：\n"  // (and a space at the end)
+            ",Bezier,Keyframes,Bézier,\n";                      // (left to the drafts)
+        std::string out, err;
+        MainWordsStats st;
+        QVERIFY2(applyMainWords(ts, table, out, &st, &err), err.c_str());
+        QVERIFY(st.language);
+        QCOMPARE(st.rows, 6);
+        QCOMPARE(st.texts, 5);
+        QCOMPARE(st.written, 4);
+        QVERIFY2(st.problems.empty(), st.problems.empty() ? "" : st.problems[0].c_str());
+        QCOMPARE(st.checked.size(), size_t(1));
+        QVERIFY2(st.checked[0].find("Slip: 滑移") != std::string::npos, st.checked[0].c_str());
+        for (const char* expected : {"<translation type=\"unfinished\">打开项目…(&amp;O)</translation>",
+                                     "<source>Cut</source>\n        <translation type=\"unfinished\">剪切</translation>",
+                                     "<source>Cut</source>\n        <translation type=\"unfinished\">切</translation>", "<translation>滑移</translation>",
+                                     "<translation type=\"unfinished\">电平 (dB)： </translation>", "<numerusform>%n 个剪辑</numerusform>",
+                                     "<source>Bezier</source>\n        <translation type=\"unfinished\"></translation>",
+                                     "<translation type=\"vanished\">旧</translation>"})
+            QVERIFY2(out.find(expected) != std::string::npos, expected);
+        // Again it changes nothing, and neither the drafts nor what puts drafts right touch the table's words.
+        std::string again;
+        QVERIFY(applyMainWords(out, table, again, &st));
+        QCOMPARE(st.written, 0);
+        QCOMPARE(again, out);
+        std::vector<std::string> asked;
+        QVERIFY(draftInterfaceTranslation(out, [&](const std::vector<std::string>& in, std::vector<std::string>& drafts) {
+            asked = in;
+            drafts.assign(in.size(), "贝塞尔");
+            return true;
+        }, again));
+        QCOMPARE(asked, std::vector<std::string>{"Bezier"});
+        QVERIFY(repairInterfaceDrafts(again, out));
+        QVERIFY(applyMainWords(out, table, again, &st));
+        QCOMPARE(st.written, 0);
+        // Rows that cannot be used are named, and the others are still used.
+        const std::string wrong = "Context,English,Place,zh_CN\n,Cut,,切\n,Cut,,剪\n,Gone,,旧\n,Remove %1,,移除\n,%n clip(s),,%n 个片段\nEngine,Slip,,外滑\n";
+        QVERIFY(applyMainWords(ts, wrong, again, &st));
+        QCOMPARE(st.written, 2);
+        QCOMPARE(st.problems.size(), size_t(5));
+        auto named = [&](const char* text) {
+            return std::any_of(st.problems.begin(), st.problems.end(), [&](const std::string& p) { return p.find(text) != std::string::npos; });
+        };
+        for (const char* text : {"Cut: the table has this row twice", "Gone: no such text in the interface", "Remove %1: Translation does not refer to the same place markers",
+                                 "%n clip(s): A plural has more than one form", "Engine | Slip: no such text in the interface"})
+            QVERIFY2(named(text), text);
+        // A language the table has no column for is left as it is; a file that is no such table is refused.
+        QVERIFY(applyMainWords(ts, "Context,English,de\n,Cut,Schnitt\n", again, &st));
+        QVERIFY(!st.language);
+        QCOMPARE(again, ts);
+        QVERIFY(!applyMainWords(ts, "Text,Other\n", again, &st, &err));
+    }
+
+    void interfaceNamesAndWordsNeverSaid() {
+        // A name that reads the same in every language stays as it is, and a draft never says what would insult someone or
+        // make nonsense of the interface: the check finds both, --fix puts a translated name back or takes the draft out,
+        // and a new draft from the model, or a row of the table, is held to the same.
+        auto file = [](const char* language, const std::vector<std::pair<const char*, const char*>>& texts) {
+            std::string ts = std::string("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" language=\"") + language +
+                             "\">\n<context>\n    <name>montage::MainWindow</name>\n";
+            for (const auto& [source, translation] : texts)
+                ts += std::string("    <message>\n        <source>") + source + "</source>\n        <translation type=\"unfinished\">" + translation +
+                      "</translation>\n    </message>\n";
+            return ts + "</context>\n</TS>\n";
+        };
+        struct Case {
+            const char *language, *source, *wrong, *fixed;  // fixed: "" when the draft is taken out
+        };
+        const std::vector<Case> cases{
+            {"de", "Take the Colourist's", "Nimm das des Farbigen", ""},
+            {"ar", "Take the Colourist's", "خذ الملون", ""},
+            {"de", "Captions (deaf and hard of hearing)", "Untertitel (tote und schwerhörige)", ""},
+            {"fr", "disabled", "handicapés", ""},
+            {"it", "Bleep Profanity", "Profanity del cazzo", ""},
+            {"ru", "Crash Report", "Отчет о дорожно-транспортном происшествии", ""},
+            {"ru", "Link Media", "Связи со СМИ", "Связи со медиа"},
+            {"zh_CN", "HDR viewer", "人类发展报告查看器", "HDR查看器"},
+            {"ru", "SDR in HDR", "СДР в ДРЧ", "SDR в HDR"},
+            {"de", "IMF master cancelled", "IWF-Master abgebrochen", "IMF-Master abgebrochen"},
+            {"es", "Montage Manual", "Manual del montaje", "Manual de Montage"},
+            {"it", "Montage is in %1", "Il montaggio è in %1", "Montage è in %1"},
+            {"zh_CN", "Montage Manual", "蒙太奇手册", "Montage手册"},
+            {"ru", "Montage capture", "Захват в подъезде", ""},
+        };
+        for (const Case& c : cases) {
+            const std::string ts = file(c.language, {{c.source, c.wrong}});
+            const auto issues = checkInterfaceTranslation(ts);
+            QVERIFY2(!issues.empty(), c.wrong);
+            std::string fixed, err;
+            InterfaceRepairStats st;
+            QVERIFY2(repairInterfaceDrafts(ts, fixed, &st, &err), err.c_str());
+            QCOMPARE(QString::fromStdString(fixed), QString::fromStdString(file(c.language, {{c.source, c.fixed}})));
+            QCOMPARE(st.cleared, *c.fixed ? 0 : 1);
+            QVERIFY2(checkInterfaceTranslation(fixed).empty(), c.source);
+            // A new draft the same: kept put right, or not at all.
+            std::string drafted;
+            QVERIFY(draftInterfaceTranslation(file(c.language, {{c.source, ""}}),
+                                              [&](const std::vector<std::string>& in, std::vector<std::string>& out) {
+                                                  out.assign(in.size(), c.wrong);
+                                                  return true;
+                                              },
+                                              drafted));
+            QCOMPARE(QString::fromStdString(drafted), QString::fromStdString(fixed));
+            // A row of the table with it is refused.
+            MainWordsStats words;
+            std::string out;
+            QVERIFY(applyMainWords(file(c.language, {{c.source, ""}}),
+                                   std::string("Context,English,Place,") + c.language + "\n,\"" + c.source + "\",Menu,\"" + c.wrong + "\"\n", out, &words));
+            QCOMPARE(words.written, 0);
+            QCOMPARE(words.problems.size(), size_t(1));
+        }
+        // The same words where they are right: a coloured point, the editing workspace, a plural and a possessive name.
+        QVERIFY(checkInterfaceTranslation(file("de", {{"Coloured points", "Farbige Punkte"}, {"Montage's own", "Von Montage"}})).empty());
+        QVERIFY(checkInterfaceTranslation(file("fr", {{"Editing", "Montage"}, {"Make KDMs", "Créer des KDM"}})).empty());
+        // (a name inside a path or a longer one is no name of its own)
+        QVERIFY(checkInterfaceTranslation(file("es", {{"HDR10+ in Media/MXF", "HDR10+ en Media"}})).empty());
+
+        // And no language Montage ships has any of it, in a draft or a finished text.
+        const QDir shipped(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../translations"));
+        const QStringList files = shipped.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(files.size() >= 7);
+        for (const QString& name : files) {
+            QFile f(shipped.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const auto issues = checkInterfaceTranslation(f.readAll().toStdString());
+            QString first;
+            for (size_t i = 0; i < std::min<size_t>(issues.size(), 10); ++i)
+                first += QStringLiteral("\n") + QString::fromStdString(issues[i].source + ": " + issues[i].translation + ": " + issues[i].problem);
+            QVERIFY2(issues.empty(), qPrintable(QStringLiteral("%1 has %2 problems (montage-cli check-interface):").arg(name).arg(issues.size()) + first));
+        }
+    }
+
+    void interfaceMainWordsInEveryLanguage() {
+        // Every language Montage ships holds the table's words, in the table's own spelling, and every row still names a
+        // text of the interface: run `montage-cli apply-main-words` when this fails.
+        const QDir shipped(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../translations"));
+        auto read = [&](const QString& name) {
+            QFile f(shipped.filePath(name));
+            return f.open(QIODevice::ReadOnly) ? f.readAll().toStdString() : std::string();
+        };
+        const std::string table = read(QStringLiteral("main-words.csv"));
+        QVERIFY(!table.empty());
+        const QStringList files = shipped.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(files.size() >= 7);
+        int most = 0;
+        for (const QString& name : files) {
+            const std::string ts = read(name);
+            std::string out, err;
+            MainWordsStats st;
+            QVERIFY2(applyMainWords(ts, table, out, &st, &err), err.c_str());
+            QVERIFY2(st.language, qPrintable(name));
+            QVERIFY(st.rows > 1000);
+            most = std::max(most, st.texts);
+            QString first;
+            for (size_t i = 0; i < std::min<size_t>(st.problems.size(), 10); ++i) first += QStringLiteral("\n") + QString::fromStdString(st.problems[i]);
+            QVERIFY2(st.problems.empty(), qPrintable(name + first));
+            QVERIFY2(st.written == 0, qPrintable(QStringLiteral("%1: %2 texts differ from the table").arg(name).arg(st.written)));
+            // (what puts drafts right finds nothing to change in the table's words)
+            std::string repaired;
+            QVERIFY(repairInterfaceDrafts(ts, repaired));
+            QVERIFY(applyMainWords(repaired, table, out, &st));
+            QCOMPARE(st.written, 0);
+        }
+        QVERIFY(most > 1500);
     }
 
     void translation() {
@@ -50236,7 +51435,23 @@ private slots:
                 Model shared;
                 QVERIFY2(loadModel(file, shared, &err), err.c_str());
                 QVERIFY2(shared.textures.empty() != read, uri);
+                // (Nightly 25 Dec: one that is not read is said, by name; it left the surface plain without a word)
+                QVERIFY2(read ? shared.notes.empty() : shared.notes.size() == 1 && shared.notes[0].find(uri) != std::string::npos, uri);
             }
+            // The same for a picture that is not there, or is no picture, and an OBJ's.
+            QVERIFY(QFile::copy(QStringLiteral(MONTAGE_TEST_DATA_DIR "/models/cube.gltf"), kit.filePath("chairs/one/notes.png")));
+            for (const char* uri : {"gone.png", "notes.png"}) {
+                QByteArray text = gltf;
+                writeTextFile(file, text.replace("\"checker.png\"", QByteArray("\"") + uri + "\"").toStdString());
+                Model plain;
+                QVERIFY2(loadModel(file, plain, &err), err.c_str());
+                QVERIFY2(plain.textures.empty() && plain.notes.size() == 1 && plain.notes[0].find(uri) != std::string::npos, uri);
+            }
+            writeTextFile(path("gone.mtl"), "newmtl m\nmap_Kd gone.png\n");
+            writeTextFile(path("gone.obj"), cubeObj("gone.mtl"));
+            Model plain;
+            QVERIFY2(loadModel(path("gone.obj"), plain, &err), err.c_str());
+            QVERIFY(plain.textures.empty() && plain.notes == std::vector<std::string>{"Cannot read the texture gone.png"});
         }
         QVERIFY(isModelPath("a.GLB") && isModelPath("b.obj") && !isModelPath("c.png"));
 
@@ -67306,11 +68521,31 @@ private slots:
             return d->values[size_t(std::lround(u * (d->width - 1)))];
         };
         QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);  // (each stretched over its own)
-        const std::string stamp = analysedDepthStamp(right);
+        const std::string stamp = analysedDepthStamp(right), stampLeft = analysedDepthStamp(left);
+        auto keptOf = [&](const std::string& file) {  // (the kept analysis, by its media's path in it)
+            for (const QFileInfo& f : QDir(QString::fromStdString(path("depth-cache-eyes"))).entryInfoList(QDir::Files)) {
+                QFile q(f.filePath());
+                if (q.open(QIODevice::ReadOnly) && q.read(4096).contains(file.c_str())) return f.filePath();
+            }
+            return QString();
+        };
+        const QString kept = keptOf(right), keptLeft = keptOf(left);
+        QVERIFY(!kept.isEmpty() && !keptLeft.isEmpty());
+        const QDateTime was = QFileInfo(kept).lastModified(), wasLeft = QFileInfo(keptLeft).lastModified();
         QVERIFY(!shareAnalysedDepthRange({left, path("eyes-none.mp4")}, &err));
         QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);
         QVERIFY2(shareAnalysedDepthRange({left, right}, &err), err.c_str());
+        QVERIFY(QFileInfo(kept).lastModified() > was);
         QVERIFY(analysedDepthStamp(right) != stamp);
+        // (on a disk that keeps times to a second or two the file may have the time it had: the one whose stretch changed,
+        // the first, is still told from what it was, or the render cache would show what was made of the old stretch.
+        // Nightly 25 Dec, minor.)
+        {
+            QFile q(keptLeft);
+            QVERIFY(q.open(QIODevice::ReadWrite) && q.setFileTime(wasLeft, QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(QFileInfo(keptLeft).lastModified(), wasLeft);
+        QVERIFY(analysedDepthStamp(left) != stampLeft);
         for (double u : {0.0, 0.25, 0.5, 0.75, 1.0}) {
             QVERIFY2(std::fabs(at(left, u) - at(right, u)) < 1.0f / 1000, qPrintable(QString("%1: %2 %3").arg(u).arg(at(left, u)).arg(at(right, u))));
             QVERIFY2(std::fabs(at(left, u) - float(u) / 2) < 0.02, qPrintable(QString("%1: %2").arg(u).arg(at(left, u))));

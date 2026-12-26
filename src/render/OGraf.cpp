@@ -710,14 +710,27 @@ QString cacheBase() {
 // How many whole-clip jobs ografFrame has made (and hashed into their folders).
 std::atomic<uint64_t> gClipJobsMade{0};
 
+// (The folder is looked through with nothing locked: one on a slow or sleeping network drive takes seconds, and every
+// other graphic's frames would wait for it. Meanwhile frames of the same graphic go by what was last seen; only its
+// first look, when nothing has been, is waited for.)
 QByteArray folderStamp(const QString& manifest) {
+    struct Seen {
+        qint64 when = 0;
+        QByteArray stamp;
+        bool looking = false;
+    };
     static std::mutex m;
-    static std::map<QString, std::pair<qint64, QByteArray>> memo;
+    static std::condition_variable looked;
+    static std::map<QString, Seen> memo;
     static QElapsedTimer clock;
-    std::lock_guard lock(m);
+    std::unique_lock lock(m);
     if (!clock.isValid()) clock.start();
-    auto& [when, stamp] = memo[manifest];
-    if (!stamp.isEmpty() && clock.elapsed() - when < 2000) return stamp;
+    Seen& seen = memo[manifest];  // (never erased: a map's entries stay where they are)
+    looked.wait(lock, [&] { return !seen.looking || !seen.stamp.isEmpty(); });
+    if (!seen.stamp.isEmpty() && (seen.looking || clock.elapsed() - seen.when < 2000)) return seen.stamp;
+    seen.looking = true;
+    lock.unlock();
+    if (const auto& hook = ografFolderLook()) hook(manifest.toStdString());
     QStringList files;
     QDirIterator it(QFileInfo(manifest).absolutePath(), QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
     while (it.hasNext() && files.size() < 2000) {
@@ -725,12 +738,21 @@ QByteArray folderStamp(const QString& manifest) {
         files << QStringLiteral("%1|%2|%3").arg(fi.absoluteFilePath()).arg(fi.size()).arg(fi.lastModified().toMSecsSinceEpoch());
     }
     files.sort();
-    stamp = QCryptographicHash::hash(files.join('\n').toUtf8(), QCryptographicHash::Sha1);
-    when = clock.elapsed();
+    const QByteArray stamp = QCryptographicHash::hash(files.join('\n').toUtf8(), QCryptographicHash::Sha1);
+    lock.lock();
+    seen.stamp = stamp;
+    seen.when = clock.elapsed();
+    seen.looking = false;
+    looked.notify_all();
     return stamp;
 }
 
 }  // namespace
+
+std::function<void(const std::string&)>& ografFolderLook() {
+    static std::function<void(const std::string&)> hook;
+    return hook;
+}
 
 std::string ografCacheFolder(const OGrafJob& job) {
     if (job.manifest.empty()) return {};
@@ -1111,7 +1133,6 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
     std::shared_ptr<const OGrafJob> jobPtr;
     std::string folder;
     {
-        const auto now = std::chrono::steady_clock::now();
         // (what the job and its folder hash read: the graphic's files, and the browser that renders it)
         auto files = [&] {
             const auto m = g.strings.find("manifest");
@@ -1120,24 +1141,43 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
             return folderStamp(QFileInfo(qs(m->second)).absoluteFilePath()) + "|" + browser.toUtf8() + "|" +
                    QByteArray::number(QFileInfo(browser).lastModified().toMSecsSinceEpoch());
         };
+        // (Looking at the files, on a drive that can be slow, and making a job are done with nothing locked: other
+        // graphics' frames, and this one's on other threads, go on meanwhile. So the entry is found again after it.)
+        using Clock = std::chrono::steady_clock;
+        auto entry = [&] {
+            return std::find_if(made.begin(), made.end(), [&](const Made& m) {
+                return m.width == sequenceWidth && m.height == sequenceHeight && m.fps == fps && m.duration == duration && m.g == g;
+            });
+        };
         std::unique_lock lock(madeMutex);
-        auto it = std::find_if(made.begin(), made.end(), [&](const Made& m) {
-            return m.width == sequenceWidth && m.height == sequenceHeight && m.fps == fps && m.duration == duration && m.g == g;
-        });
         QByteArray stamp;
-        if (it != made.end() && now - it->at > std::chrono::seconds(2) && (stamp = files()) == it->files) it->at = now;  // (unchanged)
-        if (it != made.end() && now - it->at <= std::chrono::seconds(2)) {
+        if (auto it = entry(); it != made.end()) {
             jobPtr = it->job;
             folder = it->folder;
-        } else {
-            if (it != made.end()) made.erase(it);
-            lock.unlock();
+            if (Clock::now() - it->at > std::chrono::seconds(2)) {
+                const QByteArray had = it->files;
+                lock.unlock();
+                stamp = files();
+                lock.lock();
+                it = entry();
+                if (stamp == had) {
+                    if (it != made.end() && it->files == had) it->at = Clock::now();  // (unchanged)
+                } else {
+                    if (it != made.end() && it->files == had) made.erase(it);
+                    jobPtr = nullptr;
+                }
+            }
+        }
+        lock.unlock();
+        if (!jobPtr) {
             if (stamp.isEmpty()) stamp = files();
             jobPtr = std::make_shared<const OGrafJob>(ografClipJob(g, sequenceWidth, sequenceHeight, fps, duration));
             folder = ografCacheFolder(*jobPtr);
             gClipJobsMade.fetch_add(1);
             lock.lock();
-            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, now, stamp});
+            // (one that another thread made meanwhile gives way: this one's files were looked at later or as late)
+            if (auto it = entry(); it != made.end()) made.erase(it);
+            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, Clock::now(), stamp});
             if (made.size() > 8) made.pop_back();
         }
     }

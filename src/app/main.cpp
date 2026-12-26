@@ -5,15 +5,43 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QTimer>
+#include <optional>
 
 #include "EditorState.h"
 #include "core/CrashReport.h"
+#include "core/StartupTimes.h"
+#include "core/ThreadStacks.h"
 #include "Language.h"
 #include "MainWindow.h"
 #include "Theme.h"
 
+namespace {
+
+// Tells when the window answers: it has been drawn, and everything asked for as it was shown has been done.
+class Answers : public QObject {
+public:
+    explicit Answers(QWidget* w) : QObject(w) { w->installEventFilter(this); }
+    bool eventFilter(QObject* w, QEvent* e) override {
+        if (e->type() == QEvent::Paint) {
+            w->removeEventFilter(this);
+            QTimer::singleShot(0, this, [this] {
+                montage::startup::answered();
+                if (montage::startup::quitWhenPrinted()) qApp->quit();
+                deleteLater();
+            });
+        }
+        return false;
+    }
+};
+
+}  // namespace
+
 int main(int argc, char** argv) {
+    montage::startup::begin(argc, argv);
+    montage::threadstacks::install();  // (before any thread is started: a crash's own stack on every one)
+    std::optional<montage::startup::Part> part(std::in_place, "Qt");
     QApplication app(argc, argv);
+    part.emplace("Appearance and language");
     // QApplication takes the C library's locale from the environment; numbers in files must not follow it (a German
     // system's printf writes 1,5 and its atof reads "0.5" as 0).
     std::setlocale(LC_NUMERIC, "C");
@@ -22,10 +50,15 @@ int main(int argc, char** argv) {
     QApplication::setApplicationVersion(MONTAGE_VERSION);
     // (on Linux, the desktop entry a Wayland compositor matches the window with, for its icon and name)
     QApplication::setDesktopFileName(QStringLiteral("com.simonlowes.montage"));
-    QApplication::setWindowIcon(QIcon(":/montage.png"));
+    // (its size said: the picture is then only read where the system asks for it, some milliseconds of every start)
+    QIcon icon;
+    icon.addFile(QStringLiteral(":/montage.png"), QSize(1024, 1024));
+    QApplication::setWindowIcon(icon);
     montage::theme::loadSettings();  // (high contrast, text size)
     montage::theme::apply(app);
     montage::language::install(montage::language::chosen());  // (Window › Language; right to left for Arabic and Hebrew)
+
+    part.reset();
 
     QCommandLineParser parser;
     parser.setApplicationDescription("Montage — professional non-linear video editor");
@@ -39,15 +72,20 @@ int main(int argc, char** argv) {
     QCommandLineOption panel("panel", "Bring the named panel(s) to the front (comma separated).", "names");
     QCommandLineOption workspace("workspace", "Open in workspace <name> (Editing, Colour, Audio, Effects, Captions, Logging or a saved one).", "name");
     QCommandLineOption safeMode("safe-mode", "Start without plug-ins, GPU rendering, the saved layout and control surfaces (as Shift held at start does).");
-    parser.addOptions({screenshot, frame, select, tool, panel, workspace, safeMode});
+    QCommandLineOption times("startup-times", "Print how long the start took, by part, once the window answers.");
+    parser.addOptions({screenshot, frame, select, tool, panel, workspace, safeMode, times});
     parser.process(app);
 
     // A crash from here on writes a report beside the recovery sessions (kept on this computer, sent nowhere); safe
     // mode is asked for, Shift is held, or the last two starts crashed.
     montage::crash::beginSession(parser.isSet(safeMode));
 
+    part.emplace("Window");
     montage::MainWindow w;
+    part.emplace("Showing the window");
+    new Answers(&w);
     w.show();
+    part.reset();
     if (parser.isSet(workspace) && !w.applyWorkspace(parser.value(workspace)))
         qWarning("No workspace called %s", qPrintable(parser.value(workspace)));
     QStringList media;

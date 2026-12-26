@@ -15,6 +15,7 @@
 #include "ThumbnailCache.h"
 #include "core/History.h"
 #include "core/MediaLog.h"
+#include "media/FrameTiming.h"
 #include "render/ColorSpace.h"
 
 namespace montage {
@@ -96,7 +97,7 @@ bool MediaBinModel::setField(const std::vector<Id>& ids, const std::string& key,
     const MediaField* f = mediaField(key);
     if (!f || !f->editable || ids.empty()) return false;
     const std::string v = value.toStdString();
-    return state_->edit(tr("Set %1").arg(tr(f->label)), [ids, key, v](Project& p, Sequence&) {
+    return state_->edit(tr("Set %1").arg(language::engine(f->label)), [ids, key, v](Project& p, Sequence&) {
         bool any = false;
         for (Id id : ids) {
             MediaItem* m = p.findMedia(id);
@@ -271,6 +272,8 @@ QString MediaBinModel::toolTip(const MediaItem& m) const {
                    .arg(m.height)
                    .arg(m.fps.toDouble(), 0, 'f', 3)
                    .arg(QString::fromStdString(m.videoCodec));
+    if (std::string slowest, fastest; variableRateText(m, slowest, fastest))
+        tip += "<br>" + tr("Variable frame rate: %1 to %2 fps").arg(QString::fromStdString(slowest), QString::fromStdString(fastest));
     if (m.hasVideo && m.kind != MediaKind::Sequence)
         tip += "<br>" + tr("Colour: %1").arg(language::engine(mediaColorSpace(m).label)) +
                (m.colorOverride.empty() ? QString() : tr(" (interpreted)"));
@@ -322,7 +325,9 @@ QVariant MediaBinModel::data(const QModelIndex& index, int role) const {
             const std::string text = mediaFieldText(*m, key, &usage_);
             if (key == "kind") return kindLabel(*m);
             if (key == "rating" && m->rating < 0) return tr("Rejected");
-            if (key == "label" && m->label > 0) return tr(labelName(m->label));
+            if (key == "label" && m->label > 0) return language::engine(labelName(m->label));
+            if (std::string slowest, fastest; key == "fps" && variableRateText(*m, slowest, fastest))
+                return tr("%1 (variable)").arg(QString::fromStdString(text));
             return QString::fromStdString(text);
         }
         case Qt::EditRole:
@@ -352,7 +357,7 @@ QVariant MediaBinModel::data(const QModelIndex& index, int role) const {
 QVariant MediaBinModel::headerData(int section, Qt::Orientation orientation, int role) const {
     if (orientation != Qt::Horizontal || section < 0 || section >= columnCount()) return {};
     const std::string& key = columnKeys()[size_t(section)];
-    if (role == Qt::DisplayRole) return tr(mediaField(key)->label);
+    if (role == Qt::DisplayRole) return language::engine(mediaField(key)->label);
     if (role == KeyRole) return QString::fromStdString(key);
     return {};
 }

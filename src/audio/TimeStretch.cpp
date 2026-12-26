@@ -37,6 +37,7 @@ struct Guide {
 struct Job {
     bool done = false;
     AudioBufferPtr result;
+    std::weak_ptr<const AudioBuffer> source;  // what it is made of
 };
 std::mutex gMutex;
 std::condition_variable gDone;
@@ -145,6 +146,7 @@ void wsolaStretch(const AudioBuffer& in, const std::vector<double>& positions, i
     std::vector<int64_t> starts;
     if (outFrames > 0 && !positions.empty() && in.frames() > 0) starts = grainStarts(Guide(in), positions, hop, outFrames, cancel);
     wsolaOverlapAdd(in, starts, hop, 0, outFrames, out);
+    out.cutShort = in.cutShort;
 }
 
 SteadyStretch::SteadyStretch(int channels, int hop, double speed, Sink sink)
@@ -253,11 +255,15 @@ int stretchesRunning() { return gRunning.load(); }
 AudioBufferPtr stretchedAudio(const std::string& keyIn, const AudioBufferPtr& source, const std::function<std::vector<double>()>& makePositions,
                               int hop, int64_t outFrames, bool blocking) {
     if (!source) return nullptr;
-    const std::string key = keyIn + "|" + std::to_string(hop) + "|" + std::to_string(outFrames);
+    // (of a file that could not be read to its end: made again when it could)
+    const std::string key = keyIn + "|" + std::to_string(hop) + "|" + std::to_string(outFrames) +
+                            (source->cutShort ? "|to " + std::to_string(source->frames()) : std::string());
     std::shared_ptr<Job> job;
     {
         std::unique_lock lock(gMutex);
         auto it = std::find_if(gCache.begin(), gCache.end(), [&](const auto& kv) { return kv.first == key; });
+        // (a sound named by where it is in memory: another may be there once the first is gone)
+        if (it != gCache.end() && it->second->source.lock() != source) it = (gCache.erase(it), gCache.end());
         if (it != gCache.end()) {
             job = it->second;
             gCache.splice(gCache.begin(), gCache, it);
@@ -267,6 +273,7 @@ AudioBufferPtr stretchedAudio(const std::string& keyIn, const AudioBufferPtr& so
             return job->result;
         }
         job = std::make_shared<Job>();
+        job->source = source;
         gCache.emplace_front(key, job);
         while (gCache.size() > kMaxCached) gCache.pop_back();
     }

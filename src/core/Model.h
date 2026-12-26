@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -190,6 +191,12 @@ struct MediaItem {
     int width = 0;
     int height = 0;
     Rational fps{0, 1};
+    // Footage whose frame rate varies (a phone's, a screen recording's: media/FrameTiming.h): how many frames a second it
+    // has at its slowest and its fastest; 0 = steady. `fps` is then the rate its frames keep to at their fastest.
+    double slowestFps = 0, fastestFps = 0;
+    // How long before its own time a frame may be shown, on top of the decoder's quarter of a frame, so that each is shown
+    // nearest it (seconds); 0 for footage whose frames come on the beat of its rate, and in projects saved before it.
+    double frameLead = 0;
     bool hasVideo = false;
     bool hasAudio = false;
     int sampleRate = 0;
@@ -879,6 +886,7 @@ struct Sequence {
     std::string vfxReturns;                // the folder their versions come back to, and how they are named
     std::string vfxPattern;                // ("" = "{shot}_comp_v###")
     std::string colorSpace = "rec709";  // delivery space (ColorSpace.h id), and the working space when workingSpace is ""
+    bool colorSpaceChosen = false;      // set by the user: its first clip does not change it (edit::matchSequenceToMedia)
     // Scene-referred grading: the space clips are graded and composited in (a scene-referred ColorSpace.h id: ACEScct,
     // ACEScg, a camera log), each viewer and deliverable reached through an output transform; "" = the delivery space.
     std::string workingSpace;
@@ -966,6 +974,13 @@ struct Project {
     // False for a project saved while untagged 4:2:2 footage was read with its chroma centred: checkStereoMedia then
     // marks such footage to be read so still, once, so the project renders as it did.
     bool chromaChecked = true;
+    // False for a project saved before clips filmed mirrored were shown mirrored and sound was placed by its file's
+    // times: checkStereoMedia then marks the media it makes a difference to be read as they were, once.
+    bool footageChecked = true;
+    // The media so marked that nobody has been told of yet: some because their files were away or would have to be read
+    // through to tell whether it makes a difference. The window looks at them when it opens the project, says which are read
+    // as they were, and takes the mark off the others (EditorState::lookAtOldFootage).
+    std::set<Id> footageToLookAt;
 
     Id newId() { return nextId++; }
     MediaItem* findMedia(Id id);

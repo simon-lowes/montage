@@ -1,5 +1,7 @@
 #include "CrashReport.h"
 
+#include "ThreadStacks.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -27,7 +29,11 @@
 #else
 #include <csignal>
 #include <fcntl.h>
+#include <pthread.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #if __has_include(<execinfo.h>)
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -55,9 +61,34 @@ SafeStart gSafe;
 #ifdef _WIN32
 wchar_t gFolderW[1024];
 wchar_t gStreakFileW[1100];
-#else
-alignas(16) char gAltStack[1 << 16];
 #endif
+
+// The thread that writes the report: another that crashes meanwhile waits for it, as the first to finish ends Montage.
+#ifdef _WIN32
+using ThreadId = DWORD;
+ThreadId thisThread() { return GetCurrentThreadId(); }
+void nap() { Sleep(10); }
+#else
+using ThreadId = pthread_t;
+ThreadId thisThread() { return pthread_self(); }
+void nap() {
+    timespec t{0, 10000000};
+    nanosleep(&t, nullptr);
+}
+#endif
+ThreadId gMainThread{};
+std::atomic<ThreadId> gWriter{};
+
+// Whether this thread is to write the report: the first that crashes. Any other waits until the first has ended
+// Montage (ten seconds at the most: then it ends it itself); the first again, crashing as it writes, does not.
+bool toWrite() {
+    if (!gWriting.exchange(true)) {
+        gWriter.store(thisThread());
+        return true;
+    }
+    for (int i = 0; i < 1000 && gWriter.load() != thisThread(); ++i) nap();
+    return false;
+}
 
 void copyInto(char* to, size_t size, const char* from) {
     size_t i = 0;
@@ -158,6 +189,28 @@ void writeBody(Out& o, const char* how, const char* detail, uintptr_t address, b
         o.put(" at address ");
         o.hex(address);
     }
+    // Which thread: the window's (the first), or another by the name Montage or the system gave it.
+    o.put("\nThread: ");
+    if (thisThread() == gMainThread) {
+        o.put("the window's");
+    } else {
+        o.put("another");
+#if defined(__linux__)
+        char name[17] = {};
+        if (prctl(PR_GET_NAME, name) == 0 && name[0]) {
+            o.put(" (");
+            o.put(name);
+            o.put(")");
+        }
+#elif defined(__APPLE__)
+        char name[64] = {};
+        if (pthread_getname_np(pthread_self(), name, sizeof name) == 0 && name[0]) {
+            o.put(" (");
+            o.put(name);
+            o.put(")");
+        }
+#endif
+    }
     o.put("\n\nLast commands (oldest first):\n");
     const unsigned next = gCommandNext.load(std::memory_order_acquire);
     const unsigned first = next > unsigned(kCommands) ? next - unsigned(kCommands) : 0;
@@ -178,7 +231,8 @@ void writeBody(Out& o, const char* how, const char* detail, uintptr_t address, b
     o.put("\nStack:\n");
 }
 
-// The crashes in a row, one more than when this run began (the run crashed).
+// The crashes in a row, one more than when this run began (the run crashed). Counted before the stack is walked: after
+// a call through a bad pointer, or with the stack written over, the walk itself may fault and end the program there.
 void countCrash() {
     char b[24];
     int n = 0;
@@ -234,7 +288,7 @@ void writeStack(Out& o, int skip) {
 }
 
 void writeReport(const char* how, const char* detail, uintptr_t address, bool withAddress) {
-    if (gWriting.exchange(true)) return;
+    if (!toWrite()) return;
     char name[64];
     reportName(name, sizeof name, (unsigned long long)GetCurrentProcessId());
     wchar_t path[1200];
@@ -246,9 +300,9 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
     Out o;
     o.h = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     writeBody(o, how, detail, address, withAddress);
+    countCrash();
     writeStack(o, 2);
     if (o.h != INVALID_HANDLE_VALUE) CloseHandle(o.h);
-    countCrash();
 }
 
 const char* exceptionName(DWORD code) {
@@ -279,7 +333,7 @@ void onAbort(int) { writeReport("SIGABRT", "Montage stopped itself: abort", 0, f
 #else
 
 void writeReport(const char* how, const char* detail, uintptr_t address, bool withAddress) {
-    if (gWriting.exchange(true)) return;
+    if (!toWrite()) return;
     char name[64];
     reportName(name, sizeof name, (unsigned long long)getpid());
     char path[1200];
@@ -291,6 +345,7 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
     Out o;
     o.fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     writeBody(o, how, detail, address, withAddress);
+    countCrash();
 #ifdef MONTAGE_CRASH_BACKTRACE
     void* frames[64];
     const int n = backtrace(frames, 64);
@@ -320,7 +375,6 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
     o.put("  (not available on this system)\n");
 #endif
     if (o.fd >= 0) ::close(o.fd);
-    countCrash();
 }
 
 void onSignal(int sig, siginfo_t* info, void*) {
@@ -336,7 +390,7 @@ void onSignal(int sig, siginfo_t* info, void*) {
     }
     const bool fault = sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGFPE;
     writeReport(name, what, fault && info ? uintptr_t(info->si_addr) : 0, fault && info);
-    // (the handler was reset as it ran: the signal again ends Montage as it would have, with its core file)
+    // (the signal again, with nothing to catch it, ends Montage as it would have, with its core file)
     signal(sig, SIG_DFL);
     raise(sig);
 }
@@ -401,6 +455,8 @@ void install() {
                                     QSysInfo::kernelType(), QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture(),
                                     QSysInfo::buildAbi());
     copyInto(gHeader, sizeof gHeader, header.toUtf8().constData());
+    gMainThread = thisThread();
+    threadstacks::install();  // (the handler's own stack, on this thread and every other)
     std::set_terminate(onTerminate);
 #ifdef _WIN32
     SetUnhandledExceptionFilter(onException);
@@ -411,14 +467,10 @@ void install() {
     void* warm[4];
     backtrace(warm, 4);
 #endif
-    stack_t ss{};
-    ss.ss_sp = gAltStack;
-    ss.ss_size = sizeof gAltStack;
-    sigaltstack(&ss, nullptr);
     struct sigaction sa {};
     sa.sa_sigaction = onSignal;
     sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;  // (not reset as it runs: a second thread's crash would end the first's report)
     for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigaction(sig, &sa, nullptr);
 #endif
 }

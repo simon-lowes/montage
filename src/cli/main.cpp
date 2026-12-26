@@ -34,6 +34,7 @@
 #include "core/Effects.h"
 #include "core/History.h"
 #include "core/Interchange.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
 #include "core/Provenance.h"
@@ -110,7 +111,8 @@ std::atomic<bool> gCancel{false};
 int usage() {
     std::fprintf(stderr,
                  "Montage %s — command line\n\n"
-                 "Usage:\n"
+                 "Usage:  (with any command, --from-newer: go on with a project a newer version of Montage saved,\n"
+                 "         without what this one does not know of it; else it is refused)\n"
                  "  montage-cli probe <media>\n"
                  "  montage-cli new -o <project.montage> [--size WxH] [--fps N[/D]] [--color-space ID]\n"
                  "                     [--hdr-peak NITS] <media>...\n"
@@ -163,12 +165,14 @@ int usage() {
                  "                      asks no key, and only with --address, the trusted network's address of this computer)\n"
                  "  montage-cli st2110 [--mode 1080p25] [--depth 10|8] [--video ADDR:PORT] [--audio ADDR:PORT] [--data ADDR:PORT]\n"
                  "                     [--interface ADDR] [--ttl N] [--channels 2|8] [--seconds N] [--no-nmos] [--nmos-port N]\n"
-                 "                     [--label NAME] [--registry URL | --domain DOMAIN [--dns-server ADDR]]\n"
+                 "                     [--label NAME] [--registry URL | --domain DOMAIN [--dns-server ADDR]] [--allow-controller URL]\n"
                  "                     [--video2 ADDR:PORT --audio2 ADDR:PORT --data2 ADDR:PORT [--send-interface2 ADDR]]\n"
                  "                     [--receivers [--interface2 ADDR]] [--jpeg-xs BITS [--slices]] [--metadata ADDR:PORT [--metadata2 ADDR:PORT]]\n"
                  "                     [--aes3]\n"
                  "                     (colour bars and a tone sent as SMPTE ST 2110 video, sound and time code, their SDP files\n"
-                 "                      printed; an NMOS node registers them and lets a controller route them; with --receivers\n"
+                 "                      printed; an NMOS node registers them and lets a controller route them (one shown in a web\n"
+                 "                      browser from the local network, or from the address --allow-controller gives, which may\n"
+                 "                      be given again for each); with --receivers\n"
                  "                      it offers receivers too, and says what a controller connects them to brings; the\n"
                  "                      second path's addresses send every packet twice, as ST 2022-7 does; --jpeg-xs: the\n"
                  "                      bars coded as JPEG XS at BITS a pixel (ST 2110-22, a slice a packet unit with --slices);\n"
@@ -242,6 +246,9 @@ int usage() {
                  "                     (on this computer, with Opus-MT; LANG is de, fr, es, ja... see `models`)\n"
                  "  montage-cli draft-interface <translations/montage_LANG.ts> [--to LANG] [--limit N] [-o out.ts]\n"
                  "                     (first drafts of Montage's own interface, for a translator to check in Qt Linguist)\n"
+                 "  montage-cli apply-main-words <translations/main-words.csv> <translations/montage_LANG.ts>... [--check]\n"
+                 "                     (the table's words for menus, panels and tools put into the translations, before\n"
+                 "                      draft-interface fills the rest; --check only says what differs, and fails)\n"
                  "  montage-cli check-interface <translations/montage_LANG.ts>... [--fix]\n"
                  "                     (Qt Linguist's checks of each translated text; --fix puts the drafts right where it can)\n"
                  "  montage-cli interface-review <translations/montage_LANG.ts> [--all] [-o sheet.csv]\n"
@@ -381,7 +388,7 @@ int cmdNew(const std::vector<std::string>& args) {
     s->width = w;
     s->height = h;
     s->fps = fps;
-    if (!colorSpace.empty()) s->colorSpace = colorSpace;
+    if (!colorSpace.empty()) s->colorSpace = colorSpace, s->colorSpaceChosen = true;
     s->hdrPeakNits = hdrPeak;
     FrameTime at = 0;
     for (Id id : ids) {
@@ -401,13 +408,33 @@ int cmdNew(const std::vector<std::string>& args) {
     return 0;
 }
 
-bool load(const std::string& path, Project& p) {
+// --from-newer, given with any command: a project a newer Montage saved is used without what this one does not know of it.
+bool gFromNewer = false;
+
+// `look`: the command only says what the project holds, so a newer Montage's is read, with a warning, without asking.
+bool load(const std::string& path, Project& p, bool look = false) {
     std::string err;
-    if (!loadProject(path, p, &err)) {
+    if (projectFileIsNewer(path)) {
+        const std::string lost = unknownText(projectFileOrigin(path), 20);
+        const bool goOn = look || gFromNewer;
+        std::fprintf(stderr, "%s: %s was saved by a newer version of Montage, and this one does not know all of it%s%s%s\n", goOn ? "warning" : "error",
+                     path.c_str(), lost.empty() ? "" : " (", lost.c_str(), lost.empty() ? "" : ")");
+        if (!goOn) {
+            std::fprintf(stderr, "Update Montage, or give --from-newer to go on without what it does not know.\n");
+            return false;
+        }
+    }
+    if (!loadProject(path, p, &err, NewerProject::Read)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
         return false;
     }
+    const bool older = !p.footageChecked;
     checkStereoMedia(p);
+    if (const std::vector<std::string> names = footageReadAsBefore(p); older && !names.empty()) {
+        std::string list;
+        for (const std::string& n : names) list += (list.empty() ? "" : ", ") + n;
+        std::fprintf(stderr, "note: read as this project had them, not turned or timed as their files may ask since: %s\n", list.c_str());
+    }
     return true;
 }
 
@@ -441,6 +468,8 @@ int cmdMerge(const std::vector<std::string>& args) {
     } else if (!commonMergeBase(mine, theirs, base)) {
         std::fprintf(stderr, "Neither project records the version both started from: give it first (merge base mine theirs -o out)\n");
         return 1;
+    } else {
+        checkStereoMedia(base.base);
     }
     MergeResult r = mergeProjects(base, mine, theirs);
     if (r.ok && take == "theirs" && !r.conflicts.empty()) {
@@ -474,7 +503,7 @@ int cmdMerge(const std::vector<std::string>& args) {
 int cmdInfo(const std::vector<std::string>& args) {
     if (args.empty()) return usage();
     Project p;
-    if (!load(args[0], p)) return 1;
+    if (!load(args[0], p, true)) return 1;
     for (const auto& s : p.sequences) {
         std::printf("Sequence \"%s\" %dx%d @ %.3f fps, %d Hz, duration %s%s\n", s.name.c_str(), s.width, s.height,
                     s.fpsValue(), s.sampleRate, formatTimecode(s.duration(), s.fps).c_str(),
@@ -946,7 +975,7 @@ bool takeFarmKeyFile(std::vector<std::string>& args, std::string* file, std::str
             *file = QFileInfo(QString::fromStdString(args[i + 1])).absoluteFilePath().toStdString();
             args.erase(args.begin() + long(i), args.begin() + long(i) + 2);
             QFile f(QString::fromStdString(*file));
-            const QByteArray key = f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+            const QByteArray key = f.open(QIODevice::ReadOnly) ? farmKeyText(f.read(4096)) : QByteArray();
             if (key.isEmpty()) {
                 *error = "Cannot read the farm's key from " + *file;
                 return false;
@@ -1021,7 +1050,6 @@ int cmdNode(std::vector<std::string> args) {
         serviceArgs.push_back(args[i]);
         if ((args[i] == "--certificates" || args[i] == "--output-folder") && i + 1 < args.size()) serviceArgs.push_back(absolutePath(args[++i]));
     }
-    if (!keyFile.empty()) serviceArgs.insert(serviceArgs.end(), {"--key-file", keyFile});
     if (service.install || service.remove || service.print) {
         ServiceAsk ask = service;
         if (ask.name.empty()) ask.name = o.name.empty() ? "montage-node" : "montage-node-" + QString::fromStdString(o.name).toLower().replace(QRegularExpression(QStringLiteral("[^a-z0-9_.-]+")), QStringLiteral("-")).toStdString();
@@ -1042,6 +1070,22 @@ int cmdNode(std::vector<std::string> args) {
             if (ask.user.empty()) {
                 std::fprintf(stderr, "error: %s\n", why.c_str());
                 return 2;
+            }
+        }
+        // A key file is this user's: a node that runs as another account may not be let read it, and would be started
+        // again and again. That one gets the key in a file of its own, as with a key in the address (farmServiceFiles).
+        if (!keyFile.empty()) {
+            QUrl url(QString::fromStdString(serviceArgs[1]));
+            if (account && FarmStore::isServer(serviceArgs[1])) {
+                const QByteArray key = qgetenv("MONTAGE_FARM_KEY");
+                if (url.userName().isEmpty() && QString::fromUtf8(key).toUtf8() != key) {
+                    std::fprintf(stderr, "error: the farm's key in %s is not text in UTF-8, and cannot be kept for the service's account\n", keyFile.c_str());
+                    return 2;
+                }
+                if (url.userName().isEmpty()) url.setUserName(QString::fromUtf8(key), QUrl::DecodedMode);
+                serviceArgs[1] = url.toString(QUrl::FullyEncoded).toStdString();
+            } else {
+                serviceArgs.insert(serviceArgs.end(), {"--key-file", keyFile});
             }
         }
         return serviceCommand(ask, "Montage render node on " + FarmStore::shown(o.farm), serviceArgs);
@@ -1183,6 +1227,7 @@ int cmdSt2110(const std::vector<std::string>& args) {
         else if (a == "--registry") no.registry = QString::fromStdString(next());
         else if (a == "--domain") no.domain = QString::fromStdString(next());
         else if (a == "--dns-server") no.dnsServer = QString::fromStdString(next());
+        else if (a == "--allow-controller") no.allowedControllers << QString::fromStdString(next());
         else if (a == "--receivers") no.receivers = true;
         else if (a == "--interface2") no.interface2 = QString::fromStdString(next());
         else if (a == "--jpeg-xs") jpegXsBpp = std::atof(next().c_str());
@@ -2310,6 +2355,40 @@ static bool readText(const std::string& path, std::string& text) {
     return true;
 }
 
+// The table of the interface's main words (translations/main-words.csv) put into .ts files, or with --check only
+// compared with them. Fails when a row cannot be used and, with --check, when a file differs from the table.
+int cmdApplyMainWords(const std::vector<std::string>& args) {
+    std::vector<std::string> files;
+    bool check = false;
+    for (const std::string& a : args)
+        if (a == "--check") check = true;
+        else files.push_back(a);
+    if (files.size() < 2) return usage();
+    std::string table;
+    if (!readText(files[0], table)) return 1;
+    size_t failing = 0;
+    for (size_t i = 1; i < files.size(); ++i) {
+        const char* file = files[i].c_str();
+        std::string ts, result, err;
+        if (!readText(files[i], ts)) return 1;
+        MainWordsStats st;
+        if (!applyMainWords(ts, table, result, &st, &err)) {
+            std::fprintf(stderr, "error: %s: %s\n", file, err.c_str());
+            return 1;
+        }
+        if (!st.language) {
+            std::printf("%s: the table has no column for this language\n", file);
+            continue;
+        }
+        for (const std::string& p : st.problems) std::printf("%s: not used: %s\n", file, p.c_str());
+        for (const std::string& c : st.checked) std::printf("%s: a speaker chose otherwise: %s\n", file, c.c_str());
+        std::printf("%s: %d rows for %d texts, %d %s\n", file, st.rows, st.texts, st.written, check ? "differ from the table" : "written");
+        failing += st.problems.size() + (check ? size_t(st.written) : 0);
+        if (!check && result != ts && !writeFile(files[i], result)) return 1;
+    }
+    return failing ? 1 : 0;
+}
+
 // Qt Linguist's checks of each translated text in .ts files; --fix puts the drafts right where it can (and takes out
 // those it cannot). Fails while a text fails a check.
 int cmdCheckInterface(const std::vector<std::string>& args) {
@@ -2933,6 +3012,11 @@ int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
 #endif
     if (args.empty()) return usage();
+    if (const auto at = std::remove(args.begin(), args.end(), "--from-newer"); at != args.end()) {
+        gFromNewer = true;
+        args.erase(at, args.end());
+        if (args.empty()) return usage();
+    }
     std::string cmd = args[0];
     args.erase(args.begin());
     if (cmd == "probe") return cmdProbe(args);
@@ -2977,6 +3061,7 @@ int main(int argc, char** argv) {
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);
     if (cmd == "interface-texts") return cmdInterfaceTexts(args);
+    if (cmd == "apply-main-words") return cmdApplyMainWords(args);
     if (cmd == "check-interface") return cmdCheckInterface(args);
     if (cmd == "interface-review") return cmdInterfaceReview(args);
     if (cmd == "apply-interface-review") return cmdApplyInterfaceReview(args);

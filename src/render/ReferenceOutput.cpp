@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <new>
 
 #include "core/Cea708.h"
 #include "core/History.h"
@@ -302,8 +303,8 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
         stats_ = Stats{};
     }
     running_ = true;
-    packer_ = std::thread([this] { packLoop(); });
-    sender_ = std::thread([this] { sendLoop(); });
+    packer_ = std::thread([this] { guarded(&Scheduler::packLoop); });
+    sender_ = std::thread([this] { guarded(&Scheduler::sendLoop); });
     return true;
 }
 
@@ -457,6 +458,19 @@ std::shared_ptr<const Scheduler::Packed> Scheduler::packRaw(const Image& img) co
         case PixelFormat::Rgb48: break;
     }
     return out;
+}
+
+// A thread's work, stopped with the output, which says why, when there is no memory for it: thrown out of the thread, that
+// would end the program, and what was not saved with it.
+void Scheduler::guarded(void (Scheduler::*loop)()) {
+    try {
+        (this->*loop)();
+    } catch (const std::bad_alloc&) {
+        std::lock_guard lock(m_);
+        if (running_) stats_.error = "Out of memory";  // (short enough to need none)
+        running_ = false;
+        wake_.notify_all();
+    }
 }
 
 void Scheduler::packLoop() {

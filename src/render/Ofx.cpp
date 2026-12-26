@@ -33,6 +33,7 @@
 #include "core/Effects.h"
 #include "core/Expression.h"
 #include "core/ProjectLock.h"
+#include "media/MediaPool.h"
 #include "media/SuperScale.h"
 #include "render/ColorSpace.h"
 #include "render/OfxCl.h"
@@ -367,6 +368,7 @@ struct Instance {
     std::map<std::string, GlPicture> given;
     std::map<std::string, Image> givenRead;
     const InputResolver* inputs = nullptr;      // the compositor's, for a General plugin's further inputs
+    UnreadFootage* unread = nullptr;            // told of footage `fetch` and `inputs` could not read, on any thread
     std::map<std::string, Image> prefetched;     // ...those connected, made at the render's own frame beforehand
     const std::vector<float>* ownMask = nullptr;  // the effect's own mask, for an input connected to it
     std::string error;
@@ -1439,7 +1441,10 @@ const Image* inputPicture(Instance& inst, const std::string& name, double time, 
     if (name == kOfxImageEffectSimpleSourceClipName && (inst.source || inst.given.count(name))) {
         // Another frame, sized like this one (else this one stands in).
         const FrameFetch* fetch = inst.fetch;
-        if (std::fabs(time - inst.time) > 1e-6 && fetch && *fetch && onRenderThread([&] { return (*fetch)(time, scratch); }) &&
+        if (std::fabs(time - inst.time) > 1e-6 && fetch && *fetch && onRenderThread([&] {
+                const UnreadFootage::On watched(inst.unread);
+                return (*fetch)(time, scratch);
+            }) &&
             !scratch.empty()) {
             fit(scratch);
             return &scratch;
@@ -1463,7 +1468,11 @@ const Image* inputPicture(Instance& inst, const std::string& name, double time, 
         scratch = it->second;
     } else {
         const InputResolver* inputs = inst.inputs;
-        if (!inputs || !*inputs || !onRenderThread([&] { return (*inputs)(connection, time, scratch); }) || scratch.empty()) return nullptr;
+        const bool made = inputs && *inputs && onRenderThread([&] {
+                              const UnreadFootage::On watched(inst.unread);
+                              return (*inputs)(connection, time, scratch);
+                          });
+        if (!made || scratch.empty()) return nullptr;
         fit(scratch);
     }
     if (inst.convert && inst.space)
@@ -2599,6 +2608,7 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
     inst->wrote = false;
     inst->convert = nullptr;
     inst->inputs = tInputs;
+    inst->unread = UnreadFootage::here();  // (the plug-in may ask on threads of its own, or on the OpenGL thread)
     inst->prefetched = std::move(prefetched);
     inst->ownMask = tOwnMask;
     const double fullW = job.width / inst->scale, fullH = job.height / inst->scale;
@@ -2618,6 +2628,7 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
         inst->output = nullptr;
         inst->convert = nullptr;
         inst->inputs = nullptr;
+        inst->unread = nullptr;
         inst->prefetched.clear();
         inst->ownMask = nullptr;
         inst->given.clear();

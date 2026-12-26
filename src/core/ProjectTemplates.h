@@ -23,6 +23,7 @@ struct Template {
     bool shipped = false;
     QString file;          // the user's own: its file
     QString exportPreset;  // an export preset's name to start the project's exports from ("" none)
+    bool newer = false;    // a newer Montage saved it: listed (userTemplates), with no project, as this one cannot use it
     // What it starts from: a whole project (its active sequence the one a new sequence is made from), or for a
     // sequence template a project holding that sequence (and those it nests).
     Project project;
@@ -48,6 +49,7 @@ std::vector<Template> all(const QString& folder = userFolder());
 
 // Written to the folder under its name (a name already there is replaced); the file's path in `path`.
 bool save(const Template& t, const QString& folder, QString* path = nullptr, QString* error = nullptr);
+// (One a newer Montage saved is not read: false, with `out` its name, description and file, and `newer` set.)
 bool read(const QString& path, Template& out, QString* error = nullptr);
 bool remove(const Template& t, QString* error = nullptr);  // only a user's own
 

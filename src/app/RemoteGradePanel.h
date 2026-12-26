@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QPointer>
 #include <functional>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -53,7 +54,9 @@ public:
     // Follows the colourist at `settings.address`; `stream`: their Remote Review stream, shown where media is missing
     // ("" none).
     bool join(const remote::GradeSettings& settings, const QString& stream = QString(), QString* error = nullptr);
-    void stop();
+    // Following: what the colourist sent last is still taken first (and merged with the client's own edits), unless not
+    // `take`.
+    void stop(bool take = true);
     remote::GradeSettings settings() const { return settings_; }
     QString stream() const { return stream_; }
     QString status() const;
@@ -81,6 +84,8 @@ public:
     QStringList ownDropped() const;
     // Following: the client's own edits let go, the colourist's project taken as it is.
     void takeColouristsProject();
+    // (Testing: called where the colourist's project is read and merged, before it is.)
+    static std::function<void()> mergingForTest;
     // The viewer state the hooks give, as sent (for testing).
     static QJsonObject viewerJson(const QString& text);
     // The Program monitor: following, Alt+click on it points there; drawn over it, the client's pointers (hosting) or
@@ -107,6 +112,15 @@ private:
     void tick();
     void hostTick();
     void followTick();
+    // The colourist's next project, read and merged with the client's own edits on another thread than the window's (a
+    // long project's takes a while), and then taken here.
+    struct Arrived;
+    static std::shared_ptr<Arrived> read(remote::GradeClient& client, const Project& local, remote::FootageSeen& seen, const std::string& base,
+                                         const std::shared_ptr<const Project>& mine);
+    // The project here when it holds edits of the client's own to merge with the colourist's next (null: none).
+    std::shared_ptr<const Project> ownEdits() const;
+    void takeArrived(Arrived& a);
+    void dropArriving();
 
     EditorState* state_;
     QPointer<PlaybackController> program_;
@@ -120,7 +134,8 @@ private:
     QTimer* timer_;
     QPointer<QWidget> viewer_;
     std::function<QRectF()> pictureRect_;
-    bool projectDirty_ = false;
+    bool projectDirty_ = false;  // (following: edited since the project being merged was looked at)
+    std::future<std::shared_ptr<Arrived>> arriving_;
     // Hosting: the wipe's picture as sent.
     qint64 compareKey_ = -1;
     std::string compareBytes_;
@@ -131,6 +146,7 @@ private:
     std::vector<Seen> pointers_;
     // Following.
     Project local_;  // the project as it was here, for its media
+    remote::FootageSeen seen_;  // an older colourist's footage as it is read there (one read() at a time uses it)
     std::string base_;  // the colourist's project as last taken (JSON), the base the client's own edits are made on
     bool ownEdits_ = false;  // the client has edited the project since following began (or last took the colourist's)
     remote::MergedEdits merged_;  // the last merge (its json not kept)
@@ -139,6 +155,7 @@ private:
     std::string viewerShown_, compareShown_;
     int drift_ = 0;
     QString followError_;
+    QString followNewer_;  // the colourist's Montage is newer than this one: what is not shown here ("" it is not)
     bool showingStream_ = false;
     QImage streamPicture_;
     int64_t streamSerial_ = 0;

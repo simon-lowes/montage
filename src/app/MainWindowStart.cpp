@@ -24,6 +24,7 @@
 #include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
+#include "WorkThreads.h"
 #include "core/ProjectTemplates.h"
 #include "render/Exporter.h"
 #include "render/SampleProject.h"
@@ -39,6 +40,10 @@ ProposalBar* MainWindow::makeProposalBar(QWidget* parent) {
 }
 
 bool MainWindow::newProjectFromTemplate(const templates::Template& t) {
+    if (t.newer) {
+        state_->message(TemplatesDialog::shownDescription(t), 6000);
+        return false;
+    }
     if (!maybeSave()) return false;
     program_->pause();
     state_->newProject(templates::newProject(t));
@@ -50,6 +55,10 @@ bool MainWindow::newProjectFromTemplate(const templates::Template& t) {
 }
 
 Id MainWindow::newSequenceFromTemplate(const templates::Template& t) {
+    if (t.newer) {
+        state_->message(TemplatesDialog::shownDescription(t), 6000);
+        return 0;
+    }
     Id made = 0;
     state_->edit(tr("New Sequence from Template"), [&](Project& p, Sequence&) {
         made = templates::addSequence(p, t);
@@ -147,7 +156,7 @@ bool MainWindow::openSampleProject(const QString& folder) {
         std::atomic<bool> cancel{false};
         std::atomic<int> done{0};
         QString made, why;
-        QFuture<bool> run = QtConcurrent::run([&] {
+        QFuture<bool> run = QtConcurrent::run(longWork(), [&] {
             return makeSampleProject(where, &made, [&](double f) { done = int(f * 1000); }, &cancel, &why);
         });
         // The window stays alive while it is made: its progress moves, and Cancel stops it.

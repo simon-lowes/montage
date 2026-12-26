@@ -3,6 +3,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QPointer>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -18,7 +19,9 @@
 
 #include "EditorState.h"
 #include "core/History.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -33,11 +36,11 @@ int clipCount(const Project& p) {
 
 QString changeText(const VersionDifference& d) {
     // The kind of change as the editor reads it.
-    static const std::map<std::string, const char*> changes = {{"Added", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Added")},
-                                                               {"Removed", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Removed")},
-                                                               {"Trimmed", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Trimmed")},
-                                                               {"Moved", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Moved")},
-                                                               {"Changed", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Changed")}};
+    static const std::map<std::string, const char*> changes = {{"Added", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Added")},
+                                                               {"Removed", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Removed")},
+                                                               {"Trimmed", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Trimmed")},
+                                                               {"Moved", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Moved")},
+                                                               {"Changed", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Changed")}};
     const auto it = changes.find(d.change);
     const QString change = it == changes.end() ? QString::fromStdString(d.change) : ProjectHistoryDialog::tr(it->second);
     switch (d.area) {
@@ -129,8 +132,13 @@ ProjectHistoryDialog::ProjectHistoryDialog(EditorState* state, RecoveryManager* 
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Keep Version"), tr("Name:"), QLineEdit::Normal, QString(), &ok).trimmed();
         if (!ok || name.isEmpty()) return;
-        QString err;
-        if (keepVersion(name, &err).isEmpty()) QMessageBox::warning(this, tr("Keep Version"), err);
+        keep_->setEnabled(false);  // (until it is kept, in the background)
+        recovery_->saveVersionSoon(QStringLiteral("named"), name, [self = QPointer<ProjectHistoryDialog>(this)](const QString& file, const QString& why) {
+            if (!self) return;
+            self->keep_->setEnabled(true);
+            self->reload();
+            if (file.isEmpty()) QMessageBox::warning(self, tr("Keep Version"), why);
+        });
     });
     connect(table_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { goTo(row); });
     reload();
@@ -185,9 +193,11 @@ const Project* ProjectHistoryDialog::projectAt(int row, QString* error) {
     if (it == loaded_.end()) {
         auto p = std::make_shared<Project>();
         std::string err;
-        if (!loadProject(file.toStdString(), *p, &err)) {
+        if (!loadProject(file.toStdString(), *p, &err, NewerProject::Read)) {
             if (error) *error = tr("Unreadable: %1").arg(QString::fromStdString(err));
             p.reset();
+        } else {
+            checkStereoMedia(*p);  // (saved by an older Montage: its media read as they were there, not relinked since)
         }
         it = loaded_.emplace(file, p).first;
     }
@@ -232,8 +242,12 @@ bool ProjectHistoryDialog::compare(int rowA, int rowB) {
             probe.change = k;
             parts << QStringLiteral("%1 %2").arg(counts[k]).arg(changeText(probe).toLower());
         }
-    summary_->setText(differences_.empty() ? tr("No differences between %1 and %2.").arg(label(older), label(newer))
-                                           : tr("From %1 to %2: %3.").arg(label(older), label(newer), parts.join(QStringLiteral(", "))));
+    QString text = differences_.empty() ? tr("No differences between %1 and %2.").arg(label(older), label(newer))
+                                        : tr("From %1 to %2: %3.").arg(label(older), label(newer), parts.join(QStringLiteral(", ")));
+    for (const int row : {older, newer})
+        if (row > 0 && projectFileIsNewer(versionFile(row).toStdString()))
+            text += QLatin1Char(' ') + tr("A newer version of Montage saved the version of %1: what this one does not know of it is not compared.").arg(label(row));
+    summary_->setText(text);
     return true;
 }
 

@@ -1,5 +1,6 @@
 #include "AdrPanel.h"
 #include "core/TrackGroups.h"
+#include "FlowLayout.h"
 #include "Language.h"
 
 #include <QAbstractItemView>
@@ -31,6 +32,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "MonitorPanel.h"
 #include "PlaybackController.h"
 #include "Settings.h"
@@ -66,7 +68,7 @@ AdrPanel::AdrPanel(EditorState* state, PlaybackController* program, ViewerWidget
     root->setContentsMargins(4, 4, 4, 4);
 
     // The cue list and where cues come from.
-    auto* tools = new QHBoxLayout;
+    auto* tools = new FlowLayout;  // (rows wrap when the panel is docked narrow)
     auto button = [&](const QString& text, const char* name, const QString& tip, auto fn) {
         auto* b = new QPushButton(text, this);
         b->setObjectName(QLatin1String(name));
@@ -87,12 +89,11 @@ AdrPanel::AdrPanel(EditorState* state, PlaybackController* program, ViewerWidget
     button(tr("Export…"), "adrExport", tr("The cue sheet, for the stage and the actor"), [this] {
         const Sequence* s = state_->sequence();
         const QString name = (s ? qs(s->name) : tr("Sequence")) + tr(" ADR.csv");
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export Cue Sheet"), name, tr("Cue sheet (*.csv)"));
+        const QString path = exportFileName(state_, this, tr("Export Cue Sheet"), name, tr("Cue sheet (*.csv)"));
         QString err;
         if (!path.isEmpty() && !exportCueSheet(path, &err)) state_->message(err, 6000);
     });
     button(tr("Remove"), "adrRemove", tr("Remove the selected cue (its takes stay on the timeline)"), [this] { removeCue(); });
-    tools->addStretch(1);
     root->addLayout(tools);
 
     table_ = new CueTable(0, CueColumns, this);
@@ -127,7 +128,7 @@ AdrPanel::AdrPanel(EditorState* state, PlaybackController* program, ViewerWidget
     });
 
     // The selected cue: its status and its takes.
-    auto* cueRow = new QHBoxLayout;
+    auto* cueRow = new FlowLayout;
     status_ = new QComboBox(this);
     status_->setObjectName(QStringLiteral("adrStatus"));
     for (int k = kAdrToRecord; k <= kAdrOmitted; ++k) status_->addItem(language::engine(adrStatusName(k)));
@@ -135,11 +136,8 @@ AdrPanel::AdrPanel(EditorState* state, PlaybackController* program, ViewerWidget
     takes_->setObjectName(QStringLiteral("adrTakes"));
     takes_->setToolTip(tr("The cue's takes: the one chosen plays (an audition, like any other)"));
     takes_->setMinimumContentsLength(16);
-    cueRow->addWidget(new QLabel(tr("Status:"), this));
-    cueRow->addWidget(status_);
-    cueRow->addSpacing(12);
-    cueRow->addWidget(new QLabel(tr("Take:"), this));
-    cueRow->addWidget(takes_, 1);
+    cueRow->addPair(new QLabel(tr("Status:"), this), status_);
+    cueRow->addPair(new QLabel(tr("Take:"), this), takes_);
     best_ = new QPushButton(tr("Best Take"), this);
     best_->setObjectName(QStringLiteral("adrBestTake"));
     best_->setToolTip(tr("Choose the take that says the line most nearly word for word (from the takes' transcripts), "
@@ -232,6 +230,7 @@ AdrPanel::AdrPanel(EditorState* state, PlaybackController* program, ViewerWidget
     meter_->setTextVisible(false);
     meter_->setMaximumHeight(10);
     statusLabel_ = new QLabel(this);
+    statusLabel_->setWordWrap(true);
     statusLabel_->setObjectName(QStringLiteral("adrState"));
     transport->addWidget(rehearse_);
     transport->addWidget(record_);

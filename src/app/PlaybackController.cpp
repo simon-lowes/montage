@@ -69,6 +69,7 @@ public:
         bool scopeWorking = false;  // the scopes read the working space (a sequence graded scene-referred)
         std::shared_ptr<const GrainAsDecoded> grain;  // Grain as Decoded: the cleaned sequence with its grain put back
         ConformView conform;  // the offline reference in step with the picture (wiped beside it, or their difference)
+        bool automatic = false;  // the scale moves with how playback keeps up: frames drawn at another still do, playing
     };
     void request(const Request& r) {
         {
@@ -89,6 +90,11 @@ public:
         sinks_ = std::move(s);
     }
 
+    // How long drawing a frame takes while playing (milliseconds, over the last few at the scale asked for; 0 not known).
+    double cost() const { return cost_; }
+    // ... at resolution `scale` (-1: none drawn at it yet since another).
+    double costAt(double scale) const { return costScale_ == scale && cost_ > 0 ? cost_.load() : -1; }
+
 signals:
     void rendered(const QImage& image, montage::FrameTime t);
     void referenceRendered(const QImage& image, montage::FrameTime t);
@@ -102,6 +108,7 @@ private:
         QImage view, signal;
         QImage reference;  // the conform reference's frame for this one (wiped beside it), when it is on
         HdrPicturePtr hdr;  // for the HDR viewer (HDR sequences, when it is on)
+        double scale = 0;   // it was drawn at
     };
     static constexpr int kSignalWidth = 480, kSignalHeight = 320;
 
@@ -186,11 +193,36 @@ private:
     size_t cacheLimit() const { return ctx_.hdr ? kMaxCached / 3 : kMaxCached; }
     int ahead() const { return std::min(kAhead, int(cacheLimit()) - 4); }
 
+    // (The scale apart: each frame kept has its own.)
     bool sameContext(const Request& r) const {
-        return r.project == ctx_.project && r.sequence == ctx_.sequence && r.scale == ctx_.scale && r.proxies == ctx_.proxies &&
+        return r.project == ctx_.project && r.sequence == ctx_.sequence && r.proxies == ctx_.proxies &&
                r.captions == ctx_.captions && r.stereoView == ctx_.stereoView && r.hdr == ctx_.hdr &&
                r.trim == ctx_.trim && r.gpu == ctx_.gpu && r.hdrCalibration == ctx_.hdrCalibration && r.hdrWhite == ctx_.hdrWhite &&
                r.hdrHeadroom == ctx_.hdrHeadroom && r.scopeWorking == ctx_.scopeWorking && r.grain == ctx_.grain && r.conform == ctx_.conform;
+    }
+
+    // The frame kept, when it does for the request: drawn at its scale; playing, a finer one does too (the one it was
+    // parked on), and any with a scale that moves (going from one to the next loses none drawn ahead).
+    const Rendered* kept(const Request& r, FrameTime t) const {
+        const auto it = cache_.find(t);
+        if (it == cache_.end()) return nullptr;
+        const double scale = it->second.scale;
+        return scale == r.scale || (r.direction != 0 && (r.automatic || scale > r.scale)) ? &it->second : nullptr;
+    }
+
+    // Draws it, keeping count of how long that takes while playing.
+    Rendered draw(const Request& r, FrameTime t) {
+        QElapsedTimer taken;
+        taken.start();
+        Rendered out = render(r, t);
+        out.scale = r.scale;
+        if (r.direction != 0) {
+            const double ms = double(taken.nsecsElapsed()) / 1e6;
+            if (costScale_ != r.scale) cost_ = 0;
+            costScale_ = r.scale;
+            cost_ = cost_ > 0 ? cost_ * 0.8 + ms * 0.2 : ms;
+        }
+        return out;
     }
 
     // The frame, with the conform reference's frame for it (render/ConformCheck.h): kept with it for the wipe, or their
@@ -274,7 +306,11 @@ private:
         const bool dest = !dests.empty();
         if (!hdr && !dest && RenderCache::instance().has(key)) {
             QImage cached = RenderCache::instance().load(key);
-            if (!cached.isNull()) return {cached, {}};
+            if (!cached.isNull()) {
+                Rendered kept;
+                kept.view = cached;
+                return kept;
+            }
         }
         // Rendered in the sequence's own space, kept for the scopes, then shown as Rec.709 (as displaySpace does).
         Rendered out;
@@ -349,15 +385,11 @@ private:
             has_ = false;
         }
         if (!r.project) return;
-        if (!sameContext(r)) {
-            cache_.clear();
-            ctx_ = r;
-        }
-        ctx_.direction = r.direction;
-        ctx_.frame = r.frame;
-        auto it = cache_.find(r.frame);
+        if (!sameContext(r)) cache_.clear();
+        ctx_ = r;
+        const Rendered* have = kept(r, r.frame);
         // (A frame kept here but let go by the reference output is rendered again for it.)
-        Rendered img = it != cache_.end() && !sinkWants(r.frame) ? it->second : render(r, r.frame);
+        Rendered img = have && !sinkWants(r.frame) ? *have : draw(r, r.frame);
         if (img.view.isNull()) return;
         emitFrame(img, r, r.frame);
         cache_[r.frame] = img;
@@ -378,15 +410,25 @@ private:
         FrameTime end = s->duration();
         for (int k = 1, n = ahead(); k <= n; ++k) {
             FrameTime t = ctx_.frame + FrameTime(k) * ctx_.direction;
-            if (t < 0 || t >= end) return;
-            if (cache_.count(t) && !sinkWants(t)) continue;
-            Rendered img = render(ctx_, t);
-            if (img.view.isNull()) return;
-            cache_[t] = img;
-            trim();
-            QMetaObject::invokeMethod(this, &RenderWorker::prefetch, Qt::QueuedConnection);
+            if (t < 0 || t >= end) break;
+            if (kept(ctx_, t) && !sinkWants(t)) continue;
+            drawAhead(t);
             return;
         }
+        // All there: those drawn coarser than the resolution is now are drawn again, the nearest first (a short loop
+        // would show them for as long as it plays).
+        for (int k = 1, n = ahead(); k <= n && ctx_.automatic; ++k) {
+            const auto it = cache_.find(ctx_.frame + FrameTime(k) * ctx_.direction);
+            if (it != cache_.end() && it->second.scale < ctx_.scale) return drawAhead(it->first);
+        }
+    }
+
+    void drawAhead(FrameTime t) {
+        Rendered img = draw(ctx_, t);
+        if (img.view.isNull()) return;
+        cache_[t] = img;
+        trim();
+        QMetaObject::invokeMethod(this, &RenderWorker::prefetch, Qt::QueuedConnection);
     }
 
     // Drops cached frames: those furthest behind the playhead (as it moves) first, then the furthest ahead, so a frame
@@ -415,6 +457,8 @@ private:
     std::vector<std::shared_ptr<output::Scheduler>> sinks_;
     Request ctx_;  // context of the cached frames (render-thread only)
     std::map<FrameTime, Rendered> cache_;
+    std::atomic<double> cost_{0};
+    std::atomic<double> costScale_{0};
 };
 
 // ---------------------------------------------------------------------------
@@ -884,7 +928,7 @@ PlaybackController::PlaybackController(QObject* parent) : QObject(parent) {
     worker_->moveToThread(renderThread_);
     connect(renderThread_, &QThread::finished, worker_, &QObject::deleteLater);
     connect(worker_, &RenderWorker::referenceRendered, this, &PlaybackController::referenceFrameRendered, Qt::QueuedConnection);
-    connect(worker_, &RenderWorker::rendered, this, &PlaybackController::frameRendered, Qt::QueuedConnection);
+    connect(worker_, &RenderWorker::rendered, this, &PlaybackController::pictureArrived, Qt::QueuedConnection);
     connect(worker_, &RenderWorker::scopeRendered, this, &PlaybackController::scopeFrameRendered, Qt::QueuedConnection);
     qRegisterMetaType<HdrPicturePtr>("montage::HdrPicturePtr");
     connect(worker_, &RenderWorker::hdrRendered, this, &PlaybackController::hdrFrameRendered, Qt::QueuedConnection);
@@ -976,9 +1020,70 @@ double PlaybackController::renderScale() const {
     // While output is on: the mode's size playing (a UHD sequence on a 1080p mode at half); parked, the whole picture
     // or more, as the viewer and scopes show it.
     // (the reference output's size first: a review stream takes what it renders, fitted)
-    const double out = output_ && output_->running() ? output_->renderScale() : review_ && review_->running() ? review_->renderScale() : 0;
-    if (out > 0) return isPlaying() ? out : std::max(1.0, out);
-    return isPlaying() ? scale_ : 1.0;
+    const double out = outputScale();
+    return isPlaying() ? playingScale() : std::max(1.0, out);
+}
+
+double PlaybackController::outputScale() const {
+    return output_ && output_->running() ? output_->renderScale() : review_ && review_->running() ? review_->renderScale() : 0;
+}
+
+bool PlaybackController::movingScale() const {
+    return automatic_ && !(output_ && output_->running()) && !(review_ && review_->running()) && (speed_ == 1 || speed_ == 0);
+}
+
+double PlaybackController::playingScale() const {
+    if (const double out = outputScale(); out > 0) return out;
+    if (movingScale()) return moving_.scale();
+    // (Automatic is judged at normal speed. Shuttling, which draws only some of the frames, goes no finer than the scale
+    // it starts from, nor than what kept up last.)
+    return automatic_ ? std::min(scale_, moving_.scale()) : scale_;
+}
+
+void PlaybackController::setAutomaticScale(bool on) {
+    if (automatic_ == on) return;
+    automatic_ = on;
+    moving_ = AutomaticScale();
+    if (isPlaying()) requestFrame();
+}
+
+void PlaybackController::shownBy(QObject* viewer, std::function<int()> width) { viewers_.emplace_back(viewer, std::move(width)); }
+
+void PlaybackController::takeShownWidth() {
+    // The coarsest of the scales with as many pixels as the widest viewer shows: finer ones look no better. Asked for each
+    // frame, so a viewer opened, enlarged or zoomed while playing gets its pixels.
+    const Sequence* s = sequence();
+    if (!s || !automatic_) return;
+    int pixels = 0;
+    std::erase_if(viewers_, [](const auto& v) { return !v.first; });
+    for (const auto& [viewer, width] : viewers_) pixels = std::max(pixels, width());
+    double most = 1;
+    while (pixels > 0 && most > AutomaticScale::kLeast && most / 2 * s->width >= pixels) most /= 2;
+    moving_.setMost(most);
+}
+
+PlaybackFigures PlaybackController::figures() const {
+    PlaybackFigures f;
+    f.due = meter_.due();
+    f.onTime = meter_.onTime();
+    f.late = meter_.late();
+    f.skipped = meter_.skipped();
+    f.scale = playingScale();
+    f.drawing = worker_->cost();
+    f.firstPicture = firstPicture_;
+    if (arrivals_.size() > 1) f.shownPerSecond = double(arrivals_.size() - 1) * 1000 / double(std::max<qint64>(1, arrivals_.back() - arrivals_.front()));
+    return f;
+}
+
+void PlaybackController::pictureArrived(const QImage& image, FrameTime t) {
+    if (isPlaying()) {
+        const qint64 now = playing_.elapsed();
+        if (firstPicture_ < 0 && t != startFrame_) firstPicture_ = double(playing_.nsecsElapsed()) / 1e6;
+        if (speed_ == 1) meter_.arrived(t, position_);
+        arrivals_.push_back(now);
+        while (arrivals_.size() > 2 && now - arrivals_.front() > 1000) arrivals_.pop_front();
+    }
+    emit frameRendered(image, t);
 }
 
 void PlaybackController::updateHeard() {
@@ -1121,7 +1226,7 @@ void PlaybackController::requestFrame() {
     const bool preview = picturePreview_ && !isPlaying();
     worker_->request({preview ? picturePreview_ : project_, sequenceId_, preview && picturePreviewAt_ >= 0 ? picturePreviewAt_ : position_, renderScale(),
                       useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_,
-                      hdrHeadroom_, scopesWorking_, grain_, conform_});
+                      hdrHeadroom_, scopesWorking_, grain_, conform_, movingScale()});
 }
 
 void PlaybackController::setPicturePreview(std::shared_ptr<const Project> p, FrameTime at) {
@@ -1236,7 +1341,9 @@ void PlaybackController::play() {
     if (position_ >= end && end > 0) position_ = loop_ && s->inPoint >= 0 ? s->inPoint : 0;
     speed_ = 1;
     startFrame_ = position_;
+    playPressed();
     restartClock();
+    requestFrame();  // (the frames after this one drawn while the sound starts)
     startAudio(position_);
     timer_.start();
     syncOutput();
@@ -1269,6 +1376,7 @@ void PlaybackController::shuttle(int direction) {
     bool wasPlaying = isPlaying();
     speed_ = next;
     startFrame_ = position_;
+    if (!wasPlaying) playPressed();
     restartClock();
     if (speed_ == 1) startAudio(position_);
     else stopAudio();
@@ -1287,6 +1395,7 @@ void PlaybackController::setSpeed(double speed) {
     const bool wasPlaying = isPlaying();
     speed_ = std::clamp(speed, -32.0, 32.0);
     startFrame_ = position_;
+    if (!wasPlaying) playPressed();
     restartClock();
     if (speed_ == 1) startAudio(position_);
     else stopAudio();
@@ -1295,8 +1404,17 @@ void PlaybackController::setSpeed(double speed) {
     if (!wasPlaying) emit playingChanged(true);
 }
 
+void PlaybackController::playPressed() {
+    takeShownWidth();
+    firstPicture_ = -1;
+    playing_.start();
+}
+
 void PlaybackController::restartClock() {
     clock_.restart();
+    meter_.start(position_);
+    moving_.start();
+    arrivals_.clear();
     lastElapsed_ = 0;
     deviceSeen_ = heardLast_ = -1;
 }
@@ -1345,8 +1463,13 @@ void PlaybackController::tick() {
         return;
     }
     if (t != position_) {
+        takeShownWidth();
+        if (speed_ == 1) {
+            const bool missed = meter_.advanced(position_, t);
+            if (movingScale() && moving_.frame(missed, worker_->costAt(moving_.scale()), 1000 / s->fpsValue())) emit playingScaleChanged();
+        }
         position_ = t;
-        worker_->request({project_, sequenceId_, t, renderScale(), useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_, hdrHeadroom_, scopesWorking_, grain_, conform_});
+        worker_->request({project_, sequenceId_, t, renderScale(), useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_, hdrHeadroom_, scopesWorking_, grain_, conform_, movingScale()});
         syncOutput();
         emit positionChanged(t);
     }

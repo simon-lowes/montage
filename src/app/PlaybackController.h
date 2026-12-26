@@ -10,11 +10,13 @@
 #include <QVector>
 #include <functional>
 #include <atomic>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "PlaybackMeter.h"
 #include "core/Adr.h"
 #include "core/Model.h"
 #include "media/StereoAnalysis.h"
@@ -42,6 +44,16 @@ class Scheduler;
 }
 struct OutputAudio;
 
+// How playback keeps up, since it last began (or jumped).
+struct PlaybackFigures {
+    int due = 0;                 // frames whose time has come
+    int onTime = 0, late = 0, skipped = 0;  // shown in it, after it, and not at all
+    double shownPerSecond = 0;   // over the last second
+    double scale = 0;            // the playback resolution now
+    double drawing = 0;          // milliseconds drawing a frame takes
+    double firstPicture = -1;    // milliseconds from pressing play to the first new picture (-1: not yet)
+};
+
 class PlaybackController : public QObject {
     Q_OBJECT
 public:
@@ -62,6 +74,15 @@ public:
     // Preview resolution as a fraction of the sequence size (1, 1/2, 1/4...).
     void setPreviewScale(double s);
     double previewScale() const { return scale_; }
+    // The resolution moving with how playback keeps up (app/PlaybackMeter.h), rather than the preview scale; paused
+    // frames are whole, and rendered previews are kept at the preview scale, all the same.
+    void setAutomaticScale(bool on);
+    bool automaticScale() const { return automatic_; }
+    double playingScale() const;  // the one playback draws at now
+    // `viewer` shows this playback's pictures, `width` device pixels wide now (0: not on screen): Automatic goes no finer
+    // than the widest of them shows.
+    void shownBy(QObject* viewer, std::function<int()> width);
+    PlaybackFigures figures() const;
     // How this monitor renders frames (so Render In to Out makes frames it will use).
     RenderOptions renderOptions() const;
     // Decode proxies instead of the original media where available.
@@ -215,6 +236,7 @@ signals:
     // Phase correlation, goniometer and spectrum of what is heard (media/StereoAnalysis.h), ten times a second.
     void audioAnalysis(montage::AudioAnalysisPtr analysis);
     void playingChanged(bool playing);
+    void playingScaleChanged();  // Automatic went to another resolution
     void monitoringChanged();
     // The audio device chosen in Monitoring went away (unplugged, its server stopped): `why`, and what sound goes
     // through now (the device standing in for it as the system names it, "" for the system's own output).
@@ -222,6 +244,7 @@ signals:
 
 private slots:
     void tick();
+    void pictureArrived(const QImage& image, montage::FrameTime t);
 
 private:
     void deviceLost(const QString& why);  // (told by the audio engine, on this object's thread)
@@ -246,6 +269,16 @@ private:
     void updateHeard();
     void syncOutput();  // the playhead and what is heard, to the reference output
     double renderScale() const;
+    double outputScale() const;  // the reference output's or review stream's while one runs, else 0
+    bool movingScale() const;
+    void takeShownWidth();
+    std::vector<std::pair<QPointer<QObject>, std::function<int()>>> viewers_;
+    bool automatic_ = false;
+    AutomaticScale moving_;
+    PlaybackMeter meter_;
+    QElapsedTimer playing_;  // since play was pressed
+    double firstPicture_ = -1;
+    std::deque<qint64> arrivals_;  // of the last second's pictures, on playing_
 
     std::shared_ptr<const Project> project_;
     std::shared_ptr<const Project> picturePreview_;  // (see setPicturePreview)
@@ -280,6 +313,7 @@ private:
     // heardSample's: the device's played time as last seen and when on the clock it was first seen (its clock moves in
     // steps, or stands still while the device stalls), and the time it last gave and when.
     mutable double deviceSeen_ = -1, deviceSeenAt_ = 0, heardLast_ = -1, heardLastAt_ = 0;
+    void playPressed();
     void restartClock();
     QTimer timer_;
     QThread* renderThread_ = nullptr;

@@ -76,7 +76,8 @@ bool mergeBaseOf(const Project& p, Project& base);
 // Gives `copy` the merge base `base` (its own merge base left out), its ids as they are.
 void setMergeBase(Project& copy, const Project& base);
 // The merge base for `mine` and `theirs`: the later of the two copies' records (the one with more ids made; mine's
-// when they are level), with the ids an earlier merge renumbered. False when neither has one.
+// when they are level), with the ids an earlier merge renumbered. False when neither has one. A record made by an older
+// Montage is as that one wrote it: media/Decoder.h checkStereoMedia(base.base), as for every project read from a file.
 bool commonMergeBase(const Project& mine, const Project& theirs, MergeBase& base);
 
 }  // namespace montage

@@ -16,6 +16,7 @@
 // stalled one notified even when no other node is running.
 #pragma once
 
+#include <QByteArray>
 #include <QHostAddress>
 #include <QObject>
 #include <QString>
@@ -45,9 +46,14 @@ struct FarmServerOptions {
     // A tree asked for in pages comes in answers of at most this many entries and (about) this many bytes of files' data.
     int treeEntries = 20000;
     int64_t treeData = 64 << 20;
+    // One asked for whole (by a client from before pages) with more than this of files' data is refused.
+    int64_t wholeTreeData = 64 << 20;
     std::function<void(const std::string&)> log;
 };
 
+// The key in what a key file holds: without white space around it, nor the mark (EF BB BF) that some editors put before
+// text in UTF-8.
+QByteArray farmKeyText(QByteArray text);
 // The key in `file`: read, or made (32 random bytes as base64url, the file readable by its owner only) when missing.
 bool farmServerKey(const std::string& file, std::string* key, std::string* error = nullptr, bool* made = nullptr);
 // Whom failed keys are counted against: the address itself. (Not its IPv6 /64 network: every farm node of an office is

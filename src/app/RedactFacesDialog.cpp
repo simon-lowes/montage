@@ -13,6 +13,7 @@
 #include <cmath>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "core/FaceIndex.h"
 #include "render/Compositor.h"
@@ -160,14 +161,14 @@ bool RedactFacesDialog::findFaces(bool wait) {
     progress_->setValue(0);
     progress_->setVisible(true);
     info_->setText(tr("Finding and following the faces…"));
-    const std::string path = path_;
+    const FramesOf media(media_, path_);
     const double start = start_, end = end_;
     auto cancel = cancel_;
     auto fraction = fraction_;
     auto out = pending_;
     auto error = error_;
-    watcher_.setFuture(QtConcurrent::run([path, start, end, cancel, fraction, out, error] {
-        return trackFaces(path, start, end, *out, [&](double f) {
+    watcher_.setFuture(QtConcurrent::run(longWork(), [media, start, end, cancel, fraction, out, error] {
+        return trackFaces(media, start, end, *out, [&](double f) {
             fraction->store(f);
             return !cancel->load();
         }, error.get());

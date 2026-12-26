@@ -691,6 +691,12 @@ void renumber(Project& p, const std::map<Id, Id>& map) {
     forEachId(p, [&](Id& id) {
         if (const auto it = map.find(id); it != map.end()) id = it->second;
     });
+    std::set<Id> toLookAt;
+    for (const Id id : p.footageToLookAt) {
+        const auto it = map.find(id);
+        toLookAt.insert(it != map.end() ? it->second : id);
+    }
+    p.footageToLookAt = std::move(toLookAt);
 }
 
 }  // namespace
@@ -732,12 +738,15 @@ MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Proj
         renumber(their, r.renumbered);
         their.nextId = std::max(their.nextId, next);
     }
-    const QJsonObject b = toJson(base), m = toJson(mine), t = toJson(their);
+    QJsonObject b = toJson(base), m = toJson(mine), t = toJson(their);
+    // (how the media are read is the media's, not an edit)
+    for (QJsonObject* o : {&b, &m, &t}) o->remove("footageReading"), o->remove("footageToLookAt");
     Merger merger(choices, r);
     QJsonObject root = merger.mergeObjects(b, m, t, Where{});
     root["nextId"] = double(std::max(mine.nextId, their.nextId));
     root["format"] = m.value("format");
     root["version"] = m.value("version");
+    root["footageReading"] = 1;  // (its colour spaces are chosen or not as each sequence says; its media: below)
     std::string error;
     Project out;
     if (!projectFromJson(QJsonDocument(root).toJson(QJsonDocument::Compact).toStdString(), out, &error)) {
@@ -746,7 +755,10 @@ MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Proj
     }
     out.stereoChecked = mine.stereoChecked && theirs.stereoChecked;
     out.chromaChecked = mine.chromaChecked && theirs.chromaChecked;
+    out.footageChecked = mine.footageChecked && theirs.footageChecked;
     keepUsedMedia(out, mine, their);
+    for (const MediaItem& media : out.media)
+        if ((mine.findMedia(media.id) ? mine : their).footageToLookAt.count(media.id)) out.footageToLookAt.insert(media.id);
     settleMovedClips(out, mine, choices, r);
     settleOverlaps(out, mine, choices, r);
     // Transitions whose clips are no longer beside them on their track.
@@ -783,7 +795,9 @@ MergeResult mergeProjects(const Project& base, const Project& mine, const Projec
 bool mergeBaseOf(const Project& p, Project& base) {
     if (!p.mergeBase || p.mergeBase->empty()) return false;
     Project b;
-    if (!projectFromJson(*p.mergeBase, b)) return false;
+    // (one a newer Montage recorded too: the project holding it has been asked about, and an older base in its place would
+    // bring in a second time what both have)
+    if (!projectFromJson(*p.mergeBase, b, nullptr, {}, NewerProject::Read)) return false;
     base = std::move(b);
     return true;
 }

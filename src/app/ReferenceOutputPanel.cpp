@@ -183,6 +183,12 @@ Sequence ReferenceOutputController::signalSequence(const Sequence& s) const {
     return out;
 }
 
+// Controllers' page addresses typed one after another, apart by spaces or commas.
+static QStringList controllersIn(const QString& typed) {
+    static const QRegularExpression apart(QStringLiteral("[\\s,;]+"));
+    return typed.split(apart, Qt::SkipEmptyParts);
+}
+
 nmos::NodeOptions ReferenceOutputController::loadNmos(bool* enabled) {
     QSettings s = appSettings();
     nmos::NodeOptions o;
@@ -191,6 +197,7 @@ nmos::NodeOptions ReferenceOutputController::loadNmos(bool* enabled) {
     o.domain = s.value("output/nmos/domain").toString().trimmed();
     o.dnsServer = s.value("output/nmos/dnsServer").toString().trimmed();
     o.port = std::clamp(s.value("output/nmos/port", 0).toInt(), 0, 65535);
+    o.allowedControllers = controllersIn(s.value("output/nmos/allowedControllers").toStringList().join(QLatin1Char(' ')));
     return o;
 }
 
@@ -201,6 +208,7 @@ void ReferenceOutputController::saveNmos(const nmos::NodeOptions& o, bool enable
     s.setValue("output/nmos/domain", o.domain);
     s.setValue("output/nmos/dnsServer", o.dnsServer);
     s.setValue("output/nmos/port", o.port);
+    s.setValue("output/nmos/allowedControllers", o.allowedControllers.join(QLatin1Char(' ')));
 }
 
 bool ReferenceOutputController::start(const output::Config& config, QString* error) {
@@ -285,6 +293,7 @@ void ReferenceOutputController::updateNmos() {
     st2110::SenderOptions sending;
     if (!enabled || !backend_ || !st2110::openStreams(*backend_, video, audio, sending)) {
         if (nmos_) nmos_->stop();
+        nmosError_.clear();
         return;
     }
     if (!nmos_) {
@@ -319,11 +328,12 @@ void ReferenceOutputController::updateNmos() {
     nmos::NodeOptions o = no;
     if (!device_.id.empty()) o.address = qs(device_.id);  // (offered on the interface it sends from)
     // (settings changed while it runs: offered again with them)
-    const auto key = [](const nmos::NodeOptions& x) { return QStringList{x.registry, x.domain, x.dnsServer, x.address, QString::number(x.port)}; };
+    const auto key = [](const nmos::NodeOptions& x) { return QStringList{x.registry, x.domain, x.dnsServer, x.address, QString::number(x.port)} + x.allowedControllers; };
     if (nmos_->running() && !activating_ && key(o) != key(nmosStarted_)) nmos_->stop();
     if (!nmos_->running()) {
         QString why;
-        if (!nmos_->start(o, &why)) lastError_ = tr("NMOS: %1").arg(why);
+        nmosError_.clear();
+        if (!nmos_->start(o, &why)) lastError_ = nmosError_ = tr("NMOS: %1").arg(why);
         nmosStarted_ = o;
     }
 }
@@ -369,6 +379,8 @@ QString ReferenceOutputController::status() const {
     if (scheduler_->calibration()) text += tr(", calibrated");
     if (nmosNode())
         text += nmos_->registered() ? tr(", registered with %1").arg(nmos_->registry()) : tr(", offered over NMOS at %1").arg(nmos_->apiUrl());
+    else if (nmos_ && !nmosError_.isEmpty())
+        text += QStringLiteral(". ") + nmosError_;  // (the streams go all the same)
     return text;
 }
 
@@ -787,6 +799,15 @@ ReferenceOutputPanel::ReferenceOutputPanel(ReferenceOutputController* controller
     form->addRow(tr("NMOS registry:"), nmosRegistry_);
     connect(nmos_, &QCheckBox::toggled, nmosRegistry_, &QWidget::setEnabled);
     nmosRegistry_->setEnabled(nmosOn);
+    nmosAllowed_ = new QLineEdit(no.allowedControllers.join(QLatin1Char(' ')), this);
+    nmosAllowed_->setObjectName(QStringLiteral("outputNmosAllowed"));
+    nmosAllowed_->setPlaceholderText(tr("Those on the local network"));
+    nmosAllowed_->setToolTip(tr("Controllers used in a web browser from elsewhere, such as over a VPN or from another subnet, that may also "
+                                "change where the streams go: their pages' addresses, apart by spaces, such as "
+                                "https://controller.example:8443. Any person or page at such an address can then do so."));
+    form->addRow(tr("Allowed controllers:"), nmosAllowed_);
+    connect(nmos_, &QCheckBox::toggled, nmosAllowed_, &QWidget::setEnabled);
+    nmosAllowed_->setEnabled(nmosOn);
     saveSdp_ = new QPushButton(tr("Save SDP Files…"), this);
     saveSdp_->setObjectName(QStringLiteral("outputSaveSdp"));
     saveSdp_->setToolTip(tr("Writes each stream's session description, which receivers and broadcast controllers read"));
@@ -822,6 +843,7 @@ ReferenceOutputPanel::ReferenceOutputPanel(ReferenceOutputController* controller
             st2110::setOutputOptions(chosenSt2110());
             nmos::NodeOptions no = ReferenceOutputController::loadNmos();
             no.registry = nmosRegistry_->text().trimmed();
+            no.allowedControllers = controllersIn(nmosAllowed_->text());
             ReferenceOutputController::saveNmos(no, nmos_->isChecked());
             QString why;
             controller_->start(chosen(), &why);
@@ -857,7 +879,8 @@ void ReferenceOutputPanel::fillDevices() {
     const bool ip = b && b->name() == "ST 2110";
     for (QWidget* w : std::initializer_list<QWidget*>{st2110Video_, st2110Audio_, st2110Data_, st2110Codec_, st2110Bpp_, st2110Slices_, st2110Aes3_,
                                                       st2110Narrow_, st2110Bypass_, st2110Meta_, st2110MetaTo_, st2110Ttl_, st2110Clock_,
-                                                      st2110Redundant_, st2110Paths2_, st2110Interface2_, nmos_, nmosRegistry_, saveSdp_})
+                                                      st2110Redundant_, st2110Paths2_, st2110Interface2_, nmos_, nmosRegistry_, nmosAllowed_,
+                                                      saveSdp_})
         form_->setRowVisible(w, ip);
     captions_->setEnabled(std::any_of(devices_.begin(), devices_.end(), [](const output::Device& d) { return d.captions; }));
     fillModes();    refresh();  // (Start, as there is a device now or not)

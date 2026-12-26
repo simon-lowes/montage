@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "EditorState.h"
+#include "GradeTarget.h"
 #include "Keymap.h"
 #include "PlaybackController.h"
 #include "core/ColorWarp.h"
@@ -77,27 +78,6 @@ uint32_t hashed(uint32_t base, const std::string& s) {
     return base | (h & 0x00FFFFFF);
 }
 
-// The effect of a type the clip's node grades with (its first, on or off): the clip's own, or its shared node's.
-const Effect* nodeEffect(const Sequence& s, const Clip& c, int node, const std::string& type) {
-    if (node)
-        for (const Effect* e : gradeNodeEffects(s, c, node))
-            if (e->type == type) return e;
-    if (!node)
-        for (const Effect& e : c.effects)
-            if (e.type == type && e.node == 0) return &e;
-    return nullptr;
-}
-
-// The effects a node's Color Correct goes in (the shared node's for a shared node).
-std::vector<Effect>* nodeEffects(Sequence& s, Clip& c, int node) {
-    if (const GradeNode* n = node ? findGradeNode(c.grade, node) : nullptr; n && n->shared) {
-        for (SharedNode& sn : s.sharedNodes)
-            if (sn.id == n->shared) return &sn.effects;
-        return nullptr;
-    }
-    return &c.effects;
-}
-
 // A control's name on the panels' small displays (nine letters): "Lift R" for "Lift (Red)".
 std::string shortName(const std::string& label) {
     const size_t open = label.find(" (");
@@ -105,15 +85,15 @@ std::string shortName(const std::string& label) {
     return label.substr(0, 9);
 }
 
-const char* kBuiltIns[][2] = {{"tangent:play", QT_TRANSLATE_NOOP("TangentControl", "Play / Stop")},
-                              {"tangent:next_node", QT_TRANSLATE_NOOP("TangentControl", "Next Node")},
-                              {"tangent:previous_node", QT_TRANSLATE_NOOP("TangentControl", "Previous Node")},
-                              {"tangent:next_mode", QT_TRANSLATE_NOOP("TangentControl", "Next Mode")},
-                              {"tangent:previous_mode", QT_TRANSLATE_NOOP("TangentControl", "Previous Mode")},
-                              {"tangent:mode:primaries", QT_TRANSLATE_NOOP("TangentControl", "Primaries Mode")},
-                              {"tangent:mode:hdr", QT_TRANSLATE_NOOP("TangentControl", "HDR Palette Mode")},
-                              {"tangent:mode:curves", QT_TRANSLATE_NOOP("TangentControl", "Curves Mode")},
-                              {"tangent:mode:warper", QT_TRANSLATE_NOOP("TangentControl", "Colour Warper Mode")}};
+const char* kBuiltIns[][2] = {{"tangent:play", QT_TRANSLATE_NOOP("montage::TangentControl", "Play / Stop")},
+                              {"tangent:next_node", QT_TRANSLATE_NOOP("montage::TangentControl", "Next Node")},
+                              {"tangent:previous_node", QT_TRANSLATE_NOOP("montage::TangentControl", "Previous Node")},
+                              {"tangent:next_mode", QT_TRANSLATE_NOOP("montage::TangentControl", "Next Mode")},
+                              {"tangent:previous_mode", QT_TRANSLATE_NOOP("montage::TangentControl", "Previous Mode")},
+                              {"tangent:mode:primaries", QT_TRANSLATE_NOOP("montage::TangentControl", "Primaries Mode")},
+                              {"tangent:mode:hdr", QT_TRANSLATE_NOOP("montage::TangentControl", "HDR Palette Mode")},
+                              {"tangent:mode:curves", QT_TRANSLATE_NOOP("montage::TangentControl", "Curves Mode")},
+                              {"tangent:mode:warper", QT_TRANSLATE_NOOP("montage::TangentControl", "Colour Warper Mode")}};
 
 // A map's menu names and their ids.
 uint32_t menuOf(const std::string& target) {
@@ -431,7 +411,7 @@ tangent::ControlSystem TangentControl::controls() const {
             if (command == QLatin1String(b[0])) builtIn = true, group = tr("Montage"), label = tr(b[1]);
         if (!builtIn) {
             QAction* act = window_ ? keymap::find(window_, command) : nullptr;
-            group = command.section('/', 0, 0);
+            group = act ? keymap::shownMenu(act) : command.section('/', 0, 0);
             label = act ? act->text().remove('&') : command.section('/', 1);
         }
         a.name = label.toStdString();
@@ -486,19 +466,7 @@ TangentControl::Target TangentControl::target() const {
     if (!c) return t;
     t.clip = c->id;
     t.at = std::clamp<FrameTime>(state_->playhead() - c->start, 0, std::max<FrameTime>(0, c->duration - 1));
-    if (!c->grade.empty()) {
-        const int picked = state_->primaryClip() && state_->primaryClip()->id == c->id ? state_->selectedGradeNode() : 0;
-        const GradeNode* n = picked ? findGradeNode(c->grade, picked) : nullptr;
-        if (n && n->kind == "corrector") {
-            t.node = picked;
-        } else {
-            for (int key : gradeOrder(c->grade))
-                if (const GradeNode* k = findGradeNode(c->grade, key); k && k->kind == "corrector") {
-                    t.node = key;
-                    break;
-                }
-        }
-    }
+    t.node = gradeNodeOf(*c, state_->primaryClip() && state_->primaryClip()->id == c->id ? state_->selectedGradeNode() : 0);
     return t;
 }
 
@@ -553,21 +521,8 @@ bool TangentControl::change(const std::string& name, double to, bool reset, cons
     const int zone = zone_, channel = channel_, spoke = spoke_, ring = ring_;
     return state_->edit(label, [t, p, v, zone, channel, spoke, ring](Project& project, Sequence& s) {
         Clip* c = edit::clipById(s, t.clip);
-        std::vector<Effect>* effects = c ? nodeEffects(s, *c, t.node) : nullptr;
-        if (!effects) return false;
-        const bool shared = effects != &c->effects;
-        Effect* e = nullptr;
-        for (Effect& x : *effects)
-            if (x.type == p.effect && (shared || x.node == t.node)) {
-                e = &x;
-                break;
-            }
-        if (!e) {
-            Effect made = makeEffect(project, p.effect);
-            if (!shared) made.node = t.node;
-            effects->push_back(made);
-            e = &effects->back();
-        }
+        Effect* e = c ? nodeEffectMade(project, s, *c, t.node, p.effect) : nullptr;
+        if (!e) return false;
         switch (p.kind) {
             case Param::Number:
                 e->params[p.control].set(t.at, v);

@@ -23,7 +23,8 @@
 // feed's. ST 2110-41 fast metadata that came with an ST 2110 feed's frames is kept beside the recording
 // (render/St2110Receive.h, fastMetadataSidecar).
 // SDI and HDMI cards (Blackmagic DeckLink, device "decklink") are recorded through the Desktop Video
-// driver when it is installed (render/DeckLinkInput.h), as an ST 2110 feed is; NDI needs its maker's runtime and is not
+// driver when it is installed (render/DeckLinkInput.h), as an ST 2110 feed is; when the card finds its signal has changed
+// format, the recording ends at the last picture before, whole, with a warning that says so. NDI needs its maker's runtime and is not
 // here.
 #pragma once
 

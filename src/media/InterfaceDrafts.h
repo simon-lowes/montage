@@ -36,18 +36,22 @@ InterfaceDraftStats interfaceTranslationStatus(const std::string& ts);
 
 // One translated text that fails one of Qt Linguist's checks (its Validation menu): no accelerator where the source has
 // one or one the source has not, other whitespace before or after the text, other punctuation at its end (a language's
-// own full stop, question mark and colon count as the source's: "。", "؟", "："), or other place markers (%1, %L2).
+// own full stop, question mark and colon count as the source's: "。", "؟", "："), or other place markers (%1, %L2). Or one
+// that fails for its words: a name that reads the same in every language is not kept (Montage, HDR, IMF), or it says a word
+// it never should, such as an insult a model wrote for "colourist".
 struct InterfaceIssue {
     std::string context, source, translation;
     int form = -1;          // a plural's form, from 0; -1 for a text without plural forms
     bool finished = false;  // (a draft otherwise)
-    std::string problem;    // in Qt Linguist's words
+    std::string problem;    // in Qt Linguist's words, where it is one of its checks
 };
 std::vector<InterfaceIssue> checkInterfaceTranslation(const std::string& ts);
 
 // Puts right what can be put right in the drafts (never a finished translation): the source's whitespace around the
 // text, its ending punctuation in the language's own form, the accelerator on the first letter or a superfluous one
-// taken off; a text without words ("°", "%1 (%2)") is the source's again when its draft changed the signs. A draft without the source's place markers is taken out, so the text stays in English until translated.
+// taken off; a text without words ("°", "%1 (%2)") is the source's again when its draft changed the signs. A name a model translated is put back (IWF: IMF).
+// A draft without the source's place markers, or that says what it never should, is taken out, so the text stays in English
+// until translated.
 struct InterfaceRepairStats {
     int repaired = 0;  // drafts put right
     int cleared = 0;   // drafts taken out
@@ -74,6 +78,23 @@ struct InterfaceReviewStats {
 };
 bool applyInterfaceReview(const std::string& ts, const std::string& sheet, std::string& out, InterfaceReviewStats* stats = nullptr,
                           std::string* error = nullptr);
+
+// Puts the main words of the interface (translations/main-words.csv: menus, panels, tools, transport, common buttons
+// and effects, chosen as film and television crews say them in each language) into a .ts file, so a draft from a model
+// never stands where the table has the word. The table is a CSV with the columns Context, English, Place (where the
+// text is seen, for the reader only) and one a language ("de", "zh_CN"). A row without a context is for that text
+// wherever it stands, except where a row of its own names the context. The texts stay unfinished until a speaker checks
+// them, and one a speaker has finished is left as it is. A cell left empty leaves the text to the drafts. The source's
+// whitespace and accelerator are put back when a cell lacks them, as with a review sheet.
+struct MainWordsStats {
+    int rows = 0;                       // rows of words in the table
+    int texts = 0;                      // texts of the file they are for
+    int written = 0;                    // texts given the table's words now
+    bool language = true;               // the table has a column for the file's language (else nothing is done)
+    std::vector<std::string> checked;   // texts a speaker finished in other words than the table's
+    std::vector<std::string> problems;  // rows that name no text of the file, or cannot be used, and why
+};
+bool applyMainWords(const std::string& ts, const std::string& table, std::string& out, MainWordsStats* stats = nullptr, std::string* error = nullptr);
 
 // Whether a model's draft of `source` is garbled, so it is not kept: an "<unk>" for a word it had no piece for,
 // backslashes or plus signs the source has not (written for words it could not place), or, in a language not written in

@@ -404,7 +404,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/gcc_64" -DMONTAGE_BUILD_APP=OFF
       - name: Build the render tests
-        run: cmake --build build --target test_render
+        run: cmake --build build --target test_render test_gpu_shaders
       - name: GPU tests on llvmpipe (OpenGL) and lavapipe (Vulkan)
         env:
           QT_QPA_PLATFORM: xcb
@@ -412,13 +412,19 @@ jobs:
           MONTAGE_GPU_LOG: "1"
         run: |
           # Every GPU test must run on both: a skip (no device, no shader compiler) fails the step.
-          tests="gpuCompositorMatchesCpu gpuFallback gpuEffectsMatchCpu gpuDepthAndObjectMasks gpuYcbcrPlanes gpuHardwareFrames gpuHardwareFramesImportedOnce gpuExportMatchesCpu gpuOcioMatchesCpu gpuShapeLayers gpuDisplaceByLayer gpuAdjustmentLayersInTransitions ofxControlsAndOpenGl ofxSharedTextures gpuOfxTextures gpuTextureBudget gpuMasksAndStepsFromThePicture gpuTransformMotionBlur gpuSourceStageAndMaskedColour gpuPatchFillAndPaint gpuAdjustmentLayerMotionBlur gpuCompositeGraphNodes gpuShaderNode gpuVolumeMasks openFxHandlesForEveryKindAndAfterAHostEnds openFxHandlesIntoTheCompositorsTextures gpuFramesAcrossDevices gpuVideoDepthMatchesOnnx"
+          tests="gpuCompositorMatchesCpu gpuFallback gpuEffectsMatchCpu gpuDepthAndObjectMasks gpuYcbcrPlanes gpuHardwareFrames gpuHardwareFramesImportedOnce gpuExportMatchesCpu gpuOcioMatchesCpu gpuShapeLayers gpuDisplaceByLayer gpuAdjustmentLayersInTransitions ofxControlsAndOpenGl ofxSharedTextures gpuOfxTextures gpuTextureBudget gpuMasksAndStepsFromThePicture gpuTransformMotionBlur gpuSourceStageAndMaskedColour gpuPatchFillAndPaint gpuAdjustmentLayerMotionBlur gpuCompositeGraphNodes gpuShaderNode gpuVolumeMasks openFxHandlesForEveryKindAndAfterAHostEnds openFxHandlesIntoTheCompositorsTextures gpuFramesAcrossDevices gpuVideoDepthMatchesOnnx gpuVideoDepthWithinADevicesLimit"
           for backend in opengl vulkan; do
             echo "::group::$backend"
             MONTAGE_GPU=$backend xvfb-run -a build/tests/test_render $tests -o "$RUNNER_TEMP/$backend.txt,txt" -o -,txt || failed=1
             echo "::endgroup::"
             if grep -q '^SKIP' "$RUNNER_TEMP/$backend.txt"; then
               grep '^SKIP' -A1 "$RUNNER_TEMP/$backend.txt"
+              failed=1
+            fi
+            # (this device must build every shader too, the networks' among them, and run them)
+            MONTAGE_GPU=$backend xvfb-run -a build/tests/test_gpu_shaders theDeviceBuildsTheShaders -o "$RUNNER_TEMP/$backend-shaders.txt,txt" -o -,txt || failed=1
+            if grep -q '^SKIP' "$RUNNER_TEMP/$backend-shaders.txt"; then
+              grep '^SKIP' -A1 "$RUNNER_TEMP/$backend-shaders.txt"
               failed=1
             fi
           done

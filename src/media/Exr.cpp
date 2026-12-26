@@ -239,6 +239,14 @@ void checkWindow(const Imath::Box2i& w, const char* what) {
                                  ") is larger than Montage reads");
 }
 
+// Where a slice of `first`, the data window's first pixel, would have the pixel at 0, 0: OpenEXR's slices are addressed
+// from there. Worked out as numbers: a window far from 0, 0, which a damaged header can ask for, puts that place outside
+// any memory, where a pointer may not be taken.
+char* sliceBase(const void* first, const Imath::Box2i& dw, size_t xStride, size_t yStride) {
+    const int64_t before = int64_t(dw.min.y) * int64_t(yStride) + int64_t(dw.min.x) * int64_t(xStride);
+    return reinterpret_cast<char*>(uintptr_t(first) - uintptr_t(before));
+}
+
 // That a part's file is long enough for the pixels its header claims, before memory is made for them: a damaged header
 // of a few hundred bytes can claim a window of a quarter of a billion pixels, gigabytes to a layer. Only what cannot be
 // is refused, never a real picture, however flat: every chunk takes 16 bytes at the least (its place in the table, where
@@ -521,10 +529,8 @@ bool readExrLayer(const std::string& file, const std::string& layer, int& width,
         Imf::FrameBuffer fb;
         for (int s = 0; s < 4; ++s) {
             if (l.channel[s].empty()) continue;
-            // (OpenEXR's slices are addressed from the data window's origin)
-            char* base = reinterpret_cast<char*>(data.data() + s) -
-                         (ptrdiff_t(dw.min.y) * dwW + dw.min.x) * ptrdiff_t(4 * sizeof(float));
-            fb.insert(l.channel[s], Imf::Slice(Imf::FLOAT, base, 4 * sizeof(float), size_t(dwW) * 4 * sizeof(float)));
+            const size_t x = 4 * sizeof(float), y = size_t(dwW) * x;
+            fb.insert(l.channel[s], Imf::Slice(Imf::FLOAT, sliceBase(data.data() + s, dw, x, y), x, y));
         }
         Imf::InputPart part(in, l.part);
         part.setFrameBuffer(fb);
@@ -632,9 +638,8 @@ bool readExrChannels(const std::string& file, int& width, int& height, std::vect
             Imf::FrameBuffer fb;
             for (size_t i = 0; i < names.size(); ++i) {
                 const auto [g, k] = where[i];
-                const size_t n = groups[g].layer.channels.size();
-                char* base = reinterpret_cast<char*>(buffers[g].data() + k) - (ptrdiff_t(dw.min.y) * dwW + dw.min.x) * ptrdiff_t(n * sizeof(float));
-                fb.insert(names[i], Imf::Slice(Imf::FLOAT, base, n * sizeof(float), size_t(dwW) * n * sizeof(float)));
+                const size_t x = groups[g].layer.channels.size() * sizeof(float), y = size_t(dwW) * x;
+                fb.insert(names[i], Imf::Slice(Imf::FLOAT, sliceBase(buffers[g].data() + k, dw, x, y), x, y));
             }
             Imf::InputPart reader(in, p);
             reader.setFrameBuffer(fb);
@@ -731,9 +736,9 @@ bool readCryptomatte(const std::string& file, const std::string& name, Cryptomat
         float* const into = whole ? out.pairs.data() : (data.assign(size_t(dwW) * dwH * n, 0.0f), data.data());
         Imf::FrameBuffer fb;
         for (int k = 0; k < n; ++k) {
-            char* base = reinterpret_cast<char*>(into + k) - (ptrdiff_t(dw.min.y) * dwW + dw.min.x) * ptrdiff_t(n * sizeof(float));
+            const size_t x = size_t(n) * sizeof(float), y = size_t(dwW) * x;
             // (ids must be read as stored: 32-bit floats, never through half)
-            fb.insert(c->channels[size_t(k)], Imf::Slice(Imf::FLOAT, base, n * sizeof(float), size_t(dwW) * n * sizeof(float)));
+            fb.insert(c->channels[size_t(k)], Imf::Slice(Imf::FLOAT, sliceBase(into + k, dw, x, y), x, y));
         }
         Imf::InputPart ip(in, part);
         ip.setFrameBuffer(fb);
@@ -1119,8 +1124,8 @@ bool readAcesContainer(const uint8_t* data, size_t size, AcesContainerInfo& info
             Imf::FrameBuffer fb;
             const char* rgbaNames[4] = {"R", "G", "B", "A"};
             for (int c = 0; c < (info.alpha ? 4 : 3); ++c) {
-                char* base = reinterpret_cast<char*>(rgba->data() + c) - (ptrdiff_t(dw.min.x) + ptrdiff_t(dw.min.y) * info.width) * 4 * ptrdiff_t(sizeof(float));
-                fb.insert(rgbaNames[c], Imf::Slice(Imf::FLOAT, base, 4 * sizeof(float), 4 * sizeof(float) * size_t(info.width), 1, 1, c == 3 ? 1.0 : 0.0));
+                const size_t x = 4 * sizeof(float), y = size_t(info.width) * x;
+                fb.insert(rgbaNames[c], Imf::Slice(Imf::FLOAT, sliceBase(rgba->data() + c, dw, x, y), x, y, 1, 1, c == 3 ? 1.0 : 0.0));
             }
             file.setFrameBuffer(fb);
             file.readPixels(dw.min.y, dw.max.y);
@@ -1169,8 +1174,8 @@ bool readDeepExr(const std::string& file, DeepFrame& out, std::string* error, bo
         // Each pixel's count, then its samples read a band of rows at a time straight into the frame: a pointer a
         // pixel of the band for each channel, into the samples' fields.
         std::vector<uint32_t> counts(n, 0);
-        const ptrdiff_t origin = ptrdiff_t(dw.min.y) * dwW + dw.min.x;
-        const Imf::Slice countSlice(Imf::UINT, reinterpret_cast<char*>(counts.data() - origin), sizeof(uint32_t), sizeof(uint32_t) * size_t(dwW));
+        const size_t countRow = sizeof(uint32_t) * size_t(dwW);
+        const Imf::Slice countSlice(Imf::UINT, sliceBase(counts.data(), dw, sizeof(uint32_t), countRow), sizeof(uint32_t), countRow);
         const bool tiled = h.type().find("tile") != std::string::npos;
         std::unique_ptr<Imf::DeepTiledInputPart> tiles;
         std::unique_ptr<Imf::DeepScanLineInputPart> lines;
@@ -1209,11 +1214,12 @@ bool readDeepExr(const std::string& file, DeepFrame& out, std::string* error, bo
             }
             Imf::DeepFrameBuffer fb;
             fb.insertSampleCountSlice(countSlice);
-            const ptrdiff_t bandOrigin = ptrdiff_t(y0) * dwW + dw.min.x;
+            const Imath::Box2i rows(Imath::V2i(dw.min.x, y0), Imath::V2i(dw.max.x, y1));
+            const size_t pointerRow = sizeof(char*) * size_t(dwW);
             for (int c = 0; c < 6; ++c)
                 if (has[c])
-                    fb.insert(names[c], Imf::DeepSlice(Imf::FLOAT, reinterpret_cast<char*>(pointers[size_t(c)].data() - bandOrigin), sizeof(char*),
-                                                       sizeof(char*) * size_t(dwW), sizeof(DeepSample)));
+                    fb.insert(names[c], Imf::DeepSlice(Imf::FLOAT, sliceBase(pointers[size_t(c)].data(), rows, sizeof(char*), pointerRow), sizeof(char*),
+                                                       pointerRow, sizeof(DeepSample)));
             if (tiled) {
                 tiles->setFrameBuffer(fb);
                 tiles->readTiles(0, tiles->numXTiles(0) - 1, b, b, 0, 0);
@@ -1346,10 +1352,10 @@ bool compositeDeepWithOpenExr(const std::vector<std::string>& files, int& width,
         width = dw.max.x - dw.min.x + 1, height = dw.max.y - dw.min.y + 1;
         rgba.assign(size_t(width) * size_t(height) * 4, 0.0f);
         Imf::FrameBuffer fb;
-        const ptrdiff_t origin = (ptrdiff_t(dw.min.y) * width + dw.min.x) * 4;
+        const size_t x = 4 * sizeof(float), y = size_t(width) * x;
         const char* names[] = {"R", "G", "B", "A"};
         for (int k = 0; k < 4; ++k)
-            fb.insert(names[k], Imf::Slice(Imf::FLOAT, reinterpret_cast<char*>(rgba.data() - origin + k), 4 * sizeof(float), size_t(width) * 4 * sizeof(float)));
+            fb.insert(names[k], Imf::Slice(Imf::FLOAT, sliceBase(rgba.data() + k, dw, x, y), x, y));
         comp.setFrameBuffer(fb);
         comp.readPixels(dw.min.y, dw.max.y);
         return true;

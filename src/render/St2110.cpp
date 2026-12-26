@@ -10,10 +10,13 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <random>
 #include <sstream>
+#include <system_error>
 #include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -1231,7 +1234,84 @@ SenderOptions outputOptions() {
 
 // ---- Sender.
 
+namespace {
+
+// A thread that makes a sender's packets, one frame's after another's (started for the first, on the thread that sends
+// them, so with its priority): a frame's packets are made while they are sent, and starting a thread for each would be
+// 120 of them a second at the highest rates, each a chance to be late or, on a system out of threads, to fail.
+class PacketMaker {
+public:
+    ~PacketMaker() {
+        {
+            const std::lock_guard l(m_);
+            end_ = true;
+        }
+        cv_.notify_all();
+        if (t_.joinable()) t_.join();
+    }
+    void start(std::function<void()> job) {
+        {
+            const std::lock_guard l(m_);
+            job_ = std::move(job);
+            busy_ = true;
+        }
+        if (!t_.joinable()) {
+            try {
+                if (starting) starting();
+                t_ = std::thread([this] { run(); });
+            } catch (const std::system_error&) {  // (no thread to be had)
+            } catch (const std::bad_alloc&) {     // (nor the memory to ask for one)
+            }
+        }
+        if (!t_.joinable()) {
+            // Made here, before any is sent, as a picture quickly made can be. (However that ends, the job is over: one
+            // that threw and was still said to be on its way would be waited for, by `wait`, for ever.)
+            struct Over {
+                PacketMaker& p;
+                ~Over() {
+                    const std::lock_guard l(p.m_);
+                    p.job_ = nullptr;
+                    p.busy_ = false;
+                }
+            } over{*this};
+            const std::function<void()> now = std::exchange(job_, nullptr);
+            now();
+            return;
+        }
+        cv_.notify_all();
+    }
+    std::function<void()> starting;  // (for tests: called before the thread is started, which it can keep from starting)
+    // Until the job is done.
+    void wait() {
+        std::unique_lock l(m_);
+        cv_.wait(l, [&] { return !busy_; });
+    }
+
+private:
+    void run() {
+        std::unique_lock l(m_);
+        for (;;) {
+            cv_.wait(l, [&] { return end_ || job_; });
+            if (!job_) return;
+            const std::function<void()> job = std::exchange(job_, nullptr);
+            l.unlock();
+            job();
+            l.lock();
+            busy_ = false;
+            cv_.notify_all();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::function<void()> job_;
+    bool busy_ = false, end_ = false;
+    std::thread t_;
+};
+
+}  // namespace
+
 struct Sender::Sockets {
+    PacketMaker maker;
     sock_t s = kBad, s2 = kBad;  // (the second path's: ST 2022-7)
     sockaddr_in video{}, audio{}, anc{}, meta{}, video2{}, audio2{}, anc2{}, meta2{};
     std::function<bool(int, int, uint64_t)> drop;
@@ -1441,6 +1521,7 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
     }
     if (o.sendMetadata) s_->meta = socketAddress(o.metadata);
     s_->drop = o.drop;
+    s_->maker.starting = o.makerStarting;
     std::memcpy(s_->pathOn, o.pathOn, sizeof s_->pathOn);
     s_->video = socketAddress(o.video);
     s_->audio = socketAddress(o.audio);
@@ -1510,7 +1591,10 @@ void Sender::openBypass(const SenderOptions& o) {
         for (int stream = 0; stream < 4; ++stream) {
             if (!on[stream]) continue;
             const Endpoint& e = *ends[stream][path];
-            const sockaddr_in to = socketAddress(e);
+            // (a datagram the system's way makes it look for the next hop. To the discard port, not the stream's: a
+            // receiver would take an empty datagram there for a packet of the stream that is no RTP)
+            sockaddr_in to = socketAddress(e);
+            to.sin_port = htons(9);
             auto prime = [sock, to] {
                 ::sendto(sock, reinterpret_cast<const char*>(""), 0, 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
             };
@@ -1680,7 +1764,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     auto fieldTs = [&](int f) {
         return uint32_t(video_.interlaced ? mulDiv(2 * nextFrame_ + f, 90000 * den, 2 * num) : mulDiv(nextFrame_, 90000 * den, num));
     };
-    // The fields' packets made on a thread of their own from now, each sent once it is made and its time has come.
+    // The fields' packets made on the maker's thread from now, each sent once it is made and its time has come.
     // (Made in the slot before any went, a large picture's milliseconds of making held the whole field up by as much
     // past its offset: a narrow sender, its packets spread over all but a few percent of the frame, then started each
     // frame later than the last, until it fell a fifth of a second behind and skipped frames.)
@@ -1690,34 +1774,41 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         std::deque<std::vector<uint8_t>> packets;  // (a deque: those already made stay where they are as more come)
         size_t count = 0;
         bool done = false, ok = true;
+        bool lost = false;  // (out of memory before the last was made)
     };
     Made made[2];
     std::atomic<bool> quit{false};
-    std::thread maker;
     struct Join {
-        std::thread& t;
+        PacketMaker& maker;
         std::atomic<bool>& quit;
         ~Join() {
             quit = true;
-            if (t.joinable()) t.join();
+            maker.wait();
         }
-    } join{maker, quit};
+    } join{s_->maker, quit};
     const uint32_t tsOf[2] = {fieldTs(0), fieldTs(1)};
     if (o_.sendVideo)
-        maker = std::thread([&, fields, tsOf] {
+        s_->maker.start([&, fields, tsOf] {
             for (int f = 0; f < fields; ++f) {
                 Made& m = made[f];
-                const bool ok = !quit && pack(video_.interlaced ? f + 1 : 0, tsOf[f], [&](const uint8_t* p, size_t n) {
-                    if (o_.making) o_.making();
-                    if (quit) return false;
-                    const std::lock_guard<std::mutex> l(m.m);
-                    m.packets.emplace_back(p, p + n);
-                    ++m.count;
-                    m.cv.notify_all();
-                    return true;
-                });
+                bool ok = false, lost = false;
+                try {
+                    ok = !quit && pack(video_.interlaced ? f + 1 : 0, tsOf[f], [&](const uint8_t* p, size_t n) {
+                        if (o_.making) o_.making();
+                        if (quit) return false;
+                        const std::lock_guard<std::mutex> l(m.m);
+                        m.packets.emplace_back(p, p + n);
+                        ++m.count;
+                        m.cv.notify_all();
+                        return true;
+                    });
+                } catch (const std::bad_alloc&) {
+                    // (caught here, on whichever thread makes them: nothing above does, and it would end the program.
+                    // The rest of this field's packets are lost, as on a network, and the next frame goes)
+                    lost = true;
+                }
                 const std::lock_guard<std::mutex> l(m.m);
-                m.ok = ok, m.done = true;
+                m.ok = ok, m.lost = lost, m.done = true;
                 m.cv.notify_all();
             }
         });
@@ -1745,7 +1836,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     };
     if (!waitUntil(start)) return false;
 
-    bool ok = true;
+    bool ok = true, lost = false;
     auto sendAudioDue = [&](int64_t until) {
         // Packets (1 ms or 125 µs) whose last sample's time has come.
         const int per = std::max(1, audio_.packetSamples()), ch = audio_.channels;
@@ -1873,8 +1964,13 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         if (ok && o_.sendVideo) {
             // (how many the field had: the next frame's expected; false if they could not be made)
             const std::lock_guard<std::mutex> l(made[f].m);
-            ok = made[f].ok && made[f].done;
-            fieldPackets_[f] = int64_t(made[f].count);
+            // (one cut short for want of memory says nothing of the next)
+            if (made[f].lost) {
+                lost = true;
+            } else {
+                ok = made[f].ok && made[f].done;
+                fieldPackets_[f] = int64_t(made[f].count);
+            }
         }
         if (ok && o_.sendMetadata && f == 0 && end - start > second / 2) {
             // (ST 2110-41: a packet at least every 500 ms, so below two frames a second an empty one between)
@@ -1884,6 +1980,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     }
     if (!ok) return false;
     sendAudioDue(end);
+    if (lost) ++skipped_;
     ++nextFrame_;
     ++frames_;
     return true;

@@ -39,7 +39,8 @@ add_library(montage_engine STATIC
   core/Paperwork.h core/Paperwork.cpp
   core/G2p.h core/G2p.cpp
   core/Checkerboard.h core/Checkerboard.cpp
-  core/CrashReport.h core/CrashReport.cpp
+  core/CrashReport.h core/CrashReport.cpp core/ThreadStacks.h core/ThreadStacks.cpp
+  core/StartupTimes.h core/StartupTimes.cpp
   core/Bleep.h core/Bleep.cpp
   core/FaceIndex.h core/FaceIndex.cpp
   core/Aaf.h core/Aaf.cpp core/AafMetaDictionary.inc
@@ -106,6 +107,7 @@ add_library(montage_engine STATIC
   media/Image.h media/Image.cpp
   media/YcbcrExact.h media/YcbcrExact.cpp
   media/Decoder.h media/Decoder.cpp
+  media/FrameTiming.h media/FrameTiming.cpp
   media/DeepImage.h media/DeepImage.cpp
   media/Model3D.h media/Model3D.cpp media/OpenPbr.h
   media/Usd.h media/Usd.cpp media/UsdModel.cpp media/Splats.h media/Splats.cpp
@@ -203,6 +205,7 @@ add_library(montage_engine STATIC
   render/PackageFiles.h render/PackageFiles.cpp
   render/Imf.h render/Imf.cpp
   render/ImfEvents.h render/ImfEvents.cpp
+  render/ExportEstimate.h render/ExportEstimate.cpp
   render/ProRes.h render/ProRes.cpp
   render/BroadcastMxf.h render/BroadcastMxf.cpp
   render/Adm.h render/Adm.cpp
@@ -316,6 +319,7 @@ add_library(montage_engine STATIC
   render/Compositor.h render/Compositor.cpp
   render/LearnFromClip.h render/LearnFromClip.cpp
   render/GpuCompositor.h render/GpuCompositor.cpp
+  render/ShaderStore.h render/ShaderStore.cpp
   render/OGraf.h render/OGraf.cpp
   render/Gallery.h render/Gallery.cpp
   render/LinedScript.h render/LinedScript.cpp
@@ -450,7 +454,7 @@ if(MONTAGE_GPU AND Qt6_VERSION VERSION_GREATER_EQUAL 6.6)
     # Hardware-decoded frames mapped into the compositor's API (Vulkan, EGL, Metal through CoreVideo, Direct3D 11).
     target_sources(montage_engine PRIVATE render/GpuHardware.h render/GpuHardware.cpp)
     if(APPLE)
-      target_link_libraries(montage_engine PRIVATE "-framework CoreVideo")
+      target_link_libraries(montage_engine PRIVATE "-framework CoreVideo" objc)
     endif()
     message(STATUS "GPU compositor: on (Qt ${Qt6_VERSION})")
     # Shaders compiled while running (OpenColorIO's), with Qt Shader Tools where it is installed (QShaderBaker is in

@@ -34,6 +34,7 @@
 #include <cmath>
 
 #include "EditorState.h"
+#include "FlowLayout.h"
 #include "PlaybackController.h"
 #include "SoundLibraryPanel.h"
 #include "core/TakeLanes.h"
@@ -59,36 +60,32 @@ SamplerPanel::SamplerPanel(EditorState* state, PlaybackController* program, QWid
     setObjectName(QStringLiteral("samplerPanel"));
     engine_ = std::make_shared<sampler::Engine>(state_->sequence() ? state_->sequence()->sampleRate : 48000);
     auto* lay = new QVBoxLayout(this);
-    auto* top = new QHBoxLayout;
-    top->addWidget(new QLabel(tr("Track:")));
+    auto* top = new FlowLayout;  // (its rows wrap when it is docked narrow)
     trackBox_ = new QComboBox;
     trackBox_->setObjectName(QStringLiteral("samplerTrack"));
-    top->addWidget(trackBox_);
-    top->addWidget(new QLabel(tr("MIDI:")));
+    top->addPair(new QLabel(tr("Track:")), trackBox_);
     midiBox_ = new QComboBox;
     midiBox_->setObjectName(QStringLiteral("samplerMidi"));
     midiBox_->addItem(tr("None"));
     for (const MidiPortInfo& p : midiInputs()) midiBox_->addItem(QString::fromStdString(p.name));
-    top->addWidget(midiBox_);
+    top->addPair(new QLabel(tr("MIDI:")), midiBox_);
     keysBox_ = new QCheckBox(tr("Computer keys"));
     keysBox_->setObjectName(QStringLiteral("samplerKeys"));
     keysBox_->setToolTip(tr("Z to M play C3 to B3 (S, D, G, H, J the sharps); Q to P play C4 to E5"));
     top->addWidget(keysBox_);
-    top->addWidget(new QLabel(tr("Velocity:")));
     velocityBox_ = new QSpinBox;
     velocityBox_->setObjectName(QStringLiteral("samplerVelocity"));
     velocityBox_->setRange(1, 127);
     velocityBox_->setValue(100);
-    top->addWidget(velocityBox_);
+    top->addPair(new QLabel(tr("Velocity:")), velocityBox_);
     // The clock slots set to play on the beat follow.
-    top->addWidget(new QLabel(tr("Clock:")));
     clockBox_ = new QComboBox;
     clockBox_->setObjectName(QStringLiteral("samplerClock"));
     clockBox_->addItem(tr("None"), QString());
     clockBox_->addItem(tr("Tempo"), QStringLiteral("tempo"));
     clockBox_->addItem(tr("MIDI Clock"), QStringLiteral("midi"));
     clockBox_->setToolTip(tr("What slots set to play on the beat follow: a tempo from the sequence's start, or the MIDI input's clock"));
-    top->addWidget(clockBox_);
+    top->addPair(new QLabel(tr("Clock:")), clockBox_);
     bpmBox_ = new QDoubleSpinBox;
     bpmBox_->setObjectName(QStringLiteral("samplerBpm"));
     bpmBox_->setRange(20, 300);
@@ -96,7 +93,6 @@ SamplerPanel::SamplerPanel(EditorState* state, PlaybackController* program, QWid
     bpmBox_->setSuffix(tr(" BPM"));
     bpmBox_->setValue(120);
     top->addWidget(bpmBox_);
-    top->addStretch();
     lay->addLayout(top);
 
     table_ = new QTableWidget(0, Columns);
@@ -128,7 +124,7 @@ SamplerPanel::SamplerPanel(EditorState* state, PlaybackController* program, QWid
         });
     });
 
-    auto* buttons = new QHBoxLayout;
+    auto* buttons = new FlowLayout;
     auto* add = new QPushButton(tr("Add Sounds…"));
     add->setObjectName(QStringLiteral("samplerAdd"));
     auto* split = new QPushButton(tr("Split by Onsets…"));
@@ -148,13 +144,13 @@ SamplerPanel::SamplerPanel(EditorState* state, PlaybackController* program, QWid
     revoiceButton->setObjectName(QStringLiteral("samplerRevoice"));
     revoiceButton->setToolTip(tr("Render the pass's notes again through the slots as they are now"));
     for (QWidget* w : {static_cast<QWidget*>(add), static_cast<QWidget*>(split), static_cast<QWidget*>(remove)}) buttons->addWidget(w);
-    buttons->addStretch();
     buttons->addWidget(clipPerHitBox_);
     buttons->addWidget(recordButton_);
     buttons->addWidget(passBox_);
     buttons->addWidget(revoiceButton);
     lay->addLayout(buttons);
     status_ = new QLabel;
+    status_->setWordWrap(true);
     status_->setObjectName(QStringLiteral("samplerStatus"));
     lay->addWidget(status_);
 

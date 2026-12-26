@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "ModelPacks.h"
 #include "WorkProgress.h"
 #include "media/LanguageModel.h"
@@ -71,8 +72,8 @@ FootageNotesDialog::FootageNotesDialog(EditorState* state, QWidget* parent) : QD
         status_->setText(tr("Copied"));
     });
     connect(save, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getSaveFileName(this, tr("Save Notes"), kind_->currentText() + QStringLiteral(".txt"),
-                                                          tr("Text (*.txt *.md)"));
+        const QString path = exportFileName(state_, this, tr("Save Notes"), kind_->currentText() + QStringLiteral(".txt"),
+                                            tr("Text (*.txt *.md)"));
         if (path.isEmpty()) return;
         QFile f(path);
         if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text_->toPlainText().toUtf8()) < 0)

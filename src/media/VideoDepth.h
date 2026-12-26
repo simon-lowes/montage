@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "DepthMap.h"
+#include "FrameTiming.h"
 #include "ModelFiles.h"
 
 namespace montage {
@@ -30,8 +31,8 @@ bool videoDepthAvailable();  // built with ONNX Runtime
 // (nearer is larger, not yet stretched); `lo` and `hi` come back as the whole run's 1st and 99th percentiles, to
 // stretch every frame alike. The short side runs at `size` (a multiple of 14; 518 as trained, less for frames wider
 // than 16:9). `progress` (0..1) may return false to stop.
-// It runs on the GPU where the GPU compositor is set up and has compute (render/VideoDepthGpu.h), else (or should the
-// GPU fail) on ONNX Runtime.
+// It runs on the GPU where the GPU compositor is set up on one that has compute (render/VideoDepthGpu.h), else (or should
+// the GPU fail) on ONNX Runtime.
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt,
                         const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
                         const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
@@ -40,9 +41,16 @@ class VideoDepthStages;
 bool estimateVideoDepth(VideoDepthStages& stages, int count, const std::function<bool(int, Image&)>& frameAt,
                         const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
                         const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
+// The same on the GPU's stages (null: none) and, for a part they cannot run, on ONNX Runtime's, made by `onnx` when first
+// needed: a part whose buffers are larger than the device lets a shader read (VideoDepthStages::tooLarge) goes there and
+// the others stay on the GPU; after any other failure all that is left goes there.
+bool estimateVideoDepth(std::shared_ptr<VideoDepthStages> onGpu, const std::function<std::shared_ptr<VideoDepthStages>(std::string*)>& onnx,
+                        int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink,
+                        float& lo, float& hi, int size = 518, const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
 
-// How many frames the network's encoder and decoder take at once (8, fewer where the frames are large): each batch
-// one run of each, a dispatch a layer for them all. For tests, another (1: each frame on its own; 0: the default).
+// How many frames the network's encoder and decoder take at once (8, fewer where the frames are large, or where the
+// graphics device lets a shader read less of a buffer than 8 need): each batch one run of each, a dispatch a layer for
+// them all. For tests, another (1: each frame on its own; 0: the default).
 int videoDepthBatch();
 void setVideoDepthBatchForTesting(int frames);
 
@@ -60,6 +68,8 @@ public:
     // `n` frames' path3 [n, 64, 2 h, 2 w], layer2 and layer1 into their disparity [n, 14 h, 14 w].
     virtual bool decode(const float* path3, const float* layer2, const float* layer1, int n, int h, int w, std::vector<float>& depth,
                         std::string* error) = 0;
+    // Whether the part that failed last failed for the size of its buffers alone (the GPU's: a smaller one would run).
+    virtual bool tooLarge() const { return false; }
 };
 // The network on ONNX Runtime, from `folder` (the three graphs and the weights' data/ beside them; "" the model's own,
 // unpacked when first asked for). Null, with why, without ONNX Runtime or the model.
@@ -82,13 +92,13 @@ bool makeVideoDepthStandIn(const std::string& folder, unsigned seed, std::string
 // in the cache folder (beside the render cache), where analysedDepth finds it. A file has one analysis: analysed
 // again, the new one covers what the old did too (so other clips of it keep theirs), stretched over the whole of it.
 // False if cancelled (`progress` returning false) or on failure.
-bool analyzeVideoDepth(const std::string& path, double start, double end, int size = 518,
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, int size = 518,
                        const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
 // The same with the depth worked out by `estimate` (as estimateVideoDepth does it, given the frames' count, the frames at
 // the size the model would run at and where each frame's depth goes) in place of the model: depth made some other way.
 using VideoDepthEstimate = std::function<bool(int count, const std::function<bool(int, Image&)>& frameAt,
                                               const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi)>;
-bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size = 518,
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, const VideoDepthEstimate& estimate, int size = 518,
                        std::string* error = nullptr);
 // The analyses of several files that show one scene (a stereo clip's eyes) stretched over one range, the widest of
 // theirs, so that one distance is one depth in each (each analysed on its own is stretched over its own). False where

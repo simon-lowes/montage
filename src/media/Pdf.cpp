@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QString>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -53,7 +54,8 @@ bool isDelim(char c) { return c == '(' || c == ')' || c == '<' || c == '>' || c 
 
 class Lexer {
 public:
-    Lexer(const std::string& data, size_t pos = 0) : s_(data), p_(pos) {}
+    // `values`: how many values it may still make, counted down (none left: the data ends there).
+    Lexer(const std::string& data, size_t pos = 0, int64_t* values = nullptr) : s_(data), p_(pos), values_(values) {}
     size_t pos() const { return p_; }
     void seek(size_t p) { p_ = p; }
     bool atEnd() {
@@ -73,6 +75,7 @@ public:
         skip();
         PObj o;
         if (p_ >= s_.size()) return o;
+        if (spent()) return o;
         if (depth > 64) {
             ++p_;  // (damage, nothing itself: always one byte on, or the list or dictionary it is in would never end)
             return o;
@@ -134,6 +137,11 @@ public:
                     ++p_;
                     break;
                 }
+                // (a number read here: most of a long list is numbers, and next() costs far more for each)
+                if (depth < 64 && startsNumber(s_[p_])) {
+                    o.a->push_back(spent() ? PObj() : number());
+                    continue;
+                }
                 PObj v = next(depth + 1);
                 if (v.is(PObj::Op) && v.s == "R" && o.a->size() >= 2 && o.a->back().is(PObj::Num) && (*o.a)[o.a->size() - 2].is(PObj::Num)) {
                     // "N G R": a reference.
@@ -144,7 +152,7 @@ public:
                     o.a->back() = r;
                     continue;
                 }
-                o.a->push_back(v);
+                o.a->push_back(std::move(v));
             }
             return o;
         }
@@ -154,34 +162,7 @@ public:
             o.s = std::string(1, c);
             return o;
         }
-        if (std::isdigit(uint8_t(c)) || c == '+' || c == '-' || c == '.') {
-            const size_t start = p_;
-            while (p_ < s_.size() && (std::isdigit(uint8_t(s_[p_])) || s_[p_] == '+' || s_[p_] == '-' || s_[p_] == '.')) ++p_;
-            o.t = PObj::Num;
-            // (Held within the integers a PDF can have, as its limits say, so that every count, size and number read
-            // from one is an int: a larger number, or too many digits for a double, is damage, not a value to cast.)
-            o.n = std::clamp(std::atof(s_.substr(start, p_ - start).c_str()), -2147483647.0, 2147483647.0);
-            // "N G R" (outside an array): a reference.
-            const bool integer = s_.substr(start, p_ - start).find('.') == std::string::npos;
-            if (integer) {
-                const size_t keep = p_;
-                skip();
-                size_t q = p_;
-                while (q < s_.size() && std::isdigit(uint8_t(s_[q]))) ++q;
-                if (q > p_) {
-                    size_t r = q;
-                    while (r < s_.size() && isWs(s_[r])) ++r;
-                    if (r < s_.size() && s_[r] == 'R' && (r + 1 >= s_.size() || isWs(s_[r + 1]) || isDelim(s_[r + 1]))) {
-                        o.t = PObj::Ref;
-                        o.num = int(o.n);
-                        p_ = r + 1;
-                        return o;
-                    }
-                }
-                p_ = keep;
-            }
-            return o;
-        }
+        if (startsNumber(c)) return number();
         // A keyword: true, false, null or an operator.
         const size_t start = p_;
         while (p_ < s_.size() && !isWs(s_[p_]) && !isDelim(s_[p_])) ++p_;
@@ -201,6 +182,48 @@ public:
     }
 
 private:
+    static bool startsNumber(char c) { return std::isdigit(uint8_t(c)) || c == '+' || c == '-' || c == '.'; }
+    // One value more: whether that is more than may be read (nothing more is, then).
+    bool spent() {
+        if (!values_ || --*values_ >= 0) return false;
+        p_ = s_.size();
+        return true;
+    }
+    // A number, or the reference it begins.
+    PObj number() {
+        PObj o;
+        const size_t start = p_;
+        // (digits alone, as most are, are added up here: a long list of them is read many times sooner than as text)
+        int64_t whole = 0;
+        while (p_ < s_.size() && p_ - start < 15 && s_[p_] >= '0' && s_[p_] <= '9') whole = whole * 10 + (s_[p_++] - '0');
+        const size_t digits = p_;
+        while (p_ < s_.size() && (std::isdigit(uint8_t(s_[p_])) || s_[p_] == '+' || s_[p_] == '-' || s_[p_] == '.')) ++p_;
+        const bool plain = p_ == digits;
+        o.t = PObj::Num;
+        // (Held within the integers a PDF can have, as its limits say, so that every count, size and number read
+        // from one is an int: a larger number, or too many digits for a double, is damage, not a value to cast.)
+        o.n = std::clamp(plain ? double(whole) : std::atof(s_.substr(start, p_ - start).c_str()), -2147483647.0, 2147483647.0);
+        // "N G R" (outside an array): a reference.
+        const bool integer = plain || s_.substr(start, p_ - start).find('.') == std::string::npos;
+        if (integer) {
+            const size_t keep = p_;
+            skip();
+            size_t q = p_;
+            while (q < s_.size() && std::isdigit(uint8_t(s_[q]))) ++q;
+            if (q > p_) {
+                size_t r = q;
+                while (r < s_.size() && isWs(s_[r])) ++r;
+                if (r < s_.size() && s_[r] == 'R' && (r + 1 >= s_.size() || isWs(s_[r + 1]) || isDelim(s_[r + 1]))) {
+                    o.t = PObj::Ref;
+                    o.num = int(o.n);
+                    p_ = r + 1;
+                    return o;
+                }
+            }
+            p_ = keep;
+        }
+        return o;
+    }
     PObj literal() {
         PObj o;
         o.t = PObj::Str;
@@ -239,13 +262,15 @@ private:
     }
     const std::string& s_;
     size_t p_;
+    int64_t* values_;
 };
 
 // ---- Streams ----------------------------------------------------------------------------------------------------
 
-bool inflateZlib(const std::string& in, std::string& out) {
+// What is not whole (cut short, damaged, or longer than `limit`) is kept as far as it goes.
+bool inflateZlib(const std::string& in, std::string& out, size_t limit) {
     if (in.size() < 2) return false;
-    return inflateRaw(reinterpret_cast<const uint8_t*>(in.data()) + 2, in.size() - 2, out, 0, size_t(512) << 20) || !out.empty();
+    return inflateRaw(reinterpret_cast<const uint8_t*>(in.data()) + 2, in.size() - 2, out, 0, limit) || !out.empty();
 }
 
 std::string unpredict(const std::string& in, const PObj& parms) {
@@ -404,9 +429,13 @@ public:
                 if (seen.insert(*it).second) once.push_back(*it);
             objStreams.assign(once.rbegin(), once.rend());
         }
+        const int64_t all = unpackLeft_;
+        unpackLeft_ = kMaxObjectBytes;
+        int64_t values = kMaxPackedValues;
         for (size_t s : objStreams) {
             const PObj stm = objects_[int(s)];
             const std::string body = decoded(stm);
+            if (tooMuch_) break;
             const int n = stm["N"].is(PObj::Num) ? int(stm["N"].n) : 0;
             const size_t first = stm["First"].is(PObj::Num) ? size_t(std::max(0.0, stm["First"].n)) : 0;
             Lexer head(body);
@@ -427,11 +456,18 @@ public:
                 const size_t end = i + 1 < taken.size() ? first + taken[i + 1].second : body.size();
                 if (objects_.count(num) && !inStreams_.count(num)) continue;
                 const std::string own = body.substr(first + off, end - (first + off));
-                Lexer lx(own);
+                Lexer lx(own, 0, &values);
                 objects_[num] = lx.next();
                 inStreams_.insert(num);
             }
+            if (values < 0) tooMuch_ = true;
+            if (tooMuch_) break;
         }
+        if (tooMuch_) {
+            if (error) *error = tooMuchError();
+            return false;
+        }
+        unpackLeft_ = all - (kMaxObjectBytes - unpackLeft_);
         if (!rootRef_.is(PObj::Ref))
             for (const auto& [num, o] : objects_)
                 if (o["Type"].s == "Catalog") {
@@ -453,9 +489,15 @@ public:
     }
     PObj get(const PObj& o, const std::string& key) const { return resolve(resolve(o)[key]); }
 
+    // Whether the file's streams came to more than one file may unpack (nothing more is decoded then), and what to say.
+    bool tooMuch() const { return tooMuch_; }
+    static std::string tooMuchError() { return "The PDF unpacks to far more data than any artwork holds, so it is not read"; }
+
     // A stream's data with its filters undone (all but the image ones, DCTDecode and the like, which stay as they are).
+    // Everything taken from a stream or made by a filter counts against what the whole document may unpack: streams
+    // each within its own limit could otherwise be thousands, or one of them drawn or filtered thousands of times.
     std::string decoded(const PObj& s, std::string* imageFilter = nullptr) const {
-        if (!s.stream) return {};
+        if (!s.stream || !spend(s.stream->size())) return {};
         std::string out = *s.stream;
         PObj filters = resolve(s["Filter"]), parms = resolve(s["DecodeParms"]);
         std::vector<PObj> fs, ps;
@@ -465,7 +507,13 @@ public:
             const std::string& f = fs[i].s;
             if (f == "FlateDecode" || f == "Fl") {
                 std::string x;
-                if (!inflateZlib(out, x)) return {};
+                const size_t limit = size_t(std::min(kMaxStreamBytes, unpackLeft_));
+                if (limit == 0) tooMuch_ = true;
+                if (tooMuch_ || !inflateZlib(out, x, limit)) return {};
+                // (stopped by what the document has left, not by the stream's own limit: a stored block of up to 64 KB
+                // that would go past it is not begun)
+                if (int64_t(limit) < kMaxStreamBytes && x.size() + 65536 > limit) tooMuch_ = true;
+                if (!spend(x.size())) return {};
                 out = unpredict(x, ps[i]);
             } else if (f == "ASCIIHexDecode" || f == "AHx") {
                 std::string x, hex;
@@ -476,8 +524,10 @@ public:
                 if (hex.size() % 2) hex += '0';
                 for (size_t k = 0; k < hex.size(); k += 2) x += char(std::stoi(hex.substr(k, 2), nullptr, 16));
                 out = x;
+                if (!spend(out.size())) return {};
             } else if (f == "ASCII85Decode" || f == "A85") {
                 out = ascii85(out);
+                if (!spend(out.size())) return {};
             } else {
                 if (imageFilter) *imageFilter = f;
                 break;
@@ -487,6 +537,21 @@ public:
     }
 
 private:
+    // One stream's data; the object streams' together, and the values read from them (each takes some hundred bytes of
+    // memory); and everything the document unpacks: all the pixels a page's pictures may have (kMaxPagePixels) in colour,
+    // and as much again as its forms may hold.
+    static constexpr int64_t kMaxStreamBytes = int64_t(512) << 20;
+    static constexpr int64_t kMaxObjectBytes = int64_t(512) << 20;
+    static constexpr int64_t kMaxPackedValues = int64_t(1) << 25;
+    static constexpr int64_t kMaxDocumentBytes = int64_t(4) << 30;
+    bool spend(size_t bytes) const {
+        if (int64_t(bytes) > unpackLeft_) tooMuch_ = true;
+        if (tooMuch_) return false;
+        unpackLeft_ -= int64_t(bytes);
+        return true;
+    }
+    mutable int64_t unpackLeft_ = kMaxDocumentBytes;
+    mutable bool tooMuch_ = false;
     std::map<int, PObj> objects_;
     std::set<int> inStreams_;
     PObj rootRef_;
@@ -1013,6 +1078,26 @@ private:
         if (visible) Matrix{gs_.hscale, 0, 0, 1, 0, gs_.rise}.then(tm_).then(gs_.ctm).map(0, 0, run_.expectX, run_.expectY);
     }
 
+    // An image's /Decode: what its samples stand for, a pair for each component (from the value of a sample of nothing to
+    // that of a full one). None given is [0 1]: each as it is.
+    // Whether a one-bit image's says that a 0 stands for 1 and a 1 for 0.
+    bool decodeInverted(const PObj& x) const {
+        const PObj d = doc_.resolve(x["Decode"]);
+        return d.size() >= 2 && doc_.resolve(d.at(0)).n > doc_.resolve(d.at(1)).n;
+    }
+    // An 8-bit image's as a table for each component, its values times `full` (255 for a colour; 1 for a palette, whose
+    // values are entries); empty where samples stand for themselves.
+    std::vector<std::array<uint8_t, 256>> decodeTables(const PObj& x, int components, double full) const {
+        const PObj d = doc_.resolve(x["Decode"]);
+        if (d.size() < size_t(components) * 2) return {};
+        std::vector<std::array<uint8_t, 256>> tables(static_cast<size_t>(components));
+        for (size_t k = 0; k < tables.size(); ++k) {
+            const double from = doc_.resolve(d.at(2 * k)).n * full, to = doc_.resolve(d.at(2 * k + 1)).n * full;
+            for (size_t v = 0; v < 256; ++v) tables[k][v] = uint8_t(std::lround(std::clamp(from + double(v) * (to - from) / 255, 0.0, 255.0)));
+        }
+        return tables;
+    }
+
     // An image XObject as a data URI (empty if it is not drawn).
     std::string imageUri(const PObj& x) {
         std::string filter;
@@ -1037,12 +1122,14 @@ private:
                 if (bytes.size() < row * size_t(h)) return {};  // (an image without the bytes for its size)
                 img = QImage(w, h, QImage::Format_ARGB32);
                 const Color c = gs_.fill;
+                const bool inverted = decodeInverted(x);
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
                         const size_t at = size_t(y) * row + size_t(i / 8);
-                        const bool bit = at < bytes.size() && (uint8_t(bytes[at]) >> (7 - i % 8)) & 1;
-                        if (stencil) img.setPixel(i, y, bit ? qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255) : 0);
-                        else img.setPixel(i, y, bit ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+                        const bool one = (at < bytes.size() && (uint8_t(bytes[at]) >> (7 - i % 8)) & 1) != inverted;
+                        // (a stencil paints where its value is 0 and leaves clear where it is 1; a picture's 1 is white)
+                        if (stencil) img.setPixel(i, y, one ? 0 : qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255));
+                        else img.setPixel(i, y, one ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
                     }
             } else if (bpc == 8) {
                 const PObj cs = doc_.resolve(x["ColorSpace"]);
@@ -1058,9 +1145,12 @@ private:
                 const int per = n == -2 ? 1 : std::max(1, std::abs(n));
                 if (bytes.size() < size_t(w) * size_t(h) * size_t(per)) return {};
                 img = QImage(w, h, QImage::Format_ARGB32);
+                const auto decode = decodeTables(x, std::min(per, 4), n == -2 ? 1 : 255);
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
-                        const uint8_t* p = reinterpret_cast<const uint8_t*>(bytes.data()) + (size_t(y) * size_t(w) + size_t(i)) * size_t(per);
+                        const uint8_t* raw = reinterpret_cast<const uint8_t*>(bytes.data()) + (size_t(y) * size_t(w) + size_t(i)) * size_t(per);
+                        uint8_t p[4] = {};
+                        for (size_t k = 0; k < size_t(std::min(per, 4)); ++k) p[k] = decode.empty() ? raw[k] : decode[k][raw[k]];
                         int r, g, b;
                         if (n == -2) {
                             const size_t at = size_t(p[0]) * size_t(paletteComponents_);
@@ -1086,6 +1176,11 @@ private:
             if (mf.empty() && mw > 0 && mh > 0 && alpha.size() >= size_t(mw) * size_t(mh)) {
                 m = QImage(reinterpret_cast<const uchar*>(alpha.data()), mw, mh, mw, QImage::Format_Grayscale8).copy();
             } else if (mf == "DCTDecode") m = QImage::fromData(QByteArray::fromStdString(alpha)).convertToFormat(QImage::Format_Grayscale8);
+            if (const auto decode = decodeTables(smask, 1, 255); !m.isNull() && !decode.empty())
+                for (int y = 0; y < m.height(); ++y) {
+                    uchar* row = m.scanLine(y);
+                    for (int i = 0; i < m.width(); ++i) row[i] = decode[0][row[i]];
+                }
             if (!m.isNull()) {
                 if (m.size() != img.size()) m = m.scaled(img.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
                 for (int y = 0; y < img.height(); ++y) {
@@ -1124,7 +1219,8 @@ private:
         return true;
     }
     std::map<const void*, QByteArray> stencilPngs_;  // (each stencil's PNG, in the colour it was first drawn in)
-    // A stencil's PNG: bit 1 the colour, 0 clear (as the picture made pixel by pixel had it), 1 bit a pixel.
+    // A stencil's PNG, 1 bit a pixel: the colour where the stencil's bit is 0 and clear where it is 1, or the other way
+    // round where its /Decode is [1 0].
     QByteArray stencilPng(const PObj& x, const Color& c) {
         const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
         if (w <= 0 || h <= 0 || w > 30000 || h > 30000 || int64_t(w) * h > kMaxImagePixels || !afford(int64_t(w) * h)) return {};
@@ -1135,7 +1231,11 @@ private:
         QImage img(w, h, QImage::Format_Mono);
         if (img.isNull()) return {};
         img.setColorTable({qRgba(0, 0, 0, 0), qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255)});
-        for (int y = 0; y < h; ++y) std::memcpy(img.scanLine(y), bytes.data() + size_t(y) * row, row);
+        const uint8_t flip = decodeInverted(x) ? 0 : 0xff;  // (the PNG's 1 is the colour)
+        for (int y = 0; y < h; ++y) {
+            uchar* to = img.scanLine(y);
+            for (size_t i = 0; i < row; ++i) to[i] = uchar(uint8_t(bytes[size_t(y) * row + i]) ^ flip);
+        }
         QByteArray png;
         QBuffer buf(&png);
         buf.open(QIODevice::WriteOnly);
@@ -1162,13 +1262,15 @@ private:
     std::string stencilUri(const PObj& x) {
         const Color c = gs_.fill;
         auto it = stencilPngs_.find(x.stream.get());
-        if (it == stencilPngs_.end()) {
-            it = stencilPngs_.emplace(x.stream.get(), stencilPng(x, c)).first;
-            return it->second.isEmpty() ? std::string() : "data:image/png;base64," + it->second.toBase64().toStdString();
-        }
+        if (it == stencilPngs_.end()) it = stencilPngs_.emplace(x.stream.get(), stencilPng(x, c)).first;
+        // (Its size known before anything is copied: one the page has no room left for is not made only to be thrown
+        // away, in colour after colour.)
+        const std::string head = "data:image/png;base64,";
+        const size_t size = head.size() + (size_t(it->second.size()) + 2) / 3 * 4;
+        if (it->second.isEmpty() || size > kMaxImageUriBytes - imageUriBytes_) return {};
         QByteArray png = it->second;
-        if (png.isEmpty() || !recolour(png, c)) return {};
-        return "data:image/png;base64," + png.toBase64().toStdString();
+        if (!recolour(png, c)) return {};
+        return head + png.toBase64().toStdString();
     }
     void image(const PObj& x) {
         if (!x.stream) return;  // (an image is a stream)
@@ -1179,7 +1281,7 @@ private:
             std::string made;
             if (imageUriBytes_ < kMaxImageUriBytes)
                 made = stencil && !doc_.resolve(x["SMask"]).is(PObj::Dict) ? stencilUri(x) : imageUri(x);
-            if (made.size() > kMaxImageUriBytes - imageUriBytes_) made.clear();  // (never drawn now: not kept)
+            if (made.size() > kMaxImageUriBytes - imageUriBytes_) made = std::string();  // (never drawn now: not kept, nor its memory)
             it = imageUris_.emplace(key, std::move(made)).first;
         }
         const std::string& uri = it->second;
@@ -1432,6 +1534,9 @@ bool firstPage(const Document& doc, const PObj& node, PObj& page, PObj& resource
 
 }  // namespace
 
+// A page's content streams together (one stream is held to as much): all its drawing is limited far below it.
+constexpr size_t kMaxContentBytes = size_t(512) << 20;
+
 bool isPdfFile(const std::string& path) { return QFileInfo(QString::fromStdString(path)).suffix().toLower() == "pdf"; }
 
 bool pdfToSvg(const std::string& file, std::string& svg, std::string* error) {
@@ -1478,8 +1583,13 @@ bool pdfToSvg(const std::string& file, std::string& svg, std::string* error) {
     std::string content;
     const PObj contents = doc.resolve(page["Contents"]);
     if (contents.stream) content = doc.decoded(contents);
-    for (size_t i = 0; i < contents.size(); ++i) content += doc.decoded(doc.resolve(contents.at(i))) + "\n";
-    painter.run(content, resources);
+    for (size_t i = 0; i < contents.size() && !doc.tooMuch() && content.size() < kMaxContentBytes; ++i)
+        content += doc.decoded(doc.resolve(contents.at(i))) + "\n";
+    if (!doc.tooMuch()) painter.run(content, resources);
+    if (doc.tooMuch()) {
+        if (error) *error = Document::tooMuchError();
+        return false;
+    }
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" "
                       "xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"" +
                       num(width) + "\" height=\"" + num(height) + "\" viewBox=\"0 0 " + num(width) + " " + num(height) + "\">\n";

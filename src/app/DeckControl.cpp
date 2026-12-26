@@ -31,6 +31,7 @@
 
 #include "EditorState.h"
 #include "PlaybackController.h"
+#include "Theme.h"
 #include "audio/AudioDevice.h"
 #include "media/Capture.h"
 
@@ -797,8 +798,8 @@ DeckDialog::DeckDialog(DeckController* deck, EditorState* state, QWidget* parent
     status_->setFont(mono);
     deckForm->addRow(status_);
     auto* transport = new QHBoxLayout;
-    auto button = [&](const QString& text, const QString& tip, std::function<bool(ninepin::Deck&)> run) {
-        auto* b = new QPushButton(text, this);
+    auto button = [&](const char* icon, const QString& tip, std::function<bool(ninepin::Deck&)> run) {
+        auto* b = new QPushButton(theme::icon(icon), QString(), this);
         b->setToolTip(tip);
         connect(b, &QPushButton::clicked, this, [this, run] {
             if (!deck_->deckConnected() || deck_->working()) return;
@@ -807,13 +808,13 @@ DeckDialog::DeckDialog(DeckController* deck, EditorState* state, QWidget* parent
         });
         transport->addWidget(b);
     };
-    button(QStringLiteral("◀◀"), tr("Rewind"), [](ninepin::Deck& d) { return d.rewind(); });
-    button(QStringLiteral("◀"), tr("Shuttle back at twice play speed"), [](ninepin::Deck& d) { return d.shuttle(-2); });
-    button(QStringLiteral("◀|"), tr("Back a frame"), [](ninepin::Deck& d) { return d.step(false); });
-    button(QStringLiteral("■"), tr("Stop"), [](ninepin::Deck& d) { return d.stop(); });
-    button(QStringLiteral("▶"), tr("Play"), [](ninepin::Deck& d) { return d.play(); });
-    button(QStringLiteral("|▶"), tr("On a frame"), [](ninepin::Deck& d) { return d.step(true); });
-    button(QStringLiteral("▶▶"), tr("Fast forward"), [](ninepin::Deck& d) { return d.fastForward(); });
+    button("rewind", tr("Rewind"), [](ninepin::Deck& d) { return d.rewind(); });
+    button("play-back", tr("Shuttle back at twice play speed"), [](ninepin::Deck& d) { return d.shuttle(-2); });
+    button("step-back", tr("Back a frame"), [](ninepin::Deck& d) { return d.step(false); });
+    button("stop", tr("Stop"), [](ninepin::Deck& d) { return d.stop(); });
+    button("play", tr("Play"), [](ninepin::Deck& d) { return d.play(); });
+    button("step-forward", tr("On a frame"), [](ninepin::Deck& d) { return d.step(true); });
+    button("fast-forward", tr("Fast forward"), [](ninepin::Deck& d) { return d.fastForward(); });
     deckForm->addRow(transport);
     auto* cueRow = new QHBoxLayout;
     cue_ = new QLineEdit(this);

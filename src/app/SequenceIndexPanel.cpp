@@ -99,7 +99,7 @@ void SequenceIndexPanel::build() {
         const Project& p = state_->project();
         auto tc = [&](FrameTime f) { return QString::fromStdString(formatTimecode(f, s->fps)); };
         auto addRow = [&](const Row& row, QStringList cells) {
-            cells.insert(Color, row.color > 0 ? QString::fromUtf8(theme::labelName(row.color)) : QString());
+            cells.insert(Color, row.color > 0 ? language::engine(theme::labelName(row.color)) : QString());
             cells.insert(Role, row.role);
             fresh.emplace_back(row, std::move(cells));
         };
@@ -173,6 +173,7 @@ void SequenceIndexPanel::build() {
                 }
                 out.push_back(items_[it->second][Name]->row());
                 items_[it->second] = {};
+                free_.push_back(it->second);
                 it = keys_.erase(it);
             }
             std::sort(out.begin(), out.end(), std::greater<>());
@@ -181,7 +182,15 @@ void SequenceIndexPanel::build() {
             for (auto& [row, cells] : fresh) {
                 const auto it = keys_.find(keyOf(row));
                 if (it == keys_.end()) {
-                    const size_t idx = rows_.size();
+                    size_t idx = rows_.size();
+                    if (free_.empty()) {
+                        rows_.emplace_back();
+                        cells_.emplace_back();
+                        items_.emplace_back();
+                    } else {
+                        idx = free_.back();
+                        free_.pop_back();
+                    }
                     const int r = table_->rowCount();
                     table_->insertRow(r);
                     std::array<QTableWidgetItem*, Columns> items{};
@@ -192,9 +201,9 @@ void SequenceIndexPanel::build() {
                     for (int c = 0; c < Columns; ++c)
                         if (c != sorted) table_->setItem(r, c, items[size_t(c)]);
                     if (sorted >= 0 && sorted < Columns) table_->setItem(r, sorted, items[size_t(sorted)]);
-                    rows_.push_back(row);
-                    cells_.push_back(cells);
-                    items_.push_back(items);
+                    rows_[idx] = row;
+                    cells_[idx] = cells;
+                    items_[idx] = items;
                     keys_.emplace(keyOf(row), idx);
                     touched.push_back(items[Name]);
                     ++changed;
@@ -231,6 +240,7 @@ void SequenceIndexPanel::build() {
     cells_.clear();
     items_.clear();
     keys_.clear();
+    free_.clear();
     builtFor_ = seq;
     table_->setRowCount(int(fresh.size()));
     for (size_t i = 0; i < fresh.size(); ++i) {

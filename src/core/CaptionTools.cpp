@@ -245,27 +245,45 @@ std::vector<unsigned> checkCaptions(const std::vector<Caption>& captions, Ration
     return out;
 }
 
-std::string describeCaptionIssues(unsigned issues, const Caption& c, Rational fps, const CaptionLimits& limits) {
+namespace {
+const char* const kTooFast = "%1 characters a second (%2 at most)";
+const char* const kLineTooLong = "a line of %1 characters (%2 at most)";
+const char* const kTooManyLines = "%1 lines (%2 at most)";
+const char* const kTooShort = "on screen %1 s (%2 s at least)";
+const char* const kTooLong = "on screen %1 s (%2 s at most)";
+const char* const kGapTooSmall = "the next one follows too closely (%1 frames apart at least)";
+const char* const kNearShotChange = "starts or ends within %1 frames of a shot change (start on it, or end %2 frames before it)";
+const char* const kCrossesShotChange = "stays up across a shot change (keep it there only if the speech does)";
+}  // namespace
+
+std::vector<std::string> captionIssueTexts() {
+    return {kTooFast, kLineTooLong, kTooManyLines, kTooShort, kTooLong, kGapTooSmall, kNearShotChange, kCrossesShotChange};
+}
+
+std::string describeCaptionIssues(unsigned issues, const Caption& c, Rational fps, const CaptionLimits& limits,
+                                  const std::function<std::string(const std::string&)>& translate) {
     std::vector<std::string> parts;
+    auto say = [&](const char* text, const std::string& a = {}, const std::string& b = {}) {
+        std::string s = translate ? translate(text) : text;
+        for (const auto& [mark, value] : {std::pair{"%1", a}, {"%2", b}})
+            if (const size_t at = s.find(mark); at != std::string::npos) s.replace(at, 2, value);
+        parts.push_back(s);
+    };
     const double seconds = double(c.end - c.start) / rate(fps);
     if (issues & kCaptionTooFast)
-        parts.push_back(number(captionCps(c, fps), 1) + " characters a second (" + number(limits.maxCps, 0) + " at most)");
+        say(kTooFast, number(captionCps(c, fps), 1), number(limits.maxCps, 0));
     if (issues & kCaptionLineTooLong) {
         int longest = 0;
         for (const QString& l : QString::fromStdString(c.text).split('\n')) longest = std::max(longest, int(l.toUcs4().size()));
-        parts.push_back("a line of " + std::to_string(longest) + " characters (" + std::to_string(limits.maxLineChars) + " at most)");
+        say(kLineTooLong, std::to_string(longest), std::to_string(limits.maxLineChars));
     }
     if (issues & kCaptionTooManyLines)
-        parts.push_back(std::to_string(QString::fromStdString(c.text).split('\n').size()) + " lines (" + std::to_string(limits.maxLines) +
-                        " at most)");
-    if (issues & kCaptionTooShort) parts.push_back("on screen " + number(seconds, 2) + " s (" + number(limits.minSeconds, 2) + " s at least)");
-    if (issues & kCaptionTooLong) parts.push_back("on screen " + number(seconds, 1) + " s (" + number(limits.maxSeconds, 0) + " s at most)");
-    if (issues & kCaptionGapTooSmall)
-        parts.push_back("the next one follows too closely (" + std::to_string(limits.minGapFrames) + " frames apart at least)");
-    if (issues & kCaptionNearShotChange)
-        parts.push_back("starts or ends within " + std::to_string(shotChangeZone(fps, limits)) + " frames of a shot change (start on it, or end " +
-                        std::to_string(limits.minGapFrames) + " frames before it)");
-    if (issues & kCaptionCrossesShotChange) parts.push_back("stays up across a shot change (keep it there only if the speech does)");
+        say(kTooManyLines, std::to_string(QString::fromStdString(c.text).split('\n').size()), std::to_string(limits.maxLines));
+    if (issues & kCaptionTooShort) say(kTooShort, number(seconds, 2), number(limits.minSeconds, 2));
+    if (issues & kCaptionTooLong) say(kTooLong, number(seconds, 1), number(limits.maxSeconds, 0));
+    if (issues & kCaptionGapTooSmall) say(kGapTooSmall, std::to_string(limits.minGapFrames));
+    if (issues & kCaptionNearShotChange) say(kNearShotChange, std::to_string(shotChangeZone(fps, limits)), std::to_string(limits.minGapFrames));
+    if (issues & kCaptionCrossesShotChange) say(kCrossesShotChange);
     std::string out;
     for (const std::string& p : parts) out += (out.empty() ? "" : "\n") + p;
     return out;

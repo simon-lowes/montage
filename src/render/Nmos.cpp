@@ -235,21 +235,151 @@ QString Node::registry() const {
     return registryIndex_ >= 0 && registryIndex_ < int(registries_.size()) ? registries_[size_t(registryIndex_)].url : QString();
 }
 
-bool localNetworkOrigin(const QByteArray& origin, const QString& domain) {
+bool onLocalNetwork(const QHostAddress& given) {
+    std::vector<OwnSubnet> own;
+    for (const QNetworkInterface& i : QNetworkInterface::allInterfaces())
+        if (i.flags() & QNetworkInterface::IsUp)
+            for (const QNetworkAddressEntry& e : i.addressEntries()) own.push_back({e.ip(), e.prefixLength(), i.type() == QNetworkInterface::Ppp});
+    return onLocalNetwork(given, own);
+}
+
+bool onLocalNetwork(const QHostAddress& given, const std::vector<OwnSubnet>& own) {
+    QHostAddress a = given;
+    bool mapped = false;
+    if (const quint32 v4 = a.toIPv4Address(&mapped); mapped) a = QHostAddress(v4);  // (::ffff:10.1.2.3)
+    if (isLocalAddress(a)) return true;
+    // (100.64.0.0/10 is shared by providers' customers and by private networks laid over others: such an address is
+    // near only when this computer has one of its own the way such a network gives them, one address and no subnet)
+    static const QHostAddress shared(QStringLiteral("100.64.0.0"));
+    const bool inShared = a.protocol() == QAbstractSocket::IPv4Protocol && a.isInSubnet(shared, 10);
+    for (const OwnSubnet& o : own) {
+        if (o.address.protocol() != a.protocol()) continue;
+        // (a mask wider than a /16, or an IPv6 one wider than a /64, says nothing of who is near: a tunnel's
+        // "everything", a provider's block)
+        if (o.bits >= (a.protocol() == QAbstractSocket::IPv6Protocol ? 64 : 16) && a.isInSubnet(o.address, o.bits)) return true;
+        if (inShared && o.bits == 32 && !o.dialled && o.address.isInSubnet(shared, 10)) return true;
+    }
+    return false;
+}
+
+QString controllerOrigin(const QString& page) {
+    const QString typed = page.trimmed();
+    if (typed.isEmpty() || typed.size() > 512 || typed.contains('*') || typed.contains('@')) return {};
+    const QUrl u(typed, QUrl::StrictMode);
+    const QString scheme = u.scheme().toLower(), host = u.host(QUrl::FullyEncoded).toLower();
+    if (!u.isValid() || (scheme != QLatin1String("http") && scheme != QLatin1String("https")) || host.isEmpty()) return {};
+    const int own = scheme == QLatin1String("https") ? 443 : 80, port = u.port(own);
+    return scheme + QStringLiteral("://") + (host.contains(':') && !host.startsWith('[') ? '[' + host + ']' : host) +
+           (port == own ? QString() : QStringLiteral(":%1").arg(port));
+}
+
+namespace {
+
+enum class PageFrom { Elsewhere, Here, IfItsNameLeadsHere };
+
+// Where the page of an Origin header is from, as far as the header says; `name` the host.
+PageFrom pageFrom(const QByteArray& origin, const QString& domain, QString* name) {
     if (origin.isEmpty() || origin.size() > 512 || origin.contains('\r') || origin.contains('\n') || origin.contains('\0') || origin.contains('@'))
-        return false;
+        return PageFrom::Elsewhere;
     const QUrl u(QString::fromLatin1(origin), QUrl::StrictMode);
     if (!u.isValid() || (u.scheme() != QLatin1String("http") && u.scheme() != QLatin1String("https")) || !u.path().isEmpty() || u.hasQuery() || u.hasFragment())
-        return false;
+        return PageFrom::Elsewhere;
     QString host = u.host().toLower();
     if (host.endsWith('.')) host.chop(1);
-    if (host.isEmpty()) return false;
-    if (QHostAddress a; a.setAddress(host)) return isLocalAddress(a);
-    if (!host.contains('.') || host.endsWith(QLatin1String(".local"))) return true;
+    if (host.isEmpty()) return PageFrom::Elsewhere;
+    if (QHostAddress a; a.setAddress(host)) return isLocalAddress(a) ? PageFrom::Here : PageFrom::Elsewhere;
+    if (host == QLatin1String("localhost") || host.endsWith(QLatin1String(".local"))) return PageFrom::Here;
+    if (name) *name = host;
+    if (!host.contains('.')) return PageFrom::IfItsNameLeadsHere;
     QString own = domain.toLower();
     while (own.startsWith('.')) own.remove(0, 1);
     if (own.endsWith('.')) own.chop(1);
-    return own.contains('.') && (host == own || host.endsWith('.' + own));
+    return own.contains('.') && (host == own || host.endsWith('.' + own)) ? PageFrom::IfItsNameLeadsHere : PageFrom::Elsewhere;
+}
+
+// Whether the page of an Origin header is one of `allowed` (controllerOrigin's), all of it alike.
+bool allowedPage(const QByteArray& origin, const QStringList& allowed) {
+    if (allowed.isEmpty() || origin.isEmpty()) return false;
+    const QString page = QString::fromLatin1(origin);
+    // (an Origin header ends with its host or port: with more after it, it is none)
+    return page.count('/') == 2 && !page.contains('?') && !page.contains('#') && allowed.contains(controllerOrigin(page));
+}
+
+// Why a page that is neither the local network's nor allowed is refused.
+QString refusedBecause(const QByteArray& origin, const QString& domain) {
+    QString name;
+    if (pageFrom(origin, domain, &name) == PageFrom::IfItsNameLeadsHere) return QStringLiteral("%1 is not known to lead only to the local network").arg(name);
+    const QString host = QUrl(QString::fromLatin1(origin)).host();
+    if (host.isEmpty()) return QStringLiteral("it does not say what page it is from");
+    if (QHostAddress a; a.setAddress(host)) return QStringLiteral("%1 is not an address of the local network").arg(host);
+    return QStringLiteral("%1 is not a name of this network's domain").arg(host);
+}
+
+}  // namespace
+
+bool localNetworkOrigin(const QByteArray& origin, const QString& domain, const QList<QHostAddress>& addresses) {
+    const PageFrom from = pageFrom(origin, domain, nullptr);
+    if (from != PageFrom::IfItsNameLeadsHere) return from == PageFrom::Here;
+    // (every one of them: a name can lead to several servers, and the page may be from any)
+    return !addresses.isEmpty() && std::all_of(addresses.begin(), addresses.end(), [](const QHostAddress& a) { return onLocalNetwork(a); });
+}
+
+QString originNameToLookUp(const QByteArray& origin, const QString& domain) {
+    QString name;
+    return pageFrom(origin, domain, &name) == PageFrom::IfItsNameLeadsHere ? name : QString();
+}
+
+const QList<QHostAddress>* Node::addressesOf(const QString& name, std::function<void()> then) {
+    // (a minute: long enough for a controller's run of requests, short enough to follow a machine that moved; and so
+    // many names, as one page can send its reader to any number)
+    constexpr qint64 kKeptMs = 60000;
+    constexpr size_t kMaxNames = 32;
+    static const QList<QHostAddress> none;
+    QElapsedTimer clock;
+    clock.start();
+    const qint64 now = clock.msecsSinceReference();
+    auto it = named_.find(name);
+    if (it != named_.end() && it->second.known && now - it->second.askedMs >= kKeptMs) {
+        named_.erase(it);
+        it = named_.end();
+    }
+    if (it != named_.end()) {
+        if (it->second.known) return &it->second.addresses;
+        it->second.waiting.push_back(std::move(then));
+        return nullptr;
+    }
+    if (named_.size() >= kMaxNames) {
+        auto oldest = named_.end();
+        for (auto n = named_.begin(); n != named_.end(); ++n)
+            if (n->second.known && (oldest == named_.end() || n->second.askedMs < oldest->second.askedMs)) oldest = n;
+        if (oldest == named_.end()) return &none;  // (all still being asked for: this one is not shown to be local)
+        named_.erase(oldest);
+    }
+    Named& asked = named_[name];
+    asked.askedMs = now;
+    asked.waiting.push_back(std::move(then));
+    const auto found = [this, name, run = QPointer<QObject>(run_)](const QList<QHostAddress>& addresses) {
+        const auto n = run ? named_.find(name) : named_.end();
+        if (n == named_.end() || n->second.known) return;
+        n->second.known = true;
+        n->second.addresses = addresses;
+        const std::vector<std::function<void()>> waiting = std::move(n->second.waiting);
+        n->second.waiting.clear();
+        for (const auto& w : waiting) w();
+    };
+    // (answered from the event loop, never from in here)
+    if (lookUp) lookUp(name, [found, run = QPointer<QObject>(run_)](const QList<QHostAddress>& a) {
+        if (run) QTimer::singleShot(0, run, [found, a] { found(a); });
+    });
+    else QHostInfo::lookupHost(name, run_, [found](const QHostInfo& i) { found(i.error() == QHostInfo::NoError ? i.addresses() : QList<QHostAddress>()); });
+    return nullptr;
+}
+
+void Node::tellRefused(const QByteArray& origin, const QString& why) {
+    // (a browser asks before it sends, and shows its user only that it was not let: what to do about it is said here)
+    if (refusedPages_.size() >= 16 || refusedPages_.contains(origin)) return;
+    refusedPages_ << origin;
+    qWarning("NMOS: %s", qUtf8Printable(why));
 }
 
 QString Node::newVersion() {
@@ -263,6 +393,7 @@ bool Node::start(const NodeOptions& o, QString* error) {
     stopping_ = false;
     mdnsRetryMs_ = 2000;
     run_ = new QObject(this);
+    named_.clear();
     const QString host = o.hostname.isEmpty() ? QHostInfo::localHostName() : o.hostname;
     o_.hostname = host;
     auto id = [&](const QString& what) { return QUuid::createUuidV5(kNamespace, QStringLiteral("%1/%2/%3").arg(host, o.label, what)); };
@@ -294,6 +425,18 @@ bool Node::start(const NodeOptions& o, QString* error) {
         return false;
     }
     pageDomain_ = o.domain.isEmpty() ? systemDomain() : o.domain;
+    refusedPages_.clear();
+    allowedPages_.clear();
+    for (const QString& page : o.allowedControllers) {
+        const QString origin = controllerOrigin(page);
+        if (origin.isEmpty()) {
+            if (error) *error = text("Not the address of a controller's page, such as https://controller.example:8443: %1").arg(page);
+            delete server_;
+            server_ = nullptr;
+            return false;
+        }
+        allowedPages_ << origin;
+    }
     if (!server_->listen(at, quint16(o.port))) {
         if (error) *error = text("The NMOS APIs cannot listen on port %1: %2").arg(o.port).arg(server_->errorString());
         delete server_;
@@ -393,13 +536,19 @@ bool Node::start(const NodeOptions& o, QString* error) {
             });
             connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
             connect(s, &QObject::destroyed, this, [clients, s] { clients->erase(s); });
-            connect(s, &QTcpSocket::readyRead, s, [this, s, buffer, idle, retire, clients, clock] {
+            // (each whole request that has come, answered; called again when what one waits for is known)
+            auto answer = std::make_shared<std::function<void()>>();
+            connect(s, &QTcpSocket::readyRead, s, [this, s, buffer, answer] {
                 if (stopping_) return;  // (nothing more taken while it unregisters)
                 *buffer += s->readAll();
                 if (buffer->size() > kMaxHeader + kMaxBody) {
                     s->abort();
                     return;
                 }
+                (*answer)();
+            });
+            *answer = [this, s, buffer, idle, retire, clients, clock, asking = std::make_shared<bool>(false), self = std::weak_ptr(answer)] {
+                if (stopping_ || *asking) return;
                 // Each whole request in turn (HTTP/1.1, kept alive).
                 for (;;) {
                     const int end = buffer->indexOf("\r\n\r\n");
@@ -450,21 +599,49 @@ bool Node::start(const NodeOptions& o, QString* error) {
                         return;
                     }
                     if (buffer->size() < end + 4 + length) return;
+                    // A page that would change something, from a name: held until its addresses are known.
+                    const QByteArray method = request.value(0);
+                    QList<QHostAddress> pageAddresses;
+                    const bool allowed = allowedPage(reqOrigin, allowedPages_);
+                    if (method != "GET" && method != "HEAD" && !allowed)
+                        if (const QString name = originNameToLookUp(reqOrigin, pageDomain_); !name.isEmpty()) {
+                            const QList<QHostAddress>* known = addressesOf(name, [asking, self, socket = QPointer<QTcpSocket>(s)] {
+                                *asking = false;
+                                if (const auto again = self.lock(); again && socket && socket->state() == QAbstractSocket::ConnectedState) (*again)();
+                            });
+                            if (!known) {
+                                *asking = true;
+                                idle->start(kIdleMs);
+                                return;
+                            }
+                            pageAddresses = *known;
+                        }
                     const QByteArray body = buffer->mid(end + 4, length);
                     buffer->remove(0, end + 4 + length);
                     idle->start(kIdleMs);
                     if (auto c = clients->find(s); c != clients->end()) c->second.lastRequest = clock->elapsed();
                     close = close || *retire;
-                    const QByteArray method = request.value(0);
                     const QByteArray hostPart =
                         (address_.contains(':') && !address_.startsWith('[')) ? ("[" + address_.toLatin1() + "]") : address_.toLatin1();
                     const QByteArray selfOrigin =
                         "http://" + hostPart + (server_->serverPort() == 80 ? QByteArray() : ":" + QByteArray::number(server_->serverPort()));
-                    // (the Node's own pages, and a routing controller's page on the local network)
+                    // (the Node's own pages, a routing controller's page on the local network, and those the user allowed)
                     const bool trustedOrigin =
-                        isSameNmosOrigin(reqOrigin, address_, server_->serverPort()) || localNetworkOrigin(reqOrigin, pageDomain_);
+                        allowed || isSameNmosOrigin(reqOrigin, address_, server_->serverPort()) || localNetworkOrigin(reqOrigin, pageDomain_, pageAddresses);
                     const bool nullOrigin = reqOrigin.toLower() == "null";
                     const bool mutating = method == "PUT" || method == "POST" || method == "PATCH" || method == "DELETE";
+                    const QByteArray asksToWrite = method == "OPTIONS" ? reqCorsMethod.toUpper() : QByteArray();
+                    QString refusal;
+                    if (!reqOrigin.isEmpty() && !trustedOrigin && !nullOrigin &&
+                        (mutating || !(asksToWrite.isEmpty() || asksToWrite == "GET" || asksToWrite == "HEAD" || asksToWrite == "OPTIONS"))) {
+                        QByteArray page = reqOrigin.left(200);
+                        for (char& c : page)
+                            if (c < 0x20 || c > 0x7e) c = '?';  // (nothing in it steers the terminal the log is read on)
+                        refusal = QStringLiteral("Refused a change asked for by the page %1: %2. If it is your controller's, give its address as an allowed "
+                                                 "controller (Reference Output; montage-cli st2110 --allow-controller)")
+                                      .arg(QString::fromLatin1(page), refusedBecause(page, pageDomain_));
+                        tellRefused(page, refusal);
+                    }
                     Response r;
                     if (request.size() < 3) {
                         r = errorResponse(400, QStringLiteral("Not an HTTP request"));
@@ -473,7 +650,7 @@ bool Node::start(const NodeOptions& o, QString* error) {
                         // nmos-testing suite) send Origin: null with Content-Type: application/json; browsers must
                         // preflight non-simple JSON/PUT/PATCH/DELETE requests first, and preflight never grants '*' or
                         // 'null' for writes, while simple non-JSON POSTs from sandboxed iframes fail the JSON check.
-                        r = errorResponse(403, QStringLiteral("Cross-origin write refused"));
+                        r = errorResponse(403, refusal.isEmpty() ? QStringLiteral("Cross-origin write refused") : refusal);
                     } else {
                         r = handle(method, QUrl::fromPercentEncoding(request.value(1)), body);
                     }
@@ -510,7 +687,7 @@ bool Node::start(const NodeOptions& o, QString* error) {
                         return;
                     }
                 }
-            });
+            };
         }
     };
     for (QTcpServer* server : {server_, here_})

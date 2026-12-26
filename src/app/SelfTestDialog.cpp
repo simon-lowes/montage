@@ -273,8 +273,8 @@ void SelfTestDialog::playNext() {
     player_->setProject(p, p.activeSequence);
     warm_ = playing_ = false;
     shown_ = 0;
-    connect(player_, &PlaybackController::frameRendered, this, [this] {
-        if (playing_) ++shown_;
+    connect(player_, &PlaybackController::frameRendered, this, [this](const QImage&, FrameTime t) {
+        if (playing_) shown_ += t > 0;  // (not the one it is parked on)
         else warm_ = true;
     });
     clock_.start();

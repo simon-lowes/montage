@@ -195,6 +195,15 @@ if [ -n "$problems" ]; then
   exit 1
 fi
 
+# The C library the folder needs at least: the newest version any file in it asks for (AppRun says so on an older one).
+glibc=$(find "$USR" -type f | while read -r f; do
+  if is_elf "$f"; then readelf -V --wide "$f" 2> /dev/null | sed -n 's/.*Name: GLIBC_\([0-9]*\.[0-9]*\).*/\1/p'; fi
+done | sort -Vu | tail -1)
+[ -n "$glibc" ] || { echo "No glibc version found in the folder's programs" >&2; exit 1; }
+mkdir -p "$USR/share/montage"
+echo "$glibc" > "$USR/share/montage/glibc"
+echo "Needs glibc $glibc"
+
 # The AppImage's own files: AppRun, the desktop entry and the icon at the top of the folder.
 cp packaging/linux/AppRun "$OUT/AppRun"
 chmod +x "$OUT/AppRun"

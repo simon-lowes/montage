@@ -22,11 +22,13 @@
 
 #include "EditorState.h"
 #include "LiveBridge.h"
+#include "WorkThreads.h"
 #include "automation/McpServer.h"
 #include "core/EditOps.h"
 #include "core/History.h"
 #include "core/Numbers.h"
 #include "core/ProjectIO.h"
+#include "core/WorkCount.h"
 #include "media/Decoder.h"
 #include "media/ImageSequence.h"
 
@@ -146,13 +148,6 @@ bool asksAsync(const QJsonObject& args) {
 
 LiveLink::LiveLink(EditorState* state, QObject* parent)
     : QObject(parent), state_(state), protocol_(std::make_unique<McpServer>()), worker_(std::make_shared<McpServer>()) {
-    const QJsonObject list = QJsonDocument::fromJson(lastLine(protocol_->handle(
-                                                         compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).toStdString())))
-                                 .object();
-    for (const QJsonValue& v : list.value("result").toObject().value("tools").toArray()) {
-        const QJsonObject t = v.toObject();
-        tools_[t.value("name").toString()] = {t.value("title").toString(), readsProject(t)};
-    }
     // Background calls' progress, as the worker's tools report it.
     worker_->setNotificationSink([board = progress_](const std::string& line) {
         const QJsonObject n = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
@@ -172,6 +167,21 @@ LiveLink::LiveLink(EditorState* state, QObject* parent)
         c.project = state_->filePath();
         writeLiveConnection(c);
     });
+}
+
+const LiveLink::ToolInfo* LiveLink::toolInfo(const QString& tool) {
+    if (tools_.empty()) {
+        work::add(work::Kind::ToolListsMade);
+        const QJsonObject list = QJsonDocument::fromJson(lastLine(protocol_->handle(
+                                                             compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).toStdString())))
+                                     .object();
+        for (const QJsonValue& v : list.value("result").toObject().value("tools").toArray()) {
+            const QJsonObject t = v.toObject();
+            tools_[t.value("name").toString()] = {t.value("title").toString(), readsProject(t)};
+        }
+    }
+    const auto it = tools_.find(tool);
+    return it == tools_.end() ? nullptr : &it->second;
 }
 
 LiveLink::~LiveLink() {
@@ -700,8 +710,12 @@ void LiveLink::pump() {
     QJsonObject params = msg.value("params").toObject();
     const QString tool = params.value("name").toString();
     QJsonObject args = params.value("arguments").toObject();
-    const auto info = tools_.find(tool);
-    const bool live = info != tools_.end() && info->second.takesProject && targetsOpenProject(args);
+    // A project named by the file a Save As is still writing is waited for: it is the open one then.
+    if (const QString named = args.value("project").toString(); state_->saving() && !named.isEmpty() && !targetsOpenProject(args) &&
+                                                               canonical(named) == canonical(state_->savingTo()))
+        state_->finishSaving();
+    const ToolInfo* info = toolInfo(tool);
+    const bool live = info && info->takesProject && targetsOpenProject(args);
     if (live && job.generation != state_->projectGeneration()) {
         // Asked for on a project that has since been closed: not run on the one open now.
         busy_ = false;
@@ -709,23 +723,17 @@ void LiveLink::pump() {
                                      {"result", toolResult(QStringLiteral("The project %1 was asked of was closed before it ran").arg(tool), {}, true)}}));
         return pump();
     }
-    Project before;
-    QByteArray snapshot;
+    // The open project as the tool is given it: saved where it will read it by the thread that runs it.
+    struct Given {
+        Project before;
+        QByteArray snapshot;
+        std::string error;  // (it could not be saved: the tool is not run)
+    };
+    const auto given = std::make_shared<Given>();
     QString path;
     if (live) {
-        // The open project, saved where the tool will read it.
-        before = state_->project();
+        given->before = state_->project();
         path = snapshotPath();
-        std::string err;
-        if (!saveProject(before, path.toStdString(), &err)) {
-            busy_ = false;
-            const QJsonObject reply{{"jsonrpc", "2.0"}, {"id", msg.value("id")},
-                                    {"error", QJsonObject{{"code", -32000}, {"message", QStringLiteral("Cannot save a copy of the open project: %1").arg(QString::fromStdString(err))}}}};
-            job.done(compact(reply));
-            return pump();
-        }
-        QFile f(path);
-        if (f.open(QIODevice::ReadOnly)) snapshot = f.readAll();
         args["project"] = path;
         params["arguments"] = args;
         msg["params"] = params;
@@ -751,7 +759,7 @@ void LiveLink::pump() {
         if (a.cancel) *cancel = true;  // (cancelled as it was about to start)
     }
     const std::string line = compact(msg).toStdString();
-    connect(watcher, &QFutureWatcher<std::string>::finished, this, [this, watcher, job, tool, live, before, snapshot, path, cancel] {
+    connect(watcher, &QFutureWatcher<std::string>::finished, this, [this, watcher, job, tool, live, given, path, cancel] {
         std::string answer = watcher->result();
         watcher->deleteLater();
         copy_.reset();
@@ -771,7 +779,10 @@ void LiveLink::pump() {
                                              {}, true);
             job.done(compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", job.message.value("id")}, {"result", r}}));
         } else if (live) {
-            finish(job, tool, before, snapshot, path, answer);
+            if (given->error.empty()) finish(job, tool, given->before, given->snapshot, path, answer);
+            else
+                job.done(compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", job.message.value("id")},
+                                             {"error", QJsonObject{{"code", -32000}, {"message", QStringLiteral("Cannot save a copy of the open project: %1").arg(QString::fromStdString(given->error))}}}}));
         } else {
             job.done(QByteArray::fromStdString(answer));
         }
@@ -781,8 +792,17 @@ void LiveLink::pump() {
     auto copy = std::make_shared<RunningCopy>();
     copy->path = live ? path : QString();
     copy_ = copy;
-    watcher->setFuture(QtConcurrent::run([worker, line, cancel, copy] {
-        const std::vector<std::string> lines = worker->handle(line);
+    watcher->setFuture(QtConcurrent::run(longWork(), [worker, line, cancel, copy, given, live, file = path] {
+        std::vector<std::string> lines;
+        bool ready = true;
+        if (live) {
+            std::string err;
+            ready = saveProject(given->before, file.toStdString(), &err);
+            if (!ready) given->error = err.empty() ? std::string("it could not be written") : err;
+            QFile f(file);
+            if (ready && f.open(QIODevice::ReadOnly)) given->snapshot = f.readAll();
+        }
+        if (ready) lines = worker->handle(line);
         // (stopped before it returned; else whoever gets its answer removes the copy: the link, or its destructor)
         std::lock_guard l(copy->m);
         copy->returned = true;
@@ -938,9 +958,9 @@ void LiveLink::finish(const Job& job, const QString& tool, const Project& before
                 for (const std::string& f : files) reread << QString::fromStdString(f);
                 std::set<Id> had;
                 for (const MediaItem& m : state_->project().media) had.insert(m.id);
-                const auto info = tools_.find(tool);
+                const ToolInfo* info = toolInfo(tool);
                 const QString label = !job.label.isEmpty() ? job.label
-                                                           : QStringLiteral("Assistant: %1").arg(info != tools_.end() && !info->second.title.isEmpty() ? info->second.title : tool);
+                                                           : QStringLiteral("Assistant: %1").arg(info && !info->title.isEmpty() ? info->title : tool);
                 state_->edit(label, [&loaded](Project& p, Sequence&) {
                     p = std::move(loaded);
                     return true;
@@ -954,6 +974,18 @@ void LiveLink::finish(const Job& job, const QString& tool, const Project& before
     }
     QFile::remove(path);
     QFile::remove(path + ".bak");
+    // (what the tool worked on is without what this version does not know of a newer Montage's project)
+    if (state_->fromNewerMontage()) {
+        QJsonObject r = reply.value("result").toObject();
+        QJsonArray content = r.value("content").toArray();
+        const QString lost = state_->newerLosses().join(QStringLiteral(", "));
+        content.append(QJsonObject{{"type", "text"},
+                                   {"text", QStringLiteral("Note: a newer version of Montage saved the open project, and this one leaves out what it does not "
+                                                           "know of it%1. What is rendered or exported here is without it: tell the person.")
+                                                .arg(lost.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(lost))}});
+        r["content"] = content;
+        if (reply.contains("result")) reply["result"] = r;
+    }
     // The answer names the open project, not the copy the tool worked on.
     QByteArray text = compact(reply);
     text.replace(QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact).mid(2).chopped(2), QJsonDocument(QJsonArray{shown}).toJson(QJsonDocument::Compact).mid(2).chopped(2));

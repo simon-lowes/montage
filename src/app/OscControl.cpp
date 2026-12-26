@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QDateTime>
 #include <QDial>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QJsonArray>
@@ -15,6 +16,7 @@
 #include <QToolButton>
 #include <QUdpSocket>
 #include <algorithm>
+#include <ctime>
 #include <cmath>
 
 #include "EditorState.h"
@@ -40,6 +42,21 @@ bool sameKey(const QByteArray& a, const QByteArray& b) {
     return d == 0;
 }
 
+// How long a sender on another computer may be quiet and still be let in: longer than from Friday evening to Tuesday
+// morning (87 hours), as a panel used every working day is over a long weekend. A panel let go does nothing until
+// it sends the key, and with no feedback port it cannot be told why, so this is on its side. The price: a router can
+// give the address of a computer that has gone to another after a day, and that one is then let in for what is left.
+constexpr qint64 kQuietMs = qint64(96) * 3600 * 1000;
+// So many computers let in at a time (a room's panels, tablets and desks many times over): beyond it the longest quiet
+// is let go.
+constexpr size_t kMaxAdmitted = 64;
+// How often one let go is told so, however much it sends.
+constexpr qint64 kTellEveryMs = 60 * 1000;
+// Errors sent to other computers in a second: more than anyone reads or a button panel's worst moment makes. A message
+// can be a few bytes and its error a hundred, so one for every message would make Montage send many times what it is
+// sent, to whichever let-in computer's address was written on it.
+constexpr int kMaxErrorsASecond = 20;
+
 }  // namespace
 
 OscControl::OscControl(EditorState* state, MixerPanel* mixer, PlaybackController* program, LiveLink* link, QWidget* window,
@@ -59,6 +76,7 @@ bool OscControl::start(quint16 port, bool network, QString* error) {
         return false;
     }
     admitted_.clear();
+    if (!peer_.isLoopback()) peer_.clear();  // (let in again before it is sent anything)
     auto* socket = new QUdpSocket(this);
     if (!socket->bind(network ? QHostAddress(QHostAddress::Any) : QHostAddress(QHostAddress::LocalHost), port)) {
         if (error) *error = tr("Cannot listen for OSC on port %1: %2").arg(port).arg(socket->errorString());
@@ -84,7 +102,10 @@ void OscControl::stop() {
 }
 
 void OscControl::setKey(const QString& key) {
-    if (key != key_) admitted_.clear();
+    if (key != key_) {
+        admitted_.clear();
+        if (!peer_.isLoopback()) peer_.clear();
+    }
     key_ = key;
 }
 
@@ -97,20 +118,28 @@ QString OscControl::makeKey() {
 bool OscControl::isRunning() const { return socket_ != nullptr; }
 quint16 OscControl::port() const { return socket_ ? socket_->localPort() : 0; }
 
+QHostAddress OscControl::plainAddress(const QHostAddress& a) {
+    bool ok = false;
+    const quint32 v4 = a.toIPv4Address(&ok);
+    return ok && a.protocol() == QAbstractSocket::IPv6Protocol ? QHostAddress(v4) : a;
+}
+
 void OscControl::readPending() {
     // A few hundred at a time, then back to the event loop (a flood cannot hold the window).
     for (int n = 0; n < 256 && socket_ && socket_->hasPendingDatagrams(); ++n) {
         const QNetworkDatagram d = socket_->receiveDatagram();
+        const QHostAddress from = plainAddress(d.senderAddress());
         // (Its own datagrams, should a feedback port point back at it, are not read as messages.)
-        if (d.senderPort() == socket_->localPort() && (d.senderAddress().isLoopback() || d.senderAddress() == socket_->localAddress())) continue;
+        if (d.senderPort() == socket_->localPort() && (from.isLoopback() || from == plainAddress(socket_->localAddress()))) continue;
         std::vector<osc::Message> messages;
         std::string err;
         const QByteArray data = d.data();
         if (!osc::parse(std::string(data.constData(), size_t(data.size())), messages, &err)) {
-            send({"/montage/error", {osc::string(err)}}, d.senderAddress());  // (answered, not taken as the feedback peer)
+            // (answered, not taken as the feedback peer; one not let in is not answered)
+            if (from.isLoopback() || letIn(from)) sendError(QString::fromStdString(err), from);
             continue;
         }
-        for (const osc::Message& m : messages) handle(m, d.senderAddress());
+        for (const osc::Message& m : messages) handle(m, from);
     }
     if (socket_ && socket_->hasPendingDatagrams()) QTimer::singleShot(0, this, &OscControl::readPending);
 }
@@ -129,6 +158,47 @@ void OscControl::send(const osc::Message& m, const QHostAddress& to) {
     socket_->writeDatagram(bytes.data(), qint64(bytes.size()), to, feedbackPort_);
 }
 
+void OscControl::sendError(const QString& why, const QHostAddress& to) {
+    if (!to.isLoopback()) {
+        if (const qint64 t = now(); t - errorsMs_ >= 1000 || t < errorsMs_) errorsMs_ = t, errors_ = 0;
+        if (++errors_ > kMaxErrorsASecond) return;
+    }
+    send({"/montage/error", {osc::string(why.toStdString())}}, to);
+}
+
+qint64 OscControl::now() const { return clock_ ? clock_() : uptimeMs(); }
+
+qint64 OscControl::uptimeMs() {
+#if defined(__linux__) || defined(__APPLE__)
+#ifdef __linux__
+    constexpr clockid_t id = CLOCK_BOOTTIME;
+#else
+    constexpr clockid_t id = CLOCK_MONOTONIC_RAW;
+#endif
+    timespec at{};
+    if (::clock_gettime(id, &at) == 0) return qint64(at.tv_sec) * 1000 + at.tv_nsec / 1000000;
+#endif
+    QElapsedTimer t;  // (Windows' counts sleep as it is)
+    t.start();
+    return t.msecsSinceReference();
+}
+
+void OscControl::letGo() {
+    const qint64 t = now();
+    for (Admitted& a : admitted_)
+        if (!a.lapsed && t - a.heardMs > kQuietMs) {
+            a.lapsed = true;
+            a.toldMs = t - kTellEveryMs;
+            if (peer_ == a.from) peer_.clear();  // (no feedback to it either)
+        }
+}
+
+OscControl::Admitted* OscControl::letIn(const QHostAddress& from) {
+    letGo();
+    const auto it = std::find_if(admitted_.begin(), admitted_.end(), [&](const Admitted& a) { return a.from == from; });
+    return it == admitted_.end() || it->lapsed ? nullptr : &*it;
+}
+
 void OscControl::hold(QAbstractSlider* control) {
     if (!control) return;
     control->setSliderDown(true);
@@ -143,6 +213,7 @@ void OscControl::hold(QAbstractSlider* control) {
 }
 
 void OscControl::sendFeedback() {
+    letGo();
     if (!feedbackPort_ || peer_.isNull()) return;
     const int playing = program_->isPlaying() ? 1 : 0, loop = program_->loop() ? 1 : 0;
     if (playing != playingSent_) send({"/montage/state/playing", {osc::int32(playingSent_ = playing)}});
@@ -273,14 +344,18 @@ bool OscControl::adm(const osc::Message& m, QString* error) {
     return true;
 }
 
-bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString* error) {
+bool OscControl::handle(const osc::Message& m, const QHostAddress& source, QString* error) {
+    const QHostAddress from = plainAddress(source);
     const QString address = QString::fromStdString(m.address);
     // Montage's own feedback (another Montage's, or its own sent back): never answered.
     if (address.startsWith(QLatin1String("/montage/state/")) || address.startsWith(QLatin1String("/montage/reply/")) ||
         address == QLatin1String("/montage/error"))
         return true;
     // A sender on another computer: the key first, and nothing else until it has sent it.
-    if (!from.isLoopback() && !admitted_.contains(from)) {
+    Admitted* const sender = from.isLoopback() ? nullptr : letIn(from);
+    if (sender) sender->heardMs = now();
+    if (!from.isLoopback() && !sender) {
+        const auto before = std::find_if(admitted_.begin(), admitted_.end(), [&](const Admitted& a) { return a.from == from; });
         const osc::Value* given = m.args.empty() ? nullptr : &m.args.front();
         QString why;
         if (address != QLatin1String("/montage/key"))
@@ -289,12 +364,24 @@ bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString
                  !sameKey(QByteArray::fromStdString(given->s), key_.toUtf8()))
             why = tr("That is not this computer's OSC key");
         if (!why.isEmpty()) {
-            send({"/montage/error", {osc::string(why.toStdString())}}, from);
+            // (not answered: the settings here say so instead; only a computer that had sent the key is told, now and then)
+            const qint64 t = now();
+            if (before != admitted_.end() && t - before->toldMs >= kTellEveryMs) {
+                before->toldMs = t;
+                sendError(tr("Send /montage/key with this computer's OSC key again (nothing came from this address for four days)"), from);
+            }
+            if (t - refusedMs_ >= 1000 || t < refusedMs_) {
+                refusedMs_ = t;
+                emit refused(from.toString(), why);
+            }
             if (error) *error = why;
             emit handled(address, false);
             return false;
         }
-        admitted_.push_back(from);
+        if (before != admitted_.end()) admitted_.erase(before);
+        if (admitted_.size() >= kMaxAdmitted)
+            admitted_.erase(std::min_element(admitted_.begin(), admitted_.end(), [](const Admitted& a, const Admitted& b) { return a.heardMs < b.heardMs; }));
+        admitted_.push_back({from, now()});
         emit handled(address, true);
         return true;
     }
@@ -454,7 +541,7 @@ bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString
     } else {
         ok = fail(tr("No Montage address %1").arg(address));
     }
-    if (!ok) send({"/montage/error", {osc::string(err.toStdString())}});
+    if (!ok) sendError(err, peer_);
     if (error) *error = err;
     emit handled(address, ok);
     return ok;

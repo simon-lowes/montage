@@ -18,8 +18,10 @@
 #include <thread>
 #include <utility>
 
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
+#include "media/Decoder.h"
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -289,21 +291,65 @@ struct Merger {
     }
 
     // Whether the lists' places say which item is which: not when either side's list has a base item at another place (one
-    // was taken out before it, or put in). Only of keyframes and other items that have a place of their own: a list of
-    // plain numbers or of points is a value, of as many parts as it has.
+    // was taken out before it, or put in), nor when both changed a marker and one side's may be another marker altogether
+    // (one taken out, one put in, at the same place in the list). Only of keyframes and other items that have a place of
+    // their own: a list of plain numbers or of points is a value, of as many parts as it has.
     static bool samePlaces(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
-        auto item = [](const QJsonValue& v) {
-            if (v.isObject()) return true;
-            const QJsonArray a = v.toArray();
-            return std::any_of(a.begin(), a.end(), [](const QJsonValue& e) { return e.isString(); });
-        };
         for (const QJsonArray* side : {&l, &t})
             for (qsizetype i = 0; i < side->size(); ++i) {
-                if (!item(side->at(i)) || side->at(i) == b.at(i)) continue;
+                if (!isItem(side->at(i)) || side->at(i) == b.at(i)) continue;
+                // (one edited as well as moved is known by what it still has of its own)
+                const int own = alike(side->at(i), b.at(i));
                 for (qsizetype j = 0; j < b.size(); ++j)
-                    if (j != i && side->at(i) == b.at(j)) return false;
+                    if (j != i && (side->at(i) == b.at(j) || (alike(side->at(i), b.at(j)) > own && sameOne(side->at(i), b.at(j))))) return false;
             }
+        for (qsizetype i = 0; i < b.size(); ++i) {
+            if (l.at(i) == b.at(i) || t.at(i) == b.at(i) || l.at(i) == t.at(i) || !b.at(i).toObject().contains("t")) continue;
+            for (const QJsonValue& v : {l.at(i), t.at(i)})
+                if (!sameTime(v, b.at(i)) && !onlyMoved(v, b.at(i))) return false;
+        }
         return true;
+    }
+    static bool isItem(const QJsonValue& v) {
+        if (v.isObject()) return true;
+        const QJsonArray a = v.toArray();
+        return std::any_of(a.begin(), a.end(), [](const QJsonValue& e) { return e.isString(); });
+    }
+    // How many of its settings `v` has as `w` has them.
+    static int alike(const QJsonValue& v, const QJsonValue& w) {
+        int n = 0;
+        if (v.isObject() && w.isObject()) {
+            const QJsonObject a = v.toObject(), c = w.toObject();
+            for (auto it = a.begin(); it != a.end(); ++it) n += c.contains(it.key()) && c.value(it.key()) == it.value();
+        } else if (v.isArray() && w.isArray()) {
+            const QJsonArray a = v.toArray(), c = w.toArray();
+            for (qsizetype i = 0; i < std::min(a.size(), c.size()); ++i) n += a.at(i) == c.at(i);
+        }
+        return n;
+    }
+    // Whether both are at one time: a marker's, or a keyframe's (its time first).
+    static bool sameTime(const QJsonValue& v, const QJsonValue& w) {
+        if (v.isArray() && w.isArray()) return v.toArray().at(0) == w.toArray().at(0);
+        const QJsonObject a = v.toObject(), c = w.toObject();
+        return a.contains("t") && a.value("t") == c.value("t") && a.value("sub") == c.value("sub");
+    }
+    // Whether `v` is `w` at another time, with nothing else changed. (A marker without a name or a comment taken out and
+    // another such put in cannot be told from one moved: it is taken for that.)
+    static bool onlyMoved(const QJsonValue& v, const QJsonValue& w) {
+        QJsonObject a = v.toObject(), c = w.toObject();
+        for (const char* k : {"t", "sub"}) {
+            a.remove(QLatin1String(k));
+            c.remove(QLatin1String(k));
+        }
+        return a == c;
+    }
+    // Whether `v` can be `w` edited: a marker or a keyframe at the same time still, or a marker with its name still.
+    static bool sameOne(const QJsonValue& v, const QJsonValue& w) {
+        if (v.isArray() && w.isArray()) return v.toArray().at(0) == w.toArray().at(0);  // (a keyframe: its time first)
+        const QJsonObject a = v.toObject(), c = w.toObject();
+        if (!a.contains("t") || !c.contains("t") || a.value("t") == c.value("t")) return true;
+        const QString name = a.value("name").toString();
+        return !name.isEmpty() && name == c.value("name").toString();
     }
     // Items with a time stay in its order, where the colourist's were.
     static QJsonArray inTime(const QJsonArray& r, const QJsonArray& t) {
@@ -382,13 +428,38 @@ struct Merger {
                     left.removeAt(j);
                     break;
                 }
-        for (const QJsonValue& gone : left)  // (in the base, not the client's: taken out)
-            for (qsizetype j = 0; j < r.size(); ++j)
-                if (r.at(j) == gone) {
-                    r.removeAt(j);
-                    ++out.kept;
-                    break;
-                }
+        std::vector<QJsonValue> changed;  // the base's that the client's list no longer has, nor the colourist's as they were
+        for (const QJsonValue& gone : left) {  // (in the base, not the client's: taken out, or edited)
+            qsizetype j = 0;
+            while (j < r.size() && r.at(j) != gone) ++j;
+            if (j == r.size()) {
+                changed.push_back(gone);
+                continue;
+            }
+            r.removeAt(j);
+            ++out.kept;
+        }
+        // One that the colourist changed too: the client's own (its edit is added below, or it took the item out) in
+        // place of the colourist's, and said so, as for items with ids. Only the one at the same time still, and not one
+        // that is as much another item of the base at that time: a name says nothing (many markers are named alike), and
+        // one taken for it by mistake would be gone from the client's project for good. One the colourist moved as well
+        // stays beside the client's.
+        for (const QJsonValue& gone : changed) {
+            qsizetype best = -1;
+            for (qsizetype j = 0; j < r.size(); ++j) {
+                const QJsonValue v = r.at(j);
+                if (!isItem(v) || b.contains(v) || l.contains(v) || !sameTime(v, gone)) continue;
+                const int own = alike(v, gone);
+                if (std::any_of(b.begin(), b.end(), [&](const QJsonValue& w) { return w != gone && sameTime(v, w) && alike(v, w) >= own; })) continue;
+                if (best < 0 || alike(v, gone) > alike(r.at(best), gone)) best = j;
+            }
+            if (best < 0) continue;
+            where.push_back(label(r.at(best), best));
+            out.overridden.push_back(path());
+            where.pop_back();
+            r.removeAt(best);
+            ++out.kept;
+        }
         for (qsizetype i = 0; i < l.size(); ++i) {
             if (!added[size_t(i)]) continue;
             r.insert(after(r, l, i, [](const QJsonValue& a, const QJsonValue& c) { return a == c; }), l.at(i));
@@ -490,7 +561,7 @@ bool mergeClientProject(const std::string& base, Project mine, const std::string
     return true;
 }
 
-void keepLocalMedia(const Project& local, Project& received) {
+std::set<Id> keepLocalMedia(const Project& local, Project& received) {
     // (the same media: its id, and the same kind, size and length, so an unrelated item that happens to share an id is
     // not shown in its place)
     auto same = [](const MediaItem& a, const MediaItem& b) {
@@ -498,15 +569,63 @@ void keepLocalMedia(const Project& local, Project& received) {
                (a.duration <= 0 || b.duration <= 0 || std::fabs(a.duration - b.duration) < 0.5);
     };
     // (a network share's path from the colourist is not opened here: on Windows that would sign in to it)
-    auto onShare = [](const std::string& path) { return path.starts_with("\\\\") || path.starts_with("//"); };
+    auto onShare = [](const std::string& path) { return path.find_first_not_of("\\/") >= 2; };
+    std::set<Id> kept;
     for (MediaItem& m : received.media) {
         if (const MediaItem* l = local.findMedia(m.id); l && same(*l, m)) {
             m.path = l->path;
             m.proxyPath = l->proxyPath;
+            if (!received.stereoChecked) m.stereo = l->stereo;  // (the colourist's Montage does not know of it)
+            if (local.footageToLookAt.count(m.id)) received.footageToLookAt.insert(m.id);
+            else received.footageToLookAt.erase(m.id);
+            kept.insert(m.id);
             continue;
         }
         if (onShare(m.path)) m.path.clear();
         if (onShare(m.proxyPath)) m.proxyPath.clear();
+    }
+    return kept;
+}
+
+void readFootageAsSent(Project& received, const std::set<Id>& kept, FootageSeen& seen) {
+    if (received.footageChecked && received.chromaChecked && received.stereoChecked) return;
+    // (what an item is read as depends on what it is, and on what the project says is settled)
+    const std::string settled = std::to_string(int(received.footageChecked) + 2 * int(received.chromaChecked) + 4 * int(received.stereoChecked));
+    auto keyOf = [&](const MediaItem& m) {
+        return settled + '\n' + std::to_string(m.id) + '\n' + std::to_string(m.subclipOf) + '\n' + m.stereo + '\n' + m.colorSpace + '\n' +
+               std::to_string(m.width) + 'x' + std::to_string(m.height) + '\n' + m.path;
+    };
+    // The items as sent, the client's own files set aside so that nothing is said of them; all are when every other is
+    // known from before.
+    std::vector<std::string> keys(received.media.size()), aside(received.media.size());
+    bool known = true;
+    for (size_t i = 0; i < received.media.size(); ++i) {
+        MediaItem& m = received.media[i];
+        if (kept.count(m.id)) {
+            aside[i] = std::exchange(m.path, {});
+        } else {
+            keys[i] = keyOf(m);
+            known = known && seen.count(keys[i]);
+        }
+    }
+    if (known)
+        for (MediaItem& m : received.media) m.path.clear();
+    checkStereoMedia(received);
+    for (size_t i = 0; i < received.media.size(); ++i) {
+        MediaItem& m = received.media[i];
+        if (kept.count(m.id)) {
+            m.path = std::move(aside[i]);
+            continue;
+        }
+        const FootageAsSent& f =
+            seen.try_emplace(keys[i], FootageAsSent{m.path, m.stereo, m.colorSpace, m.width, m.height, received.footageToLookAt.count(m.id) > 0}).first->second;
+        m.path = f.path;
+        m.stereo = f.stereo;
+        m.colorSpace = f.colorSpace;
+        m.width = f.width;
+        m.height = f.height;
+        if (f.toLookAt) received.footageToLookAt.insert(m.id);
+        else received.footageToLookAt.erase(m.id);
     }
 }
 
@@ -815,6 +934,7 @@ struct GradeClient::Impl {
     QJsonObject doc;
     uint64_t rev = 0;
     bool haveDoc = false, changed = false;
+    ProjectOrigin origin;  // of the first project from a newer Montage (takeProject's, on its caller's thread)
     ViewState view;
     std::string compareHash;
     bool haveView = false;
@@ -991,6 +1111,7 @@ bool GradeClient::start(const GradeSettings& settings, std::string* error) {
     output::parseStreamAddress(settings.address, scheme, d.host, d.port);
     d.settings = settings;
     d.stopping = false;
+    d.origin = ProjectOrigin();
     {
         std::lock_guard lock(d.m);
         d.status = Status{};
@@ -1026,21 +1147,33 @@ bool GradeClient::running() const {
     return d_->running;
 }
 
-bool GradeClient::takeProject(Project& out, uint64_t* revision, std::string* error) {
+bool GradeClient::takeProject(Project& out, uint64_t* revision, std::string* error, ProjectOrigin* origin) {
     QByteArray json;
     uint64_t rev = 0;
+    bool newer = false;
     {
         std::lock_guard lock(d_->m);
         if (!d_->changed || !d_->haveDoc) return false;
         d_->changed = false;
         json = compact(d_->doc);
         rev = d_->rev;
+        newer = projectLevelIsNewer(d_->doc.value("version").toInt(), d_->doc.value("level").toInt());
     }
     Project p;
-    if (!projectFromJson(json.toStdString(), p, error)) return false;
+    if (!projectFromJson(json.toStdString(), p, error, {}, origin ? NewerProject::Read : NewerProject::Refuse)) return false;
+    if (origin) {
+        // (what it holds that this build does not know is worked out once, not for each change that comes)
+        if (newer && !d_->origin.newer) d_->origin = projectOrigin(json.toStdString());
+        *origin = newer ? d_->origin : ProjectOrigin();
+    }
     out = std::move(p);
     if (revision) *revision = rev;
     return true;
+}
+
+bool GradeClient::hasProject() const {
+    std::lock_guard lock(d_->m);
+    return d_->changed && d_->haveDoc;
 }
 
 bool GradeClient::view(ViewState& out, int64_t* ageMs) const {
@@ -1069,6 +1202,13 @@ void GradeClient::sendPointer(const Pointer& p) {
 GradeClient::Status GradeClient::status() const {
     std::lock_guard lock(d_->m);
     return d_->status;
+}
+
+void GradeClient::newerForTest(int level) {
+    std::lock_guard lock(d_->m);
+    d_->doc["level"] = level;
+    d_->doc["futureLibrary"] = QJsonArray{1, 2};
+    d_->changed = true;
 }
 
 void GradeClient::damageForTest() {

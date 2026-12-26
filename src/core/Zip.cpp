@@ -126,8 +126,17 @@ struct Inflater {
                 if (d < 0 || d >= 30) return false;
                 const size_t dist = dbase[d] + size_t(bits(dext[d]));
                 if (error || dist > out.size() || out.size() > limit || len > limit - out.size()) return false;
+                if (dist == 1) {
+                    out.append(len, out.back());
+                    continue;
+                }
+                // (a run longer than its distance repeats what it writes: copied in pieces, each as long as what is there)
                 const size_t from = out.size() - dist;
-                for (size_t k = 0; k < len; ++k) out.push_back(out[from + k]);  // may overlap what it writes
+                for (size_t left = len; left > 0;) {
+                    const size_t n = std::min(left, out.size() - from);
+                    out.append(out, from, n);
+                    left -= n;
+                }
             }
         }
     }

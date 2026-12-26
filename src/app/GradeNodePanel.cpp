@@ -28,6 +28,8 @@
 #include <optional>
 
 #include "EditorState.h"
+#include "FlowLayout.h"
+#include "Language.h"
 #include "Theme.h"
 #include "core/ColorGroups.h"
 #include "core/EditOps.h"
@@ -71,7 +73,7 @@ public:
     GradeNodeCanvas(GradeNodePanel* panel, EditorState* state) : QWidget(panel), panel_(panel), state_(state) {
         setFocusPolicy(Qt::ClickFocus);
         setMouseTracking(true);
-        setMinimumSize(240, 140);
+        setMinimumSize(200, 90);
     }
 
     const GradeGraph* graph() const { return panel_->shownGraph(); }
@@ -299,7 +301,7 @@ protected:
             const QRectF r = toView(box(n.key));
             const auto thumb = panel_->thumbs_.find(n.key);
             const bool hasThumb = thumb != panel_->thumbs_.end() && !thumb->second.isNull();
-            drawBox(r, r.height() - (thumb != panel_->thumbs_.end() ? kThumbH * scale_ : 0), QString::fromStdString(gradeNodeName(n)), sub,
+            drawBox(r, r.height() - (thumb != panel_->thumbs_.end() ? kThumbH * scale_ : 0), language::engineUnlessNamed(n.label, gradeNodeName(n)), sub,
                     n.key == picked || also.count(n.key), n.enabled, tint);
             if (hasThumb) {
                 // (its picture, fitted under the title)
@@ -466,9 +468,8 @@ GradeNodePanel::GradeNodePanel(EditorState* state, QWidget* parent)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* bar = new QWidget(this);
-    auto* h = new QHBoxLayout(bar);
+    auto* h = new FlowLayout(bar, 2);  // (onto further rows when docked narrow)
     h->setContentsMargins(4, 2, 4, 2);
-    h->setSpacing(2);
     auto button = [&](const QString& text, const QString& tip, const char* name) {
         auto* b = new QToolButton(bar);
         b->setText(text);
@@ -512,7 +513,6 @@ GradeNodePanel::GradeNodePanel(EditorState* state, QWidget* parent)
     shared_->setMenu(sharedMenu_);
     shared_->setPopupMode(QToolButton::InstantPopup);
     flatten_ = button(tr("Flatten"), tr("Back to an effect stack: the nodes' effects in the order they ran"), "gradeFlatten");
-    h->addStretch(1);
     v->addWidget(bar);
     canvas_ = new GradeNodeCanvas(this, state_);
     v->addWidget(canvas_, 1);

@@ -173,6 +173,9 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         auto* manager = new ModelManager(grid->parentWidget());
         manager->setObjectName(QStringLiteral("modelManager"));
         grid->addWidget(manager, grid->rowCount(), 0, 1, grid->columnCount() > 0 ? grid->columnCount() : 3);
+        connect(this, &PreferencesDialog::changed, manager, [manager](const QString& key) {
+            if (key == QLatin1String("models/folder") || key == QLatin1String("models/speech")) manager->refresh();
+        });
     }
     for (QGridLayout* grid : grids) grid->setRowStretch(grid->rowCount(), 1);
 
@@ -398,6 +401,8 @@ void PreferencesDialog::refresh() {
     problem_->setVisible(!problem.isEmpty());
     for (const auto& [key, row] : rows_) showRow(key);
     showDismissed();
+    // (models downloaded by a feature's own question since this window was last open)
+    if (auto* manager = findChild<ModelManager*>(QStringLiteral("modelManager"))) manager->refresh();
     search(search_->text());
 }
 

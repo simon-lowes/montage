@@ -27,6 +27,8 @@ needs: keep copies of projects that matter, and report what goes wrong.
   changeable there, and the way to the model manager.
 - The model manager (Edit › Preferences › Models): every optional model with what it is for, its size, licence and
   source; downloads that stop carry on from where they stopped, and say so plainly when the computer is offline.
+- The window fits a laptop's screen in every workspace and language. Controls a panel is too narrow to show are behind
+  the » button at the end of its row.
 - This manual, built in and searchable, opened at the panel you are in with Help › Manual for This Panel (Shift+F1).
 - A Linux package (AppImage) alongside the macOS and Windows ones, with its own FFmpeg built in.
 - Help › About Montage names the build: its commit, date, compiler and build type.
@@ -35,8 +37,10 @@ needs: keep copies of projects that matter, and report what goes wrong.
 
 - **macOS**: a disk image; open it and drag Montage to Applications.
 - **Windows**: an installer.
-- **Linux**: an AppImage for x86_64 (make it executable and run it; it needs the `fuse3` package, or run it with
-  `--appimage-extract-and-run`), and the same files as a `.tar.xz` to unpack anywhere.
+- **Linux**: an AppImage for x86_64 and one for aarch64 (make it executable and run it), and the same files as a
+  `.tar.xz` to unpack anywhere. They need glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, openSUSE Leap 16
+  and newer. Without the `fuse3` package run the AppImage with `--appimage-extract-and-run`: it unpacks itself at each
+  start, which takes a little longer.
 
 Each package carries the licences of everything in it, and the source of what it was built from is published beside it.
 

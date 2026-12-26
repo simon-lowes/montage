@@ -5,6 +5,7 @@
 #include <set>
 
 #include "History.h"
+#include "Interpretation.h"
 
 namespace montage {
 
@@ -38,7 +39,8 @@ Project withoutMarks(Project p) {
     return p;
 }
 
-std::string fileName(const std::string& path) {
+std::string fileName(const std::string& read) {
+    const std::string path = uninterpretedPath(read);
     const size_t slash = path.find_last_of("/\\");
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
@@ -226,7 +228,9 @@ std::vector<VersionDifference> compareProjectVersions(const Project& older, cons
         } else {
             d.change = "Changed";
             if (was->name != m.name) d.details = "renamed: " + was->name + " → " + m.name;
-            if (was->path != m.path)
+            if (uninterpretedPath(was->path) == uninterpretedPath(m.path) && was->path != m.path)
+                d.details += std::string(d.details.empty() ? "" : "; ") + "interpreted differently";
+            else if (was->path != m.path)
                 d.details += std::string(d.details.empty() ? "" : "; ") + "relinked: " + fileName(was->path) + " → " + fileName(m.path);
         }
         out.push_back(d);

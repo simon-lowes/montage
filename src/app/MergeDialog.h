@@ -52,6 +52,7 @@ private:
     MergeBase base_;
     bool haveTheirs_ = false, haveBase_ = false;
     QString theirsPath_, basePath_;
+    QString theirsNewer_;  // their copy was saved by a newer Montage: what is not merged ("" it was not)
     std::map<std::string, MergeSide> choices_;
     MergeResult result_;
     QLabel* theirsLabel_ = nullptr;

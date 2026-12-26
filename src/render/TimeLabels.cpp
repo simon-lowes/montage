@@ -14,6 +14,7 @@
 
 #include "core/History.h"
 #include "core/Numbers.h"
+#include "media/ImageSequence.h"
 #include "render/Dmcvt.h"
 
 namespace montage {
@@ -75,7 +76,7 @@ TimeLabel labelFor(const Sequence& s, const FrameSource& fs, int64_t count, std:
         const auto tape = fs.media->metadata.find("tape");
         l.sourceName = tape != fs.media->metadata.end() && !tape->second.empty() ? tape->second : fs.media->name;
         if (!fs.media->path.empty()) {
-            l.identifier = QFileInfo(QString::fromStdString(fs.media->path)).fileName().toStdString();
+            l.identifier = mediaFileName(fs.media->path);
             l.identifierKind = "FileName";
         }
         if (fs.media->timecode >= 0) {

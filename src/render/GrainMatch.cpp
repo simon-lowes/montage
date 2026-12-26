@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "audio/RoomResponse.h"
+#include "media/FrameTiming.h"
 #include "media/MediaPool.h"
 #include "media/Tracking.h"
 #include "render/ColorSpace.h"
@@ -758,7 +759,7 @@ bool measureClipGrain(const Project& p, const Sequence& s, const Clip& c, const 
                 if (error) *error = "Cancelled";
                 return false;
             }
-            Frame16Ptr f = MediaPool::instance().videoFrame(m->path, (double(k) + 0.25) / mf, 0, 0, true);
+            Frame16Ptr f = MediaPool::instance().videoFrame(m->path, frameMoment(*m, m->path, double(k)), 0, 0, true);
             if (!f) break;
             Image img = toImage(*f);
             convertColor(img, mediaColorSpace(*m), sequenceColorSpace(s));

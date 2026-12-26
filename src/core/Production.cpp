@@ -119,6 +119,7 @@ std::vector<Id> importFromProject(Project& into, const Project& from, const std:
         MediaItem copy = *m;
         copy.id = into.newId();
         media[id] = copy.id;
+        if (from.footageToLookAt.count(id)) into.footageToLookAt.insert(copy.id);
         if (m->subclipOf) copy.subclipOf = bring(m->subclipOf);
         // Its faces were named after the other project's people: here they are still to be grouped.
         if (copy.faces) {

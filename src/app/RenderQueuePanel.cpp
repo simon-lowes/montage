@@ -1,5 +1,6 @@
 #include "RenderQueuePanel.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -14,6 +15,7 @@
 #include <QSpinBox>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QtConcurrent>
 #include <QTreeWidget>
@@ -22,14 +24,22 @@
 #include <algorithm>
 
 #include "DialogJobs.h"
+#include "FlowLayout.h"
 #include "RenderQueue.h"
 #include "Settings.h"
+#include "WorkThreads.h"
 #include "core/Preferences.h"
 #include "render/BackgroundJobs.h"
 #include "render/FarmService.h"
 #include "render/FarmStore.h"
 
 namespace montage {
+
+namespace {
+constexpr const char* kKeyFile = "render-farm-server.key";
+// Settings kept in the Windows registry: QSettings::fileName gives the key's name, not a file's.
+bool isRegistry(const QString& settings) { return settings.startsWith(QLatin1String("\\HKEY_")); }
+}  // namespace
 
 RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidget(parent), queue_(queue) {
     auto* lay = new QVBoxLayout(this);
@@ -49,7 +59,7 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     auto* localLay = new QVBoxLayout(local);
     localLay->setContentsMargins(0, 0, 0, 0);
     localLay->addWidget(list_, 1);
-    auto* row = new QHBoxLayout;
+    auto* row = new FlowLayout;  // (these rows wrap when the panel is docked narrow)
     auto button = [&](const QString& text, const char* name) {
         auto* b = new QPushButton(text, this);
         b->setObjectName(QString::fromLatin1(name));
@@ -64,10 +74,8 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     reveal_ = button(tr("Show File"), "queueReveal");
     send_ = button(tr("Send to Farm"), "queueSendToFarm");
     send_->setToolTip(tr("Send the job to the render farm, for its render nodes, and take it off this queue"));
-    row->addStretch(1);
     localLay->addLayout(row);
-    // (a row of its own: the one above is already the panel's widest)
-    auto* second = new QHBoxLayout;
+    auto* second = new FlowLayout;
     cancel_ = new QPushButton(tr("Cancel Job"), this);
     cancel_->setObjectName(QStringLiteral("queueCancel"));
     cancel_->setToolTip(tr("Stop the picked job (the others go on), or set a waiting one aside"));
@@ -95,7 +103,6 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
         queue_->setAtOnce(v);
     });
     second->addWidget(atOnce_);
-    second->addStretch(1);
     localLay->addLayout(second);
     localLay_ = localLay;
 
@@ -103,8 +110,9 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     auto* farmBox = new QWidget(split);
     auto* farmLay = new QVBoxLayout(farmBox);
     farmLay->setContentsMargins(0, 0, 0, 0);
-    auto* farmRow = new QHBoxLayout;
+    auto* farmRow = new FlowLayout;
     farmLabel_ = new QLabel(farmBox);
+    farmLabel_->setWordWrap(true);
     farmLabel_->setObjectName(QStringLiteral("farmFolder"));
     auto* choose = new QPushButton(tr("Farm Folder…"), farmBox);
     choose->setObjectName(QStringLiteral("farmChoose"));
@@ -117,7 +125,7 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
                           "montage-cli farm-server --database FILE, which prints its address with its key"));
     nodes_ = new QLabel(farmBox);
     nodes_->setObjectName(QStringLiteral("farmNodes"));
-    farmRow->addWidget(farmLabel_, 1);
+    farmLay->addWidget(farmLabel_);
     farmRow->addWidget(nodes_);
     farmRow->addWidget(choose);
     farmRow->addWidget(server);
@@ -133,7 +141,7 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     farmList_->header()->resizeSection(1, 110);
     farmList_->header()->resizeSection(2, 220);
     farmLay->addWidget(farmList_, 1);
-    auto* farmButtons = new QHBoxLayout;
+    auto* farmButtons = new FlowLayout;
     auto farmButton = [&](const QString& text, const char* name) {
         auto* b = new QPushButton(text, farmBox);
         b->setObjectName(QString::fromLatin1(name));
@@ -155,7 +163,6 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     segments_->setValue(std::clamp(appSettings().value(QStringLiteral("renderFarm/segments"), 1).toInt(), 1, 64));
     connect(segments_, &QSpinBox::valueChanged, this, [](int v) { appSettings().setValue(QStringLiteral("renderFarm/segments"), v); });
     farmButtons->addWidget(segments_);
-    farmButtons->addStretch(1);
     farmLay->addLayout(farmButtons);
     split->addWidget(local);
     split->addWidget(farmBox);
@@ -239,15 +246,59 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
             setFarmFolder(kept);
             return;
         }
-        QFile f(farmServerKeyFile());
-        const QByteArray key = f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+        QSettings s = appSettings();
+        // (Every drive looked through once: a farm without a key never has a file.)
+        QStringList drives;
+        const QString searched = QStringLiteral("renderFarm/keySearched");
+        if (isRegistry(s.fileName()) && !s.value(searched, false).toBool()) {
+            for (const QFileInfo& d : QDir::drives()) drives << d.absoluteFilePath();
+        }
+        const QByteArray key = keptFarmServerKey(s.fileName(), QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation), drives);
+        if (!drives.isEmpty() && (key.isEmpty() || QFileInfo::exists(farmServerKeyFile()))) s.setValue(searched, true);
         if (!key.isEmpty()) url.setUserInfo(QString::fromLatin1(key)), kept = url.toString();
     }
     setFarmFolder(kept);
 }
 
 QString RenderQueuePanel::farmServerKeyFile() {
-    return QFileInfo(appSettings().fileName()).dir().filePath(QStringLiteral("render-farm-server.key"));
+    return farmServerKeyFile(appSettings().fileName(), QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+}
+
+QString RenderQueuePanel::farmServerKeyFile(const QString& settings, const QString& config) {
+    return (isRegistry(settings) ? QDir(config) : QFileInfo(settings).dir()).filePath(QString::fromLatin1(kKeyFile));
+}
+
+QByteArray RenderQueuePanel::keptFarmServerKey(const QString& settings, const QString& config, const QStringList& drives) {
+    const QString file = farmServerKeyFile(settings, config);
+    auto read = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+    };
+    if (const QByteArray key = read(file); !key.isEmpty()) return key;
+    if (!isRegistry(settings)) return {};
+    // "\HKEY_CURRENT_USER\Software\Montage\Montage": the folder it was taken to be in, on a drive.
+    QString under = settings;
+    under.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    under = under.section(QLatin1Char('/'), 1, -2);
+    QByteArray key;
+    QDateTime newest;
+    QStringList old;
+    for (const QString& drive : drives) {
+        const QFileInfo fi(QDir(drive).filePath(under + QLatin1Char('/') + QString::fromLatin1(kKeyFile)));
+        const QByteArray k = fi.isFile() ? read(fi.filePath()) : QByteArray();
+        if (k.isEmpty()) continue;
+        old << fi.filePath();
+        if (key.isEmpty() || fi.lastModified() > newest) key = k, newest = fi.lastModified();
+    }
+    // (left where they are if it cannot be moved: it is still the key)
+    if (key.isEmpty() || !writePrivateFile(file.toStdString(), key + '\n', true, true)) return key;
+    for (const QString& drive : drives) {
+        const QString path = QDir(drive).filePath(under + QLatin1Char('/') + QString::fromLatin1(kKeyFile));
+        if (!old.contains(path) || !QFile::remove(path)) continue;
+        // (and the folders made for it, unless they hold something else)
+        for (QString folder = under; !folder.isEmpty() && QDir(drive).rmdir(folder);) folder = folder.section(QLatin1Char('/'), 0, -2);
+    }
+    return key;
 }
 
 void RenderQueuePanel::setFarmFolder(const QString& folder) {
@@ -395,7 +446,7 @@ bool RenderQueuePanel::sendToFarm(int id) {
             refresh();
             refreshFarm();
         });
-        sending->setFuture(QtConcurrent::run([=] {
+        sending->setFuture(QtConcurrent::run(longWork(), [=] {
             std::string err;
             if (submitFarmJob(farm, name, *project, sequence, settings, stems, nullptr, &err, segments)) return std::string();
             return err.empty() ? std::string("The farm server could not be reached") : err;

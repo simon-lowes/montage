@@ -14,6 +14,7 @@
 #include "Settings.h"
 #include "automation/McpServer.h"
 #include "core/ProjectMerge.h"
+#include "core/WorkCount.h"
 #include "media/Decoder.h"
 
 namespace montage {
@@ -126,10 +127,6 @@ AssistantSession::AssistantSession(LiveLink* link, QObject* parent) : QObject(pa
     connect(this, &AssistantSession::said, this, [this](const QString& text) {
         if (runningStep_ >= 0) stepSaid_ = text;
     });
-    // The tools as the agent link offers them: every MCP tool, on the open project.
-    link_->handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", [this](QByteArray answer) {
-        tools_ = QJsonDocument::fromJson(answer).object().value("result").toObject().value("tools").toArray();
-    });
 }
 
 AssistantSession::~AssistantSession() {
@@ -137,15 +134,25 @@ AssistantSession::~AssistantSession() {
     if (reply_) reply_->abort();
 }
 
+const QJsonArray& AssistantSession::offeredTools() const {
+    if (tools_.isEmpty() && link_) {
+        work::add(work::Kind::ToolListsMade);
+        link_->handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", [this](QByteArray answer) {
+            tools_ = QJsonDocument::fromJson(answer).object().value("result").toObject().value("tools").toArray();
+        });
+    }
+    return tools_;
+}
+
 QString AssistantSession::title(const QString& tool) const {
     if (tool == kPlanTool) return tr("Propose a Plan");
-    for (const QJsonValue& v : tools_)
+    for (const QJsonValue& v : offeredTools())
         if (v.toObject().value("name").toString() == tool) return v.toObject().value("title").toString(tool);
     return tool;
 }
 
 bool AssistantSession::readOnlyTool(const QString& tool) const {
-    for (const QJsonValue& v : tools_)
+    for (const QJsonValue& v : offeredTools())
         if (v.toObject().value("name").toString() == tool) return v.toObject().value("annotations").toObject().value("readOnlyHint").toBool(false);
     return false;
 }
@@ -404,7 +411,7 @@ void AssistantSession::request() {
     if (!openai && key.isEmpty()) return done(tr("Add an Anthropic API key in the Assistant's settings, or set ANTHROPIC_API_KEY"));
     QJsonObject body{{"model", config_.effectiveModel()}, {"max_tokens", config_.maxTokens}};
     QJsonArray tools;
-    QJsonArray offered = tools_;
+    QJsonArray offered = offeredTools();
     const bool planning = planMode_ && runningStep_ < 0;
     if (planning) offered.append(planToolJson());
     const QString system = planning ? QString::fromLatin1(kSystem) + QString::fromLatin1(kPlanSystem) : QString::fromLatin1(kSystem);

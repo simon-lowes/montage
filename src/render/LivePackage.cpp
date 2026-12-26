@@ -39,12 +39,18 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <io.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "core/Captions.h"
 #include "core/Cea708.h"
 #include "core/Surround.h"
 #include "media/Loudness.h"
+#include "media/ThreadScheduling.h"
 #include "render/Ac3.h"
 #include "render/ImageSubtitles.h"
 #include "render/LiveShots.h"
@@ -628,7 +634,9 @@ struct LivePackager::State {
             }
             av_dict_set(&opts, r.rung.codec == "libx264" ? "x264-params" : "x265-params", params.c_str(), 0);
         }
+        KeepThreadScheduling keep;  // (SVT-AV1 would leave this thread real-time)
         const int rc = avcodec_open2(e, codec, &opts);
+        keep.restore();
         av_dict_free(&opts);
         if (rc < 0) return fail("Cannot open the " + r.rung.codec + " encoder: " + averr(rc));
         return true;
@@ -2313,6 +2321,73 @@ bool resolveInOriginRoot(const QString& rootDir, const QString& rel, QString* fu
     return true;
 }
 
+#ifdef _WIN32
+// Where an open file or folder really is, the links on the way to it followed ("" where its drive cannot say it in the
+// form `kind`: some RAM disks and network drives have no drive letter to give).
+std::wstring finalPath(HANDLE h, DWORD kind) {
+    std::wstring path(size_t(MAX_PATH) + 1, L'\0');
+    DWORD n = GetFinalPathNameByHandleW(h, path.data(), DWORD(path.size()), kind);
+    if (n >= path.size()) {
+        path.resize(size_t(n) + 1);
+        n = GetFinalPathNameByHandleW(h, path.data(), DWORD(path.size()), kind);
+    }
+    if (n == 0 || n >= path.size()) return {};
+    path.resize(n);
+    return path;
+}
+
+// Whether the open `file` is inside the folder `rootDir`, wherever the names it was opened by led.
+bool isInFolder(HANDLE file, const QString& rootDir) {
+    const HANDLE folder = CreateFileW(QDir::toNativeSeparators(rootDir).toStdWString().c_str(), FILE_READ_ATTRIBUTES,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (folder == INVALID_HANDLE_VALUE) return false;
+    bool inside = true;  // (a drive that says neither where the file is nor where the folder is: served as it always was)
+    for (const DWORD kind : {DWORD(VOLUME_NAME_DOS), DWORD(VOLUME_NAME_NT)}) {
+        std::wstring at = finalPath(folder, kind);
+        const std::wstring is = finalPath(file, kind);
+        if (at.empty() || is.empty()) continue;
+        if (at.back() != L'\\') at += L'\\';
+        inside = is.size() > at.size() && CompareStringOrdinal(is.c_str(), int(at.size()), at.c_str(), int(at.size()), TRUE) == CSTR_EQUAL;
+        break;
+    }
+    CloseHandle(folder);
+    return inside;
+}
+#endif
+
+// Opens `rel` inside `rootDir` to read, going down from the folder a name at a time and following no link: what was a
+// file when it was looked at (resolveInOriginRoot) may be a link to somewhere else by now, put there by anything that
+// can write in the folder, and what a link leads to is not the package's to serve. `f` is named by its path already.
+bool openInOrigin(QFile& f, const QString& rootDir, const QString& rel) {
+#ifdef _WIN32
+    // (A file is opened there by its whole path, and any user may put a link to a folder, a junction, in one of its
+    // folders' places: where what was opened really is gets asked before any of it is read.)
+    (void)rel;
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const intptr_t file = _get_osfhandle(f.handle());
+    if (file != -1 && isInFolder(reinterpret_cast<HANDLE>(file), rootDir)) return true;
+    f.close();
+    return false;
+#else
+    int at = ::open(QFile::encodeName(rootDir).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const QStringList parts = rel.split(QLatin1Char('/'));
+    for (qsizetype i = 0; i < parts.size() && at >= 0; ++i) {
+        // (a pipe or a device put there is opened without waiting for its other end, and refused below)
+        const int kind = i + 1 < parts.size() ? O_DIRECTORY : O_NONBLOCK;
+        const int next = ::openat(at, QFile::encodeName(parts[i]).constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | kind);
+        ::close(at);
+        at = next;
+    }
+    if (at < 0) return false;
+    struct stat is {};
+    if (::fstat(at, &is) != 0 || !S_ISREG(is.st_mode) || !f.open(at, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+        ::close(at);
+        return false;
+    }
+    return true;
+#endif
+}
+
 }  // namespace
 
 struct LiveOrigin::State {
@@ -2412,17 +2487,19 @@ struct LiveOrigin::State {
         QByteArray text;
     };
     std::map<QString, Text> texts;
-    bool textOf(QFile& f, QByteArray& text) {
+    bool open(QFile& f, const Request& r) const { return openInOrigin(f, QString::fromStdString(folder), r.rel); }
+    bool textOf(const Request& r, const QFile& f, QByteArray& text) {
         const QFileInfo fi(f);
         const qint64 size = fi.size(), modified = fi.lastModified().toMSecsSinceEpoch();
         Text& t = texts[fi.absoluteFilePath()];
         // (read again too when it had changed just before it was read: a second change in the same tick of the
         // file's clock would keep its size and time)
         if (t.size != size || t.modified != modified || t.readAt - t.modified < 50) {
-            if (!f.open(QIODevice::ReadOnly)) return false;
+            // (through a QFile of its own: one opened by its handle no longer knows its name, and `f` is asked for it again)
+            QFile now(f.fileName());
+            if (!open(now, r)) return false;
             t.readAt = QDateTime::currentMSecsSinceEpoch();
-            t.text = f.readAll();
-            f.close();
+            t.text = now.readAll();
             // (what was seen before the reading: a change while it is read is read again next time)
             t.size = size, t.modified = modified;
         }
@@ -2440,7 +2517,7 @@ struct LiveOrigin::State {
             return false;
         }
         QByteArray text;
-        if (!textOf(f, text)) return false;
+        if (!textOf(r, f, text)) return false;
         r.seenSize = size, r.seenModified = modified, r.seenAt = Clock::now();
         // (held for three target durations at most)
         r.holdFor = targetDuration(text) * 3;
@@ -2550,7 +2627,7 @@ struct LiveOrigin::State {
             if (grows && (!resolvedExists || QFileInfo(f).size() <= r.sent)) return;  // (nothing new yet)
             const qint64 most = room(r);
             if (most <= 0) return;  // (its client has yet to take what it was sent)
-            if (resolvedExists && f.open(QIODevice::ReadOnly) && f.size() > r.sent && f.seek(r.sent)) {
+            if (resolvedExists && open(f, r) && f.size() > r.sent && f.seek(r.sent)) {
                 const QByteArray more = f.read(std::min(f.size() - r.sent, most));
                 if (!more.isEmpty()) {
                     send(r, QByteArray::number(qlonglong(more.size()), 16) + "\r\n" + more + "\r\n");
@@ -2569,7 +2646,7 @@ struct LiveOrigin::State {
             // finished at the length promised: the connection is let go.
             const qint64 most = std::min(room(r), r.length - r.sent);
             if (most <= 0) return;
-            const QByteArray more = resolvedExists && f.open(QIODevice::ReadOnly) && f.seek(r.sent) ? f.read(most) : QByteArray();
+            const QByteArray more = resolvedExists && open(f, r) && f.seek(r.sent) ? f.read(most) : QByteArray();
             if (more.isEmpty()) return drop(r);
             send(r, more);
             r.sent += more.size();
@@ -2585,7 +2662,7 @@ struct LiveOrigin::State {
             // (a delta update: the playlist as it is when it can be answered, its old segments skipped)
             if (r.msn >= 0 && !playlistCanAnswer(r, f)) return;
             QByteArray text;
-            if (!textOf(f, text)) {
+            if (!textOf(r, f, text)) {
                 if (after(r, waitSeconds)) answer(r, 404, "text/plain", "Not found");
                 return;
             }
@@ -2600,7 +2677,7 @@ struct LiveOrigin::State {
         }
         const bool listing = r.rel.endsWith(".mpd") || r.rel.endsWith(".m3u8");
         QByteArray body;
-        if (listing ? !textOf(f, body) : !f.open(QIODevice::ReadOnly)) {
+        if (listing ? !textOf(r, f, body) : !open(f, r)) {
             if (after(r, waitSeconds)) answer(r, 404, "text/plain", "Not found");
             return;
         }

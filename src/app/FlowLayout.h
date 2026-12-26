@@ -12,6 +12,11 @@ public:
     ~FlowLayout() override;
 
     void addItem(QLayoutItem* item) override;
+    void addPair(QWidget* label, QWidget* field);  // kept on the same row
+    // Each row's widgets share its whole width, wider than they need by their stretch, and the rows the height (a
+    // panel of large parts beside each other, which go under each other when it is docked narrow).
+    // `wants`: the width it is given, where there is that much, before the rest is shared.
+    void addFilling(QWidget* w, int stretch, int wants = 0);
     int count() const override { return int(items_.size()); }
     QLayoutItem* itemAt(int index) const override { return items_.value(index); }
     QLayoutItem* takeAt(int index) override;
@@ -24,8 +29,10 @@ public:
 
 private:
     int arrange(const QRect& rect, bool measureOnly) const;
+    int fill(const QRect& area, bool measureOnly) const;
     int gap(QStyle::PixelMetric metric) const;
 
     QList<QLayoutItem*> items_;
+    QList<int> stretch_, wants_;  // of those added with addFilling (all or none)
     int spacing_;
 };

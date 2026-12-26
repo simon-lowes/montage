@@ -139,7 +139,7 @@ std::vector<EffectInfo> buildCatalog() {
                      pct("opacity", "Opacity", 0, 100, 100),
                      boolean("flip_h", "Flip Horizontal"),
                      boolean("flip_v", "Flip Vertical"),
-                     choice("fit", "Fit", {"Fit", "Fill", "Stretch", "None (1:1)"}, 0),
+                     choice("fit", "Fit", {"Fit", "Fill Frame", "Stretch", "None (1:1)"}, 0),
                      // Motion blur through a shutter (degrees of a sequence frame, centred on the frame unless the phase
                      // moves it): the layer drawn at its transform at each sample time and the mean kept; samples
                      // adaptive (0) from how far a corner moves, or 2 to 64.
@@ -192,7 +192,7 @@ std::vector<EffectInfo> buildCatalog() {
     c.push_back({"composite_mask", "Mask", EffectCategory::VideoFilter, "Composite",
                  {choice("matte", "Mask Input", {"Alpha", "Luma", "Inverted Alpha", "Inverted Luma"}, 0)}, {}});
     c.back().hidden = true;
-    c.push_back({"composite_track", "Track", EffectCategory::VideoFilter, "Composite",
+    c.push_back({"composite_track", "Tracker", EffectCategory::VideoFilter, "Composite",
                  {choice("follow", "Follow", {"Position", "Position and Scale", "Position, Scale and Rotation", "Corner Pin", "Surface Track"}, 2),
                   num("reference", "Reference Frame", -1000000, 1000000, 0, 1)},
                  {}});
@@ -1046,7 +1046,7 @@ std::vector<EffectInfo> buildCatalog() {
                   pct("feedback", "Feedback", -95, 95, 30), pct("spread", "Stereo Spread", 0, 100, 50), pct("mix", "Mix", 0, 100, 50)},
                  {}});
     c.push_back({"tremolo", "Tremolo / Auto-Pan", EffectCategory::AudioFilter, "Modulation",
-                 {choice("mode", "Mode", {"Tremolo", "Auto-Pan"}, 0), choice("shape", "Shape", {"Sine", "Triangle", "Square"}, 0),
+                 {choice("mode", "Mode", {"Tremolo", "Auto-Pan"}, 0), choice("shape", "Shape", {"Sine", "Triangle", "Square Wave"}, 0),
                   num("rate", "Rate (Hz)", 0.05, 20, 5, 0.01), pct("depth", "Depth", 0, 100, 50)},
                  {}});
     c.push_back({"saturation", "Saturation", EffectCategory::AudioFilter, "Distortion",
@@ -1093,7 +1093,7 @@ std::vector<EffectInfo> buildCatalog() {
             return ps;
         };
         c.push_back({"wave_warp", "Wave Warp", EffectCategory::VideoFilter, "Distort",
-                     {choice("shape", "Wave Type", {"Sine", "Triangle", "Square"}, 0), num("height", "Wave Height (px)", -500, 500, 10, 0.5),
+                     {choice("shape", "Wave Type", {"Sine", "Triangle", "Square Wave"}, 0), num("height", "Wave Height (px)", -500, 500, 10, 0.5),
                       num("width", "Wave Width (px)", 1, 4000, 40, 1), angle("direction", "Direction", 0), angle("phase", "Phase", 0),
                       num("speed", "Speed (° per frame)", -180, 180, 0, 0.5)},
                      {}});
@@ -1212,7 +1212,7 @@ std::vector<EffectInfo> buildCatalog() {
                      {}});
         c.push_back({"scratch_removal", "Scratch Removal", EffectCategory::VideoFilter, "Repair",
                      {pct("sensitivity", "Sensitivity", 0, 100, 50), num("width", "Widest Scratch (px)", 1, 32, 4, 1),
-                      choice("polarity", "Scratches", {"Dark and Light", "Dark", "Light"}, 0),
+                      choice("polarity", "Scratches", {"Dark and Light", "Dark Only", "Light Only"}, 0),
                       boolean("follow", "Follow Slanting Scratches", true), boolean("show", "Show Detected")},
                      {}});
         // With Follow the Planar Track, the mask and source as they are on the track's reference frame are carried by the
@@ -1796,7 +1796,7 @@ bool needsDepth(const Effect& e, FrameTime t) {
 
 const std::vector<HdrZone>& hdrZones() {
     static const std::vector<HdrZone> zones{{"black", "Black", -4, 2, true},          {"dark", "Dark", -2.5, 1.5, true},
-                                            {"shadow", "Shadow", -1, 1.5, true},      {"light", "Light", 1, 1.5, false},
+                                            {"shadow", "Shadow", -1, 1.5, true},      {"light", "Lights", 1, 1.5, false},
                                             {"highlight", "Highlight", 2, 1.5, false}, {"specular", "Specular", 3.5, 1.5, false}};
     return zones;
 }

@@ -73,6 +73,9 @@ BweResult bandwidthPlanFor(const AudioBuffer& in, double cutoff = 0);
 // more) has its W cleaned and the same change, frequency by frequency, made to
 // its other channels, so its directions hold (with Pitch Shift: the channels in
 // pairs). With `keep`, work started without blocking is never cancelled to make room (someone polls for it).
+// Where another file it needs could not be read whole (another sound of an elastic group, the file's own tracks), what
+// was made without it is given and that file noted (media/MediaPool.h UnreadFootage). It is made again after a while, and
+// at once for a blocking caller when what there is was made in the background.
 AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& source, const std::vector<const Effect*>& effects,
                             bool blocking, bool keep = false);
 // Number of cleanups still running in the background.
@@ -86,6 +89,8 @@ struct CleanupProgress {
 CleanupProgress cleanupProgress();
 // Forgets the cleaned copies that left an effect out for want of its model, so they are made again (after a download).
 void retryCleanupsMissingModels();
+// Those made while a file they need could not be read whole are made again when next asked for (an export begins).
+void retryUnreadCleanups();
 // (Tests: Azimuth on every channel holds at most `samples` of a file's tracks, 0 for its own budget; and how many it
 // read of the last file it lined up, or tried to.)
 void setAzimuthTrackBudgetForTesting(size_t samples);

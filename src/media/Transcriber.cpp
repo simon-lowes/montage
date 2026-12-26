@@ -26,14 +26,22 @@ namespace montage {
 
 const std::vector<WhisperModel>& whisperModels() {
     static const std::vector<WhisperModel> models = {
-        {"tiny.en", "Tiny (English, fastest)", 77704715, true},
-        {"base.en", "Base (English)", 147964211, true},
-        {"small.en", "Small (English, accurate)", 487614201, true},
-        {"tiny", "Tiny (99 languages)", 77691713, false},
-        {"base", "Base (99 languages)", 147951465, false},
-        {"small", "Small (99 languages)", 487601967, false},
-        {"large-v3-turbo-q5_0", "Large v3 Turbo, compact (99 languages, best quality per size)", 574041195, false},
-        {"large-v3-turbo", "Large v3 Turbo (99 languages, most accurate)", 1624555275, false},
+        {"tiny.en", "Tiny (English, fastest)", 77704715, true,
+         "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f"},
+        {"base.en", "Base (English)", 147964211, true,
+         "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"},
+        {"small.en", "Small (English, accurate)", 487614201, true,
+         "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"},
+        {"tiny", "Tiny (99 languages)", 77691713, false,
+         "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"},
+        {"base", "Base (99 languages)", 147951465, false,
+         "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"},
+        {"small", "Small (99 languages)", 487601967, false,
+         "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"},
+        {"large-v3-turbo-q5_0", "Large v3 Turbo, compact (99 languages, best quality per size)", 574041195, false,
+         "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"},
+        {"large-v3-turbo", "Large v3 Turbo (99 languages, most accurate)", 1624555275, false,
+         "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"},
     };
     return models;
 }
@@ -49,7 +57,11 @@ std::string whisperModelPath(const std::string& nameOrPath) {
     if (QFileInfo::exists(QString::fromStdString(nameOrPath)) && QFileInfo(QString::fromStdString(nameOrPath)).isFile())
         return nameOrPath;
     const QString file = QString::fromStdString(whisperModelsDirectory()) + "/ggml-" + QString::fromStdString(nameOrPath) + ".bin";
-    return QFileInfo::exists(file) ? file.toStdString() : std::string();
+    const auto& models = whisperModels();
+    const auto known = std::find_if(models.begin(), models.end(), [&](const WhisperModel& m) { return m.name == nameOrPath; });
+    if (const QFileInfo fi(file); fi.exists() && (known == models.end() || fi.size() >= known->bytes)) return file.toStdString();
+    if (const ModelPack& pack = transcriptionModel(); nameOrPath == "base" && pack.installed()) return pack.path(pack.files[0]);
+    return {};
 }
 
 std::string whisperModelUrl(const std::string& name) {
@@ -59,6 +71,24 @@ std::string whisperModelUrl(const std::string& name) {
     if (const QString chosen = prefs::text(QStringLiteral("models/speechDownloads")); !chosen.isEmpty()) base = chosen.toStdString();
     if (!base.empty() && base.back() == '/') base.pop_back();
     return base + "/ggml-" + name + ".bin";
+}
+
+std::vector<ModelPack> whisperModelPacks() {
+    std::vector<ModelPack> out;
+    for (const WhisperModel& m : whisperModels()) {
+        ModelPack p;
+        p.id = "whisper-" + m.name;
+        p.title = m.label + " speech model";
+        p.licence = "MIT";
+        p.sharedFolder = whisperModelsDirectory;
+        p.mirror = [] { return prefs::text(QStringLiteral("models/speechDownloads")).toStdString(); };
+        // (whisper.cpp's repository at one revision, the files the Transcribe dialog fetches)
+        p.files = {{"ggml-" + m.name + ".bin",
+                    "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-" + m.name + ".bin",
+                    m.sha256, m.bytes}};
+        out.push_back(std::move(p));
+    }
+    return out;
 }
 
 const ModelPack& transcriptionModel() {
@@ -155,13 +185,6 @@ bool transcriberAvailable() {
 #else
     return false;
 #endif
-}
-
-bool isWhisperModelFile(const std::string& path) {
-    QFile f(QString::fromStdString(path));
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    const QByteArray magic = f.read(4);
-    return magic == QByteArray("lmgg", 4);  // GGML_FILE_MAGIC 0x67676d6c, little-endian
 }
 
 #ifndef MONTAGE_WITH_WHISPER

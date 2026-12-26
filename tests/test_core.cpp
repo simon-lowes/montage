@@ -781,6 +781,29 @@ private slots:
         }
     }
 
+    void graphicsTemplateChoicesKeepOldNames() {
+        // A choice of a template's field is given by its name, in English; a name the choice had before is still taken.
+        Project p = makeDefaultProject();
+        Sequence g;
+        g.id = p.newId();
+        g.videoTracks.resize(1);
+        g.videoTracks[0].id = p.newId();
+        Clip c;
+        c.id = p.newId();
+        c.duration = 30;
+        c.generator = makeEffect(p, "title");
+        const Effect wave = makeEffect(p, "wave_warp"), scratches = makeEffect(p, "scratch_removal");
+        c.effects = {wave, scratches};
+        g.videoTracks[0].clips.push_back(c);
+        const auto shape = fieldFor(g, c.id, wave.id, "shape"), polarity = fieldFor(g, c.id, scratches.id, "polarity");
+        QVERIFY(shape && polarity);
+        std::string v;
+        for (const char* name : {"Square Wave", "square"}) QVERIFY(normalizeFieldValue(p, g, *shape, name, v) && v == "2");
+        for (const char* name : {"Dark Only", "Dark"}) QVERIFY(normalizeFieldValue(p, g, *polarity, name, v) && v == "1");
+        for (const char* name : {"Light Only", "light"}) QVERIFY(normalizeFieldValue(p, g, *polarity, name, v) && v == "2");
+        QVERIFY(!normalizeFieldValue(p, g, *shape, "dark", v));
+    }
+
     void graphicsTemplateEdges() {
         // Names a template can be kept under: never ".", "..", hidden, or cut short by Windows.
         QCOMPARE(graphicsTemplateFolderName("."), std::string("Graphic"));
@@ -1087,6 +1110,21 @@ private slots:
             std::string part;
             QVERIFY(!inflateRaw(reinterpret_cast<const uint8_t*>(raw.constData()), size_t(raw.size() / 2), part));
         }
+        // Runs that repeat what they write, at every short distance and some long ones, ending anywhere; and never more than
+        // the limit, wherever in a run it falls.
+        for (int distance = 1; distance < 700; distance += distance < 270 ? 1 : 61) {
+            QByteArray data = noise.left(distance);
+            while (data.size() < 1500 + distance) data += data.at(data.size() - distance);
+            const QByteArray raw = deflate(data, 9);
+            auto unpack = [&raw](std::string& out, size_t limit) {
+                return inflateRaw(reinterpret_cast<const uint8_t*>(raw.constData()), size_t(raw.size()), out, 0, limit);
+            };
+            std::string out = "before", cut;
+            QVERIFY(unpack(out, size_t(data.size())));
+            QCOMPARE(QByteArray::fromStdString(out), "before" + data);
+            QVERIFY(!unpack(cut, size_t(data.size() - 1)));
+            QVERIFY(cut.size() < size_t(data.size()) && data.startsWith(QByteArray::fromStdString(cut)));
+        }
         QCOMPARE(crc32("123456789", 9), 0xCBF43926u);
 
         // A zip with a stored and a deflated entry, laid out by hand.
@@ -1209,6 +1247,51 @@ private slots:
         Project q;
         QVERIFY(projectFromJson(projectToJson(p), q));
         QCOMPARE(q.active()->captionTracks, p.active()->captionTracks);
+    }
+
+    void largeProjectsTextIsTheSame() {
+        // Phase 27 #7. From a thousand clips on, a project's text is made a track at a time on several threads and put
+        // together: it must be the text the whole makes at once (four spaces a level, keys in order), hold every track
+        // in its own place, and read back as the same project, with files named from the project's folder; also when
+        // something in the project happens to read as the mark a track's place is kept by.
+        Project p = makeDefaultProject();
+        MediaItem sound;
+        sound.id = p.newId();
+        sound.kind = MediaKind::Audio;
+        sound.name = "door \"slam\"\n.wav";
+        sound.path = "/films/reel/sounds/door.wav";
+        sound.hasAudio = true;
+        sound.duration = 10;
+        p.media.push_back(sound);
+        Sequence& s = *p.active();
+        while (s.audioTracks.size() < 5) s.audioTracks.push_back(s.audioTracks.front()), s.audioTracks.back().id = p.newId(), s.audioTracks.back().clips.clear();
+        SamplerSlot pad;
+        pad.sounds.push_back({"/films/reel/sounds/pad.wav"});
+        s.audioTracks[2].sampler.pads.push_back(pad);
+        for (int k = 0; k < 1500; ++k) {
+            Clip c = k % 3 ? makeClip(p, sound, TrackKind::Audio, s) : makeGeneratorClip(p, "color", 24);
+            c.start = k * 30;
+            c.duration = 24;
+            c.name = "Ünïcode " + std::to_string(k) + "\n\\\"";
+            c.effects.push_back(makeEffect(p, k % 3 ? "limiter" : "color_correct"));
+            c.effects.back().params.begin()->second.keys = {Keyframe{0, 0.1}, Keyframe{12, 1.0 / 3.0}};
+            (k % 3 ? s.audioTracks[size_t(k) % 4] : s.videoTracks[0]).clips.push_back(c);  // (the last left empty)
+        }
+        for (const char* name : {"Reel", "\x01track 0\x01"}) {
+            p.name = name;
+            const std::string text = projectToJson(p, "/films/reel/reel.montage");
+            const QByteArray bytes = QByteArray::fromStdString(text);
+            QCOMPARE(QJsonDocument::fromJson(bytes).toJson(QJsonDocument::Indented), bytes);
+            QCOMPARE(bytes.count("\\u0001track"), qsizetype(p.name == "Reel" ? 0 : 1));
+            QVERIFY(bytes.contains("\"relPath\": \"sounds/door.wav\"") && bytes.contains("\"relPath\": \"sounds/pad.wav\""));
+            Project back;
+            QVERIFY(projectFromJson(text, back, nullptr, "/films/reel/reel.montage"));
+            QCOMPARE(back.active()->videoTracks.size(), s.videoTracks.size());
+            QCOMPARE(back.active()->audioTracks.size(), s.audioTracks.size());
+            for (size_t t = 0; t < s.videoTracks.size(); ++t) QVERIFY(back.active()->videoTracks[t] == s.videoTracks[t]);
+            for (size_t t = 0; t < s.audioTracks.size(); ++t) QVERIFY(back.active()->audioTracks[t] == s.audioTracks[t]);
+            QCOMPARE(projectToJson(back, "/films/reel/reel.montage"), text);
+        }
     }
 
     void captionsWithControlCharacters() {
@@ -4143,6 +4226,105 @@ private slots:
         }
     }
 
+    void exportsAskWhereToWriteInOneWay() {
+        // Review of 2754dae: exports added one by one asked, or did not, before a newer Montage's project went out without
+        // what this one does not know of it. Whatever writes something of the open project asks where through
+        // exportFileName or exportFolder (app/ExportPath.h), which put that question first; any other file dialog of the
+        // window that asks where to write is here, by its title, as writing nothing of the project or asking otherwise.
+        const std::set<QString> others{
+            // the application's own files, and where it keeps or finds things
+            "Export Keyboard Layout", "Save Settings", "Choose a Folder", "Save Script", "Save Self-Test Report", "Add Plugin Folder",
+            "Add a Folder of Sounds", "Render Farm Folder", "New Production: Choose or Make Its Folder (on the Shared Drive)", "Open Production",
+            // files made of other files, not of the project: recordings, copies of cards, converted folders, reports on a file
+            "Record Into", "Live Package Folder", "Folder to Encode From", "Folder to Encode Into", "Card to Offload", "Copy To",
+            "Folder for the shots", "Repaired File", "Save the Residual LUT", "Put the KDMs In", "Save SDP Files", "Media Drive",
+            "Export Picture",  // (a still of the gallery, as it was grabbed)
+            // read, not written
+            "Search Folder for Media", "Verify a Folder Against Its ASC MHL Hash List", "The Earlier IMF Package", "Watch Folder", "Import IMF Package",
+            "Attach Proxies From Folder", "Returns Folder",
+            "Save Project",    // (a copy of this version's own, which Save As says)
+            "Save the video",  // (Simple mode's, a dialog of its own: SimpleExportButton asks mayExport)
+        };
+        const QRegularExpression call(QStringLiteral("QFileDialog::(?:getSaveFileName|getSaveFileUrl|getExistingDirectory|getExistingDirectoryUrl)\\(|QFileDialog \\w+\\(|new QFileDialog\\(")),
+            title(QStringLiteral("tr\\(\"((?:[^\"\\\\]|\\\\.)*)\""));
+        const QDir app(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/app"));
+        QStringList round;
+        int seen = 0;
+        for (const QString& name : app.entryList({"*.cpp", "*.h"}, QDir::Files)) {
+            if (name == QLatin1String("ExportPath.h")) continue;
+            QFile f(app.filePath(name));
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(name));
+            const QString text = QString::fromUtf8(f.readAll());
+            for (auto it = call.globalMatch(text); it.hasNext();) {
+                const qsizetype at = it.next().capturedEnd();
+                const QString asks = title.match(text.mid(at, 400)).captured(1);
+                ++seen;
+                if (!others.count(asks)) round << QStringLiteral("%1 line %2, \"%3\"").arg(name).arg(text.left(at).count('\n') + 1).arg(asks);
+            }
+        }
+        QVERIFY(seen > 10);
+        QVERIFY2(round.isEmpty(), qPrintable("Asks where to write without the question about a newer version's project: " + round.join("; ") +
+                                             ". Use exportFileName or exportFolder (app/ExportPath.h), or, when nothing of the project is written, add its title here"));
+    }
+
+    void projectKeysHaveTheirLevel() {
+        // Everything a project file may hold (the keys its writers name, those of a media path's interpretation, and the
+        // effects with their settings) is in tests/data/project-keys.txt with the level its first builds had, none past
+        // this build's: a project holding something an earlier build would drop then says it is newer than that build.
+        // (Phase 27 wrote six things a level-26 build dropped, and its projects still said 26.) The writers' names are
+        // taken from the sources, so a key counts before any project here uses it.
+        //
+        // For a new one: raise kProjectLevel (core/ProjectCompat.h) unless this phase already has, then run this test with
+        // MONTAGE_WRITE_PROJECT_KEYS=<that level>, which adds what is missing.
+        std::set<QString> now;
+        // The same name may be a new key in another place, so each is under the function that writes it.
+        const QRegularExpression function(QStringLiteral("^(?:static |inline )?[A-Za-z_][\\w:<>*& ]*?[ *&](\\w+)\\(")),
+            name(QStringLiteral("\"([A-Za-z_]\\w*)(?:=[^\"]*)?\"")), comment(QStringLiteral("//.*$"));
+        for (const char* file : {"ProjectIO.cpp", "Interpretation.cpp", "StoredAnalysis.cpp", "Transcript.cpp", "VisualIndex.cpp"}) {
+            QFile f(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/core/") + file);
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), file);
+            QString in;
+            for (QString line : QString::fromUtf8(f.readAll()).split('\n')) {
+                if (line.startsWith('#')) continue;
+                line.remove(comment);
+                if (const auto m = function.match(line); m.hasMatch()) in = m.captured(1);
+                // (what reads a project names what it reads; only what is written counts)
+                if (in.contains(QLatin1String("From")) || in.startsWith(QLatin1String("parse")) || in.startsWith(QLatin1String("load"))) continue;
+                for (auto it = name.globalMatch(line); it.hasNext();) now.insert(in + '.' + it.next().captured(1));
+            }
+        }
+        for (const char* key : {"projectToObject.footageReading", "sequenceToJson.colorSpaceChosen", "interpretedPath.orient", "clipToJson.effects"})
+            QVERIFY2(now.count(key), key);
+        for (const EffectInfo& e : effectCatalog()) {
+            if (e.type.find(':') != std::string::npos) continue;  // (an installed plug-in's)
+            const QString type = "effect " + QString::fromStdString(e.type);
+            now.insert(type);
+            for (const ParamInfo& q : e.params) now.insert(type + '.' + QString::fromStdString(q.name));
+            for (const StringParamInfo& q : e.strings) now.insert(type + '.' + QString::fromStdString(q.name));
+        }
+        QFile list(QStringLiteral(MONTAGE_TEST_DATA_DIR "/project-keys.txt"));
+        std::map<QString, int> known;
+        if (list.open(QIODevice::ReadOnly | QIODevice::Text))
+            for (const QString& line : QString::fromUtf8(list.readAll()).split('\n', Qt::SkipEmptyParts))
+                if (!line.startsWith('#')) known[line.section(' ', 1)] = line.section(' ', 0, 0).toInt();
+        list.close();
+        if (const int level = qEnvironmentVariableIntValue("MONTAGE_WRITE_PROJECT_KEYS"); level > 0) {
+            for (const QString& key : now) known.try_emplace(key, level);
+            QVERIFY(list.open(QIODevice::WriteOnly | QIODevice::Text));
+            list.write("# What a project file may hold and the level it came with (test_core projectKeysHaveTheirLevel; core/ProjectCompat.h).\n");
+            for (const auto& [key, at] : known) list.write(QStringLiteral("%1 %2\n").arg(at).arg(key).toUtf8());
+            list.close();
+        }
+        QStringList missing;
+        for (const QString& key : now)
+            if (!known.count(key)) missing << key;
+        QVERIFY2(missing.isEmpty(), qPrintable("New in project files, and no level given for: " + missing.join(", ") +
+                                               ". An earlier build would drop it: raise kProjectLevel, and see this test's comment"));
+        int most = 0;
+        for (const auto& [key, at] : known) most = std::max(most, at);
+        QVERIFY2(most <= kProjectLevel, qPrintable(QStringLiteral("project-keys.txt has keys of level %1, and kProjectLevel is %2").arg(most).arg(kProjectLevel)));
+    }
+
     void newerProjectOpensReadOnly() {
         // A project this build writes says its level, and is not taken for a newer one.
         QTemporaryDir dir;
@@ -4186,10 +4368,17 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(newer);
         }
-        // It opens, holding what this build knows of it: the clip plays as before.
+        // What reads a project without saying it can tell the person is refused it, whatever it was to do with it
+        // (nightly 25 Dec: it was rendered, merged and imported without what this build does not know, and nothing said).
         Project read;
         std::string why;
-        QVERIFY2(loadProject(path.toStdString(), read, &why), why.c_str());
+        QVERIFY(!loadProject(path.toStdString(), read, &why));
+        QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("newer version of Montage")), why.c_str());
+        why.clear();
+        QVERIFY(!projectFromJson(newer.toStdString(), read, &why) && !why.empty());
+        // It opens where that is asked for, holding what this build knows of it: the clip plays as before.
+        why.clear();
+        QVERIFY2(loadProject(path.toStdString(), read, &why, NewerProject::Read), why.c_str());
         QCOMPARE(read.active()->videoTracks[0].clips.size(), size_t(1));
         QCOMPARE(read.active()->videoTracks[0].clips[0].generator.type, std::string("color"));
         // It is known to be newer, and what this build would lose of it is named, each where it is.
@@ -4199,6 +4388,9 @@ private slots:
         QCOMPARE(o.level, kProjectLevel + 1);
         const std::vector<std::string> lost = {"clips › lightField", "futureLibrary", "sequences › depthGrid"};
         QCOMPARE(o.unknown, lost);
+        QCOMPARE(unknownText(o), std::string("clips › lightField, futureLibrary, sequences › depthGrid"));
+        QCOMPARE(unknownText(o, 1), std::string("clips › lightField and 2 more"));
+        QCOMPARE(projectFileOrigin(path.toStdString()).unknown, lost);
         // It is not written over (nothing in it is lost), and the file stays as it was.
         QVERIFY(!saveProject(read, path.toStdString(), &why));
         QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("newer version")), why.c_str());
@@ -4234,6 +4426,46 @@ private slots:
         }
         QVERIFY(!projectFileIsNewer(other.toStdString()) && !projectFileIsNewer(dir.filePath("none.montage").toStdString()));
         QVERIFY(saveProject(read, other.toStdString()));
+
+        // Nightly 25 Dec: a long project is known by its two ends, not read whole before every save (it is written each
+        // second or so while it is worked on). Its level counts, however far in, and so does its version, at the end.
+        Project large = read;
+        for (int i = 0; i < 30000; ++i) {
+            Marker m;
+            m.t = i;
+            m.name = "Marker " + std::to_string(i);
+            m.comment = "\\n    \"level\": 99999, \"version\": 99999";
+            large.active()->markers.push_back(m);
+        }
+        const QString longFile = dir.filePath("long.montage");
+        QVERIFY(saveProject(large, longFile.toStdString()));
+        QVERIFY(QFileInfo(longFile).size() > (4 << 20));
+#ifdef __linux__
+        auto bytesRead = [] {
+            QFile io("/proc/self/io");
+            if (!io.open(QIODevice::ReadOnly)) return -1ll;
+            const QByteArray line = io.readLine();
+            return line.startsWith("rchar: ") ? line.mid(7).trimmed().toLongLong() : -1ll;
+        };
+        const long long before = bytesRead();
+        QVERIFY(!projectFileIsNewer(longFile.toStdString()));
+        if (before >= 0) QVERIFY2(bytesRead() - before < (1 << 20), qPrintable(QString::number(bytesRead() - before)));
+#endif
+        QFile whole(longFile);
+        QVERIFY(whole.open(QIODevice::ReadOnly));
+        const QByteArray text = whole.readAll();
+        whole.close();
+        const QByteArray level = "\n    \"level\": " + QByteArray::number(kProjectLevel), version = "\n    \"version\": " + QByteArray::number(kProjectFormatVersion);
+        QVERIFY(text.count(level) == 1 && text.count(version) == 1);
+        const QByteArray far = "\n    \"glossary\": \"" + QByteArray(300000, 'x') + "\"," + level;
+        for (const auto& [was, is, newer] : {std::tuple{level, "\n    \"level\": " + QByteArray::number(kProjectLevel + 1), true},
+                                             std::tuple{version, "\n    \"version\": " + QByteArray::number(kProjectFormatVersion + 1), true},
+                                             std::tuple{level, far, false}, std::tuple{level, QByteArray(far + "0"), true}}) {
+            QVERIFY(whole.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            whole.write(QByteArray(text).replace(was, is));
+            whole.close();
+            QCOMPARE(projectFileIsNewer(longFile.toStdString()), newer);
+        }
     }
 
     void storedAnalysisForCopiesAndRelinks() {
@@ -6654,6 +6886,57 @@ private slots:
             Project back;
             QVERIFY(projectFromJson(saved, back));
             QCOMPARE(projectToJson(back), saved);
+        }
+        // Nightly 25 Dec: and for the effects of the grades put aside and of the trim passes, which kept the ids they had
+        // where they were copied: showing the other grade then put two effects of one id in the project.
+        {
+            Project q = makeDefaultProject();
+            Sequence& qs = *q.active();
+            Clip title = makeGeneratorClip(q, "title", 10);
+            const Id first = title.id;
+            title.effects = {makeEffect(q, "color_correct")};
+            QVERIFY(edit::overwrite(q, qs, {TrackKind::Video, 0}, title).ok);
+            QVERIFY(edit::addGradeVersion(q, qs, first, "Warm", false).ok);
+            QVERIFY(edit::addGradeVersion(q, qs, first, "Cold", false).ok);
+            qs.videoTracks[0].clips[0].trims["hdr"] = makeEffect(q, "trim");
+            const auto copied = edit::copyClips(qs, {first});
+            const SequenceRange range = edit::copySequenceClips(qs, {first});
+            QVERIFY(edit::pasteClips(q, qs, copied, 100, false).ok);
+            QVERIFY(edit::pasteRange(q, qs, range, 200, 0, 0, false).ok);
+            Clip bare = makeGeneratorClip(q, "title", 10);
+            bare.start = 300;
+            const Id bareId = bare.id;
+            QVERIFY(edit::overwrite(q, qs, {TrackKind::Video, 0}, bare).ok);
+            const Clip from = qs.videoTracks[0].clips[0];
+            QVERIFY(edit::pasteAttributes(q, qs, from, TrackKind::Video, {bareId}, edit::AttrTrims).ok);
+            QCOMPARE(qs.videoTracks[0].clips.size(), size_t(4));
+            auto once = [&] {
+                std::set<Id> ids;
+                int all = 0;
+                auto add = [&](const Effect& e) {
+                    if (e.id) ++all, ids.insert(e.id);
+                };
+                for (const Clip& c : qs.videoTracks[0].clips) {
+                    for (const Effect* e : {&c.motion, &c.audio, &c.generator, &c.timing}) add(*e);
+                    for (const Effect& e : c.effects) add(e);
+                    for (const GradeVersion& v : c.gradeVersions)
+                        for (const Effect& e : v.effects) add(e);
+                    for (const auto& [target, e] : c.trims) add(e);
+                }
+                return all > 0 && int(ids.size()) == all && *ids.rbegin() < q.nextId;
+            };
+            QVERIFY(once());
+            // One pasted before this from a project further on: its numbers are counted when it is opened.
+            Project early = q, opened;
+            early.active()->videoTracks[0].clips[0].gradeVersions[0].effects.at(0).id = 9000;
+            early.active()->videoTracks[0].clips[0].trims["hdr"].id = 9001;
+            QVERIFY(projectFromJson(projectToJson(early), opened));
+            QCOMPARE(opened.nextId, Id(9002));
+            for (size_t i = 0; i < 3; ++i) {
+                QCOMPARE(qs.videoTracks[0].clips[i].gradeVersions.size(), size_t(3));
+                QVERIFY(edit::switchGradeVersion(qs, qs.videoTracks[0].clips[i].id, int(i)).ok || i == 2);
+                QVERIFY(once());
+            }
         }
         QVERIFY(edit::makeCompound(p, *p.active(), {id}, "Nest").ok);
         const Sequence* nest = nullptr;
@@ -10141,6 +10424,18 @@ private slots:
             QVERIFY(std::none_of(written.project.media.begin(), written.project.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence; }));
             QVERIFY(!edit::clipById(*written.project.findSequence(s.id), shot));
             QCOMPARE(projectToJson(written.project), projectToJson(templates::stripped(p)));
+            QFile::remove(f.fileName());
+            // One a newer Montage saved is listed under its name, marked, and not read as if this build knew all of it.
+            whole["level"] = kProjectLevel + 1;
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"montage-template", 1}, {"name", "Tomorrow"}, {"project", whole}}).toJson());
+            f.close();
+            QVERIFY(!templates::read(f.fileName(), written, &why));
+            QVERIFY2(why.contains("newer version of Montage"), qPrintable(why));
+            const std::vector<templates::Template> listed = templates::userTemplates(folder);
+            QCOMPARE(listed.size(), size_t(2));
+            QCOMPARE(listed.back().name, QString("Tomorrow"));
+            QVERIFY(listed.back().newer && listed.back().project.sequences.empty() && !listed.front().newer);
             QFile::remove(f.fileName());
         }
         const std::vector<templates::Template> mine = templates::userTemplates(folder);
@@ -14472,6 +14767,96 @@ private slots:
         QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
         QCOMPARE(merged.active()->markers.size(), size_t(2));
         QVERIFY(merged.active()->markers[1].comment == "the client's" && merged.active()->markers[1].color == 3);
+
+        // Nightly 25 Dec: the client takes the first out, edits the second and puts one in; the colourist edits the second
+        // too. The three at that place are not one marker: the client's list stands, and the colourist's edit of the
+        // second is named as overridden.
+        own = other = from;
+        own.active()->markers = {marked(20, "B"), marked(30, "C")};
+        own.active()->markers[0].comment = "the client's";
+        other.active()->markers[1].comment = "the colourist's";
+        fader(own) = {{20, 0.3}, {40, 0.4}};
+        fader(other) = {{0, 0.1}, {20, 0.9}};
+        QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
+        QCOMPARE(merged.active()->markers.size(), size_t(2));
+        QVERIFY(merged.active()->markers[0].t == 20 && merged.active()->markers[0].name == "B");
+        QCOMPARE(merged.active()->markers[0].comment, std::string("the client's"));
+        QVERIFY(merged.active()->markers[1].t == 30 && merged.active()->markers[1].name == "C" && merged.active()->markers[1].comment.empty());
+        QCOMPARE(fader(merged).size(), size_t(2));
+        QVERIFY(fader(merged)[0].t == 20 && fader(merged)[0].v == 0.3 && fader(merged)[1].t == 40 && fader(merged)[1].v == 0.4);
+        QCOMPARE(m.overridden.size(), size_t(2));  // (the marker, and the keyframe)
+        QVERIFY(std::any_of(m.overridden.begin(), m.overridden.end(), [](const std::string& s) { return s.ends_with("B"); }));
+        // Every one moved along by the client, the second changed by the colourist: still item by item.
+        own = other = from;
+        fader(own) = {{20, 0.1}, {40, 0.2}};
+        fader(other) = {{0, 0.1}, {20, 0.9}};
+        QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
+        QCOMPARE(fader(merged).size(), size_t(2));
+        QVERIFY(fader(merged)[0].t == 20 && fader(merged)[0].v == 0.1 && fader(merged)[1].t == 40 && fader(merged)[1].v == 0.9);
+        QVERIFY(m.overridden.empty() && m.dropped.empty());
+
+        // Review of c3dd73e: with several markers of one name, one the colourist edited or added was taken for one that
+        // both had taken out or edited, and was gone from the client's project for good.
+        auto vfx = [&](FrameTime t, const char* comment, int colour = 0) {
+            Marker q = marked(t, "VFX");
+            q.comment = comment;
+            q.color = colour;
+            return q;
+        };
+        using Marks = std::vector<Marker>;
+        struct Case {
+            const char* what;
+            Marks was, client, colourist, expected;
+            size_t overridden = 0;
+        };
+        auto noted = [&](FrameTime t, const char* name, const char* comment) {
+            Marker q = marked(t, name);
+            q.comment = comment;
+            return q;
+        };
+        const std::vector<Case> cases{
+            {"both take the first out, the colourist edits the second", {vfx(10, "a"), vfx(20, "b")}, {vfx(20, "b")}, {vfx(20, "b, edited")},
+             {vfx(20, "b, edited")}},
+            {"the client edits the first, the colourist takes it out and adds one", {vfx(10, "a"), vfx(20, "b")},
+             {vfx(10, "a, edited"), vfx(20, "b")}, {vfx(20, "b"), vfx(50, "c")}, {vfx(10, "a, edited"), vfx(20, "b"), vfx(50, "c")}},
+            {"both take the first out, the colourist adds one", {vfx(10, "a"), vfx(20, "b")}, {vfx(20, "b")}, {vfx(20, "b"), vfx(50, "")},
+             {vfx(20, "b"), vfx(50, "")}},
+            {"two at one time: both take one out, the colourist edits the other", {vfx(10, "a", 1), vfx(10, "b", 2)}, {vfx(10, "b", 2)},
+             {vfx(10, "b, edited", 2)}, {vfx(10, "b, edited", 2)}},
+            // Review of 77e1829: one side's edit of a marker went onto another marker that the other side had put in where
+            // the edited one was in the list, and the edited one was gone without a word.
+            {"the client edits one, the colourist puts another in its place", {marked(10, "A")}, {noted(10, "A", "check the edge")},
+             {noted(50, "Z", "sky")}, {noted(10, "A", "check the edge"), noted(50, "Z", "sky")}},
+            {"the colourist edits one, the client puts another in its place", {marked(10, "A")}, {marked(50, "Z")},
+             {noted(10, "A", "check the edge")}, {marked(50, "Z")}, 1},
+            {"the client edits one of several, the colourist puts another in its place", {marked(5, "P"), marked(10, "A"), marked(90, "Q")},
+             {marked(5, "P"), noted(10, "A", "check the edge"), marked(90, "Q")}, {marked(5, "P"), marked(50, "Z"), marked(90, "Q")},
+             {marked(5, "P"), noted(10, "A", "check the edge"), marked(50, "Z"), marked(90, "Q")}},
+            // (one that was only moved is the same marker still)
+            {"the client edits one, the colourist moves it", {marked(10, "A")}, {noted(10, "A", "check the edge")}, {marked(14, "A")},
+             {noted(14, "A", "check the edge")}},
+        };
+        auto told = [](const Marks& list) {
+            QStringList out;
+            for (const Marker& q : list) out << QStringLiteral("%1 %2 %3 %4").arg(q.t).arg(QString::fromStdString(q.name), QString::fromStdString(q.comment)).arg(q.color);
+            return out.join(QStringLiteral(" | "));
+        };
+        for (const Case& c : cases) {
+            Project was = base;
+            was.active()->markers = c.was;
+            own = other = was;
+            own.active()->markers = c.client;
+            other.active()->markers = c.colourist;
+            QVERIFY2(mergeClientProject(projectToJson(was), own, projectToJson(other), merged, m, &error), error.c_str());
+            QVERIFY2(told(merged.active()->markers) == told(c.expected), qPrintable(c.what + QStringLiteral(": ") + told(merged.active()->markers)));
+            QVERIFY2(m.overridden.size() == c.overridden, c.what);
+            // (and it is still there after the colourist's next project, whose base is this one)
+            Project next = other;
+            next.active()->name = "Next";
+            const Project before = merged;
+            QVERIFY2(mergeClientProject(projectToJson(other), before, projectToJson(next), merged, m, &error), error.c_str());
+            QVERIFY2(told(merged.active()->markers) == told(c.expected), qPrintable(c.what + QStringLiteral(", then: ") + told(merged.active()->markers)));
+        }
     }
 
     // Nightly 10 Nov: a track group and a take pass made on each side since the base got the same ids, so the two
@@ -14722,6 +15107,37 @@ private slots:
         MergeBase found;
         QVERIFY(commonMergeBase(base, copy, found));
         QCOMPARE(json(found.base), json(base));
+
+        // Review of 3a4dea7: a base that a newer Montage recorded was dropped without a word, and an older one taken in its
+        // place (what both already had was merged in a second time), or the merge refused as having none.
+        {
+            auto byNewer = [](Project& p) {
+                QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(*p.mergeBase)).object();
+                o["level"] = kProjectLevel + 1;
+                p.mergeBase = std::make_shared<const std::string>(QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString());
+            };
+            Project here = base;
+            setMergeBase(here, base);
+            place(here, fx.media, V1, 600, 20);  // (added here, and sent on)
+            Project sent = here;
+            sent.mergeBase.reset();
+            Project there = here;
+            setMergeBase(there, here);
+            byNewer(there);
+            Project b2;
+            QVERIFY(mergeBaseOf(there, b2));
+            QCOMPARE(b2.active()->videoTracks[0].clips.size(), here.active()->videoTracks[0].clips.size());
+            MergeBase common;
+            QVERIFY(commonMergeBase(here, there, common));
+            QVERIFY(!common.baseInTheirIds);  // (theirs, the later one)
+            QCOMPARE(json(common.base), json(sent));
+            const MergeResult both = mergeProjects(common, here, there);
+            QVERIFY(both.ok && both.conflicts.empty());
+            QCOMPARE(both.project.active()->videoTracks.size(), here.active()->videoTracks.size());
+            QCOMPARE(both.project.active()->videoTracks[0].clips.size(), here.active()->videoTracks[0].clips.size());
+            QVERIFY(commonMergeBase(sent, there, common));
+            QCOMPARE(json(common.base), json(sent));
+        }
 
         // Both add an effect to C: the same order whichever side is mine.
         Project fxMine = base, fxTheirs = base;
@@ -17562,6 +17978,41 @@ private slots:
             QVERIFY2(r.ok, r.error.c_str());
             QVERIFY2(clock.elapsed() < 60000, qPrintable(QString::number(clock.elapsed())));
             QCOMPARE(p.findSequence(sid)->audioTracks[0].clips.size(), size_t(60001));
+        }
+        // Nightly 25 Dec #11: the same with a million gain points and 100,000 pan points all at one time, a tenth of a
+        // second in. The points left were copied again at every split (15 billion copies), and all the pan points into
+        // every part; now each part takes its own once every split is made, and of points at one time before it the last
+        // two. Seconds, each part's gain the lane's where it plays, its pan the last of the points.
+        p = start;
+        {
+            DawSession d = session(p, 6100, 30000, 0.2, false);
+            for (DawClip& c : d.clips)
+                if (c.path == music.path) {
+                    c.gain.reserve(1000000), c.pan.reserve(100000);
+                    for (int j = 0; j < 1000000; ++j) c.gain.push_back({j * 6100.0 / 1000000, j * 6.0 / 1000000 - 3, false});
+                    for (int j = 0; j < 100000; ++j) c.pan.push_back({0.1, j == 99999 ? 0.5 : -0.5, false});
+                }
+            QElapsedTimer clock;
+            clock.start();
+            const DawUpdateResult r = updateFromDawSession(p, *p.findSequence(sid), d);
+            QVERIFY2(r.ok, r.error.c_str());
+            QVERIFY2(clock.elapsed() < 60000, qPrintable(QString::number(clock.elapsed())));
+            const Track& t = p.findSequence(sid)->audioTracks[0];
+            QCOMPARE(t.clips.size(), size_t(60001));
+            size_t keys = 0;
+            for (size_t i = 0; i < t.clips.size(); ++i) {
+                const Clip& c = t.clips[i];
+                if (p.findMedia(c.mediaId)->path == fx.path) continue;
+                const Param& gain = c.audio.params.at("gain_db");
+                const Param& pan = c.audio.params.at("pan");
+                keys += gain.keys.size() + pan.keys.size();
+                const FrameTime at = c.duration / 2;
+                const double want = (double(c.start + at) / 25) / 6100 * 6 - 3;  // (the lane's straight line; a key a frame)
+                QVERIFY2(std::fabs(c.audio.pAt("gain_db", double(at)) - want) < 1e-4,
+                         qPrintable(QString("part at %1: %2, not %3").arg(c.start).arg(c.audio.pAt("gain_db", double(at))).arg(want)));
+                if (c.start > 10) QVERIFY2(std::fabs(c.audio.pAt("pan", double(at)) - 0.5) < 1e-9, qPrintable(QString::number(c.start)));
+            }
+            QVERIFY2(keys < size_t(6100 * 25) + 10 * 30001, qPrintable(QString::number(keys)));
         }
     }
 

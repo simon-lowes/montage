@@ -58,13 +58,13 @@ double difference(const Signature& a, const Signature& b) {
 
 }  // namespace
 
-std::vector<double> detectSceneCuts(const std::string& path, double sensitivity, const AnalysisProgress& progress,
+std::vector<double> detectSceneCuts(const FramesOf& media, double sensitivity, const AnalysisProgress& progress,
                                     const std::atomic<bool>* cancel, std::string* error) {
     std::vector<double> cuts;
     VideoDecoder dec;
-    if (!dec.open(path, error)) return cuts;
+    if (!dec.open(media.path, error)) return cuts;
     if (dec.isStill()) return cuts;
-    const double fps = dec.fps() > 0 ? dec.fps() : 25.0;
+    const double fps = media.rate(dec.fps());
     const double duration = dec.duration();
     const int64_t frames = int64_t(std::floor(duration * fps));
     sensitivity = std::clamp(sensitivity, 0.0, 1.0);
@@ -77,7 +77,7 @@ std::vector<double> detectSceneCuts(const std::string& path, double sensitivity,
     for (int64_t i = 0; i < frames; ++i) {
         if (cancel && cancel->load()) return {};
         double t = double(i) / fps;
-        Frame16Ptr f = dec.frameAt(t, kW, kH);
+        Frame16Ptr f = dec.frameAt(media.at(t), kW, kH);
         if (!f) break;
         Signature sig = signatureOf(*f);
         if (havePrev) {

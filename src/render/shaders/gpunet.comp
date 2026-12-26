@@ -1,4 +1,7 @@
 #version 440
+// (Loops whose length is known only as they run are marked [[dont_unroll]]: Direct3D's compiler otherwise tries to unroll
+// some of them, cannot, and refuses the whole shader, which left Windows without the GPU compositor.)
+#extension GL_EXT_control_flow_attributes : require
 // A network's layers on the GPU (render/GpuCompositor.h runNet: the video depth network, render/VideoDepthGpu), one
 // step a dispatch, on flat buffers of floats laid out as the ONNX Runtime graphs lay them out (NCHW pictures, tokens
 // row by row). Whole numbers in the settings are ints' bits (floatBitsToInt), the others floats. p[0].x the step, p[0].y
@@ -32,6 +35,9 @@
 //   13 linear as 3, in tiles of 8 rows by 8 outputs, the inputs 16 at a time; p[3].x = tiles across the outputs
 //   14 convolution as 0 with stride 1 and k at most 3, in tiles of 8 x 8 pixels of one output channel of one picture,
 //      each input channel's (8 + k - 1)² pixels and k² weights read once; p[3].z = tiles across, p[3].w = tiles down
+//   Their threads wait for each other (barrier), so every thread of a workgroup runs them to the end, whatever it is: no
+//   return or condition on the thread before or around a barrier. Direct3D's compiler refuses the shader otherwise, and
+//   elsewhere the threads that wait may wait for ever. A thread past the last (n) reads and writes nothing of the buffers.
 layout(local_size_x = 64) in;
 layout(std140, binding = 0) uniform Params { vec4 p[16]; };
 layout(std430, binding = 1) readonly buffer A { float a[]; };
@@ -57,14 +63,14 @@ float gelu(float x) { return 0.5 * x * (1.0 + erfOf(x * 0.70710678118654752)); }
 void main() {
     const int op = pi(p[0].x), n = pi(p[0].y);
     const int i = int(gl_GlobalInvocationID.y) * pi(p[0].z) + int(gl_GlobalInvocationID.x);  // (p[0].z: threads a row of workgroups)
-    if (i >= n) return;
     if (op == 13) {
+        const bool real = i < n;
         const int N = pi(p[1].x), In = pi(p[1].y), Out = pi(p[1].z), flags = pi(p[1].w), row0 = pi(p[2].x), bias0 = pi(p[2].y);
         const int across = pi(p[3].x);
         const int tile = i / 64, l = i % 64, lr = l / 8, lc = l % 8;
         const int r0 = (tile / across) * 8, j0 = (tile % across) * 8, r = r0 + lr, j = j0 + lc;
-        float sum = (flags & 1) != 0 && j < Out ? c[bias0 + j] : 0.0;
-        for (int k0 = 0; k0 < In; k0 += 16) {
+        float sum = real && (flags & 1) != 0 && j < Out ? c[bias0 + j] : 0.0;
+        [[dont_unroll]] for (int k0 = 0; k0 < In; k0 += 16) {
             for (int q = 0; q < 2; ++q) {
                 const int kk = lc * 2 + q, k = k0 + kk;
                 sa[lr * 17 + kk] = r < N && k < In ? a[r * In + k] : 0.0;
@@ -72,13 +78,14 @@ void main() {
             }
             barrier();
             const int most = min(16, In - k0);
-            for (int kk = 0; kk < most; ++kk) sum += sa[lr * 17 + kk] * sb[lc * 17 + kk];
+            [[dont_unroll]] for (int kk = 0; kk < most; ++kk) sum += sa[lr * 17 + kk] * sb[lc * 17 + kk];
             barrier();
         }
-        if (r < N && j < Out) o[r * Out + j] = sum;
+        if (real && r < N && j < Out) o[r * Out + j] = sum;
         return;
     }
     if (op == 14) {
+        const bool real = i < n;
         const int Cin = pi(p[1].x), H = pi(p[1].y), W = pi(p[1].z), Cout = pi(p[1].w);
         const int k = pi(p[2].x), pad = pi(p[2].z), flags = pi(p[2].w);
         const int Ho = pi(p[3].x), Wo = pi(p[3].y), tx = pi(p[3].z), ty = pi(p[3].w);
@@ -86,40 +93,41 @@ void main() {
         const int bx = tile % tx, by = (tile / tx) % ty, co = (tile / (tx * ty)) % Cout, pic = tile / (tx * ty * Cout);
         const int x = bx * 8 + l % 8, y = by * 8 + l / 8, side = 8 + k - 1;
         const int ix0 = bx * 8 - pad, iy0 = by * 8 - pad;
-        float sum = (flags & 1) != 0 ? c[co] : 0.0;
-        for (int ci = 0; ci < Cin; ++ci) {
+        float sum = real && (flags & 1) != 0 ? c[co] : 0.0;
+        [[dont_unroll]] for (int ci = 0; ci < Cin; ++ci) {
             const int abase = (pic * Cin + ci) * H * W;
-            for (int q = l; q < side * side; q += 64) {
+            [[dont_unroll]] for (int q = l; q < side * side; q += 64) {
                 const int iy = iy0 + q / side, ix = ix0 + q % side;
-                float v = iy >= 0 && iy < H && ix >= 0 && ix < W ? a[abase + iy * W + ix] : 0.0;
+                float v = real && iy >= 0 && iy < H && ix >= 0 && ix < W ? a[abase + iy * W + ix] : 0.0;
                 if ((flags & 2) != 0) v = max(v, 0.0);
                 sa[q] = v;
             }
-            if (l < k * k) sb[l] = b[(co * Cin + ci) * k * k + l];
+            if (l < k * k) sb[l] = real ? b[(co * Cin + ci) * k * k + l] : 0.0;
             barrier();
-            for (int ky = 0; ky < k; ++ky)
-                for (int kx = 0; kx < k; ++kx) {
+            [[dont_unroll]] for (int ky = 0; ky < k; ++ky)
+                [[dont_unroll]] for (int kx = 0; kx < k; ++kx) {
                     const int iy = y - pad + ky, ix = x - pad + kx;
                     if (iy < 0 || iy >= H || ix < 0 || ix >= W) continue;  // (as the plain step skips them)
                     sum += sa[(l / 8 + ky) * side + l % 8 + kx] * sb[ky * k + kx];
                 }
             barrier();
         }
-        if (x < Wo && y < Ho) o[((pic * Cout + co) * Ho + y) * Wo + x] = (flags & 4) != 0 ? max(sum, 0.0) : sum;
+        if (real && x < Wo && y < Ho) o[((pic * Cout + co) * Ho + y) * Wo + x] = (flags & 4) != 0 ? max(sum, 0.0) : sum;
         return;
     }
+    if (i >= n) return;
     if (op == 0) {
         const int Cin = pi(p[1].x), H = pi(p[1].y), W = pi(p[1].z);
         const int k = pi(p[2].x), stride = pi(p[2].y), pad = pi(p[2].z), flags = pi(p[2].w);
         const int Cout = pi(p[1].w), Ho = pi(p[3].x), Wo = pi(p[3].y);
         const int x = i % Wo, y = (i / Wo) % Ho, co = (i / (Wo * Ho)) % Cout, pic = i / (Wo * Ho * Cout);
         float sum = (flags & 1) != 0 ? c[co] : 0.0;
-        for (int ci = 0; ci < Cin; ++ci) {
+        [[dont_unroll]] for (int ci = 0; ci < Cin; ++ci) {
             const int wbase = (co * Cin + ci) * k * k, abase = (pic * Cin + ci) * H * W;
-            for (int ky = 0; ky < k; ++ky) {
+            [[dont_unroll]] for (int ky = 0; ky < k; ++ky) {
                 const int iy = y * stride - pad + ky;
                 if (iy < 0 || iy >= H) continue;
-                for (int kx = 0; kx < k; ++kx) {
+                [[dont_unroll]] for (int kx = 0; kx < k; ++kx) {
                     const int ix = x * stride - pad + kx;
                     if (ix < 0 || ix >= W) continue;
                     float v = a[abase + iy * W + ix];
@@ -135,7 +143,7 @@ void main() {
         const int x = i % Wo, y = (i / Wo) % Ho, co = (i / (Wo * Ho)) % Cout, pic = i / (Wo * Ho * Cout);
         const int sx = x / k, sy = y / k, kx = x % k, ky = y % k;
         float sum = c[co];
-        for (int ci = 0; ci < Cin; ++ci) sum += a[((pic * Cin + ci) * H + sy) * W + sx] * b[((ci * Cout + co) * k + ky) * k + kx];
+        [[dont_unroll]] for (int ci = 0; ci < Cin; ++ci) sum += a[((pic * Cin + ci) * H + sy) * W + sx] * b[((ci * Cout + co) * k + ky) * k + kx];
         o[i] = sum;
     } else if (op == 2) {
         const int H = pi(p[1].y), W = pi(p[1].z), Ho = pi(p[3].x), Wo = pi(p[3].y);
@@ -154,22 +162,22 @@ void main() {
         const int j = i % Out, r = i / Out;
         float sum = (flags & 1) != 0 ? c[bias0 + j] : 0.0;
         const int abase = r * In, wbase = (row0 + j) * In;
-        for (int k = 0; k < In; ++k) sum += a[abase + k] * b[wbase + k];
+        [[dont_unroll]] for (int k = 0; k < In; ++k) sum += a[abase + k] * b[wbase + k];
         o[i] = sum;
     } else if (op == 4) {
         const int C = pi(p[1].y);
         const float eps = p[2].x;
         const int base = i * C;
         float mean = 0.0;
-        for (int k = 0; k < C; ++k) mean += a[base + k];
+        [[dont_unroll]] for (int k = 0; k < C; ++k) mean += a[base + k];
         mean /= float(C);
         float var = 0.0;
-        for (int k = 0; k < C; ++k) {
+        [[dont_unroll]] for (int k = 0; k < C; ++k) {
             const float d = a[base + k] - mean;
             var += d * d;
         }
         const float r = inversesqrt(var / float(C) + eps);
-        for (int k = 0; k < C; ++k) o[base + k] = (a[base + k] - mean) * r * b[k] + c[k];
+        [[dont_unroll]] for (int k = 0; k < C; ++k) o[base + k] = (a[base + k] - mean) * r * b[k] + c[k];
     } else if (op == 5) {
         const int T = pi(p[1].y), heads = pi(p[1].z), d = pi(p[1].w);
         const int strideB = pi(p[2].x), strideT = pi(p[2].y);
@@ -177,25 +185,25 @@ void main() {
         const int t = i % T, h = (i / T) % heads, bb = i / (T * heads);
         const int qbase = bb * strideB + t * strideT + h * d;
         float acc[64];
-        for (int j = 0; j < d; ++j) acc[j] = 0.0;
+        [[dont_unroll]] for (int j = 0; j < d; ++j) acc[j] = 0.0;
         float most = -3.4e38, total = 0.0;
-        for (int s = 0; s < T; ++s) {
+        [[dont_unroll]] for (int s = 0; s < T; ++s) {
             const int kbase = bb * strideB + s * strideT + h * d;
             float dot = 0.0;
-            for (int j = 0; j < d; ++j) dot += a[qbase + j] * b[kbase + j];
+            [[dont_unroll]] for (int j = 0; j < d; ++j) dot += a[qbase + j] * b[kbase + j];
             dot *= scale;
             // (the softmax online: what was summed rescaled whenever a larger score comes)
             if (dot > most) {
                 const float k = exp(most - dot);
                 total *= k;
-                for (int j = 0; j < d; ++j) acc[j] *= k;
+                [[dont_unroll]] for (int j = 0; j < d; ++j) acc[j] *= k;
                 most = dot;
             }
             const float e = exp(dot - most);
             total += e;
-            for (int j = 0; j < d; ++j) acc[j] += e * c[kbase + j];
+            [[dont_unroll]] for (int j = 0; j < d; ++j) acc[j] += e * c[kbase + j];
         }
-        for (int j = 0; j < d; ++j) o[qbase + j] = acc[j] / total;
+        [[dont_unroll]] for (int j = 0; j < d; ++j) o[qbase + j] = acc[j] / total;
     } else if (op == 6) {
         const int kind = pi(p[1].y), C = pi(p[1].z), P = pi(p[1].w);
         if (kind == 0) o[i] = a[i] + b[i];
@@ -231,10 +239,10 @@ void main() {
         const int g = i % G, t = i / G, per = C / G;
         const int base = (t * C + g * per) * HW, count = per * HW;
         float mean = 0.0;
-        for (int k = 0; k < count; ++k) mean += a[base + k];
+        [[dont_unroll]] for (int k = 0; k < count; ++k) mean += a[base + k];
         mean /= float(count);
         float var = 0.0;
-        for (int k = 0; k < count; ++k) {
+        [[dont_unroll]] for (int k = 0; k < count; ++k) {
             const float dd = a[base + k] - mean;
             var += dd * dd;
         }

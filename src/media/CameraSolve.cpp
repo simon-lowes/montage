@@ -1034,13 +1034,13 @@ std::vector<FeatureTrack> maskFeatureTracks(const std::vector<FeatureTrack>& tra
     return out;
 }
 
-std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, double to, int maxWidth, int maxFeatures,
+std::vector<FeatureTrack> trackFeatures(const FramesOf& media, double from, double to, int maxWidth, int maxFeatures,
                                         int& width, int& height, double& fps, const SolveProgress& progress,
                                         const std::atomic<bool>* cancel, std::string* error, const SolveLeaveOut& leaveOut) {
     std::vector<FeatureTrack> out;
     VideoDecoder dec;
-    if (!dec.open(path, error)) return out;
-    fps = dec.fps() > 0 ? dec.fps() : 25;
+    if (!dec.open(media.path, error)) return out;
+    fps = media.rate(dec.fps());
     const int mw = std::max(1, dec.displayWidth()), mh = std::max(1, dec.displayHeight());
     width = std::min(std::max(64, maxWidth), mw);
     height = std::max(16, int(std::lround(double(width) * mh / mw)));
@@ -1049,7 +1049,7 @@ std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, do
     // What is left out of the frame read last (empty: nothing).
     std::vector<float> leftOut;
     auto read = [&](int i, GrayImage& g) {
-        Frame16Ptr f = dec.frameAt(from + i / fps, width, height);
+        Frame16Ptr f = dec.frameAt(media.at(from + i / fps), width, height);
         if (!f) return false;
         g = toGray(*f);
         leftOut.clear();
@@ -1138,11 +1138,11 @@ std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, do
     return out;
 }
 
-bool solveMediaCamera(const std::string& path, double from, double to, const CameraSolveOptions& options, CameraSolve& out,
+bool solveMediaCamera(const FramesOf& media, double from, double to, const CameraSolveOptions& options, CameraSolve& out,
                       const SolveProgress& progress, const std::atomic<bool>* cancel, std::string* error) {
     int width = 0, height = 0;
     double fps = 0;
-    const auto tracks = trackFeatures(path, from, to, 960, options.maxFeatures, width, height, fps,
+    const auto tracks = trackFeatures(media, from, to, 960, options.maxFeatures, width, height, fps,
                                       [&](double f, const char* stage) {
                                           if (progress) progress(0.5 * f, stage);
                                       },

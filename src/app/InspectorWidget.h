@@ -71,6 +71,7 @@ private:
     void addParametricEq(QFormLayout* form, const EffectInfo& info, const Target& target);
     void addParamRow(QFormLayout* form, const ParamInfo& pi, const Target& target);
     void addStringRow(QFormLayout* form, const StringParamInfo& si, const Target& target);
+    void sayModelNotes(const QString& file);  // what a 3D model's file holds that is not drawn, as a message
     // The effect stack of a clip, audio track, bus or master (by owner id), with its Add menu.
     // `node`: only the effects in that colour node (0: those outside the clip's node graph; -1 all).
     // `addMenu`: with its Add menu.

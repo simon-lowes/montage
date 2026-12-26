@@ -31,6 +31,9 @@ namespace montage::keymap {
 // written in the source, not as translated, so shortcuts, presets and control surfaces find a command in any language.
 void registerAction(QAction* action, const QString& menu, const QString& text);
 QString idOf(const QAction* action);
+// The command and its menu as the interface shows them, in its language.
+QString shownName(const QAction* action);
+QString shownMenu(const QAction* action);
 QKeySequence defaultKey(const QAction* action);
 // The window's commands, in menu order.
 QList<QAction*> actions(const QWidget* window);
@@ -64,6 +67,9 @@ QAction* conflict(const QWidget* window, const QKeySequence& key, const QAction*
 // using that key loses it when `takeOver`, else nothing changes and false. A key the window keeps for something fixed
 // is never given (false).
 bool assign(QWidget* window, const QString& id, const QKeySequence& key, bool takeOver);
+// Gives command `id` Montage's own keys again: the first as assign() does, and with it each other one (some commands
+// have two) that nothing else in the window has.
+bool restoreDefault(QWidget* window, const QString& id, bool takeOver);
 void resetAll(QWidget* window);
 
 // Presets: Montage's own keys, then layouts in the style of other editors on top of them.
@@ -73,7 +79,7 @@ QStringList presets();
 QJsonObject presetKeys(const QString& preset);
 bool applyPreset(QWidget* window, const QString& preset);
 
-// The whole layout as JSON ({"montage-keymap": 1, "keys": {id: key}}), and back.
+// The whole layout as JSON ({"montage-keymap": 1, "keys": {id: key}, "more": {id: its other keys}}), and back.
 QJsonObject save(const QWidget* window);
 bool restore(QWidget* window, const QJsonObject& json, QString* error = nullptr);
 
@@ -96,6 +102,8 @@ public:
     QString status() const;
 
 private:
+    // As setSelectedKey; `toDefault`: the key is the command's own, and its other own keys come back with it.
+    bool giveSelected(const QKeySequence& key, bool takeOver, bool toDefault);
     void rebuild();
     void showPending();  // what the key in the field would conflict with, said as it is typed
     void updateRow(QTreeWidgetItem* item);
@@ -108,6 +116,7 @@ private:
     QKeySequenceEdit* edit_;
     QLabel* status_;
     QPushButton* takeOver_;
+    bool pendingDefault_ = false;  // the key refused in the field is the command's own (Default)
 };
 
 }  // namespace montage::keymap

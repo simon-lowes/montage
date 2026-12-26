@@ -26,6 +26,7 @@
 #include <set>
 #include <shared_mutex>
 #include <thread>
+#include <utility>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -228,6 +229,7 @@
 #include "media/LensCalibration.h"
 #include "media/LensDatabase.h"
 #include "core/Production.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectLock.h"
 
 namespace montage {
@@ -247,6 +249,8 @@ const char* kInstructions =
     "Any tool called with \"async\": true runs in the background: it answers at once with a job id, read (progress, "
     "result) or cancelled with montage_job; renders, exports and analyses run side by side, and jobs are kept on disk "
     "(montage_job's list gives earlier servers' jobs and the render queue's exports too). "
+    "A project a newer version of Montage saved is refused by every tool, with what would be left out of it: ask the person before "
+    "calling again with \"from_newer\": true. "
     "If the project is open in the Montage app, reopen it there to see the changes.";
 
 QJsonObject serverInfo() {
@@ -260,17 +264,19 @@ struct ToolResult {
     QJsonObject structured;
     QByteArray png;  // an image to show (base64-encoded in the reply)
     bool error = false;
+    QStringList notes = {};  // said after the text
 };
 
 ToolResult fail(const QString& message) { return {message, {}, {}, true}; }
 ToolResult ok(const QString& text, const QJsonObject& structured = {}) { return {text, structured, {}, false}; }
 
-// The result of tools/call: its content (an image, then the text), whether it failed, its structured content.
+// The result of tools/call: its content (an image, the text, any notes), whether it failed, its structured content.
 QJsonObject resultJson(const ToolResult& r) {
     QJsonArray content;
     if (!r.png.isEmpty())
         content.append(QJsonObject{{"type", "image"}, {"data", QString::fromLatin1(r.png.toBase64())}, {"mimeType", "image/png"}});
     content.append(QJsonObject{{"type", "text"}, {"text", r.text}});
+    for (const QString& note : r.notes) content.append(QJsonObject{{"type", "text"}, {"text", note}});
     QJsonObject result{{"content", content}, {"isError", r.error}};
     if (!r.structured.isEmpty()) result["structuredContent"] = r.structured;
     return result;
@@ -620,6 +626,33 @@ void checkProjectionTrack(const Clip& c, const TrackRef& t) {
         throw ArgError{QStringLiteral("\"projection.track\" is the model's own track (V%1): project another track's picture").arg(t.index + 1)};
 }
 
+// What reading a project has to say beside the call's own result: after its text, once a server for each project.
+thread_local QStringList tNotes;
+
+void noteOnce(const QString& project, const QString& note) {
+    static std::mutex m;
+    static std::set<QString> said;
+    std::lock_guard l(m);
+    if (said.insert(project).second) tNotes << note;
+}
+
+// A tool's answer, however it ends.
+ToolResult runTool(const std::function<ToolResult(const QJsonObject&)>& run, const QJsonObject& args, const QString& name) {
+    ToolResult r;
+    tNotes.clear();
+    try {
+        r = run(args);
+    } catch (const ArgError& e) {
+        r = fail(e.message);
+    } catch (const std::exception& e) {
+        r = fail(QString::fromUtf8(e.what()));
+    } catch (...) {
+        r = fail(QStringLiteral("%1 stopped with an error of unknown kind").arg(name));
+    }
+    r.notes = std::exchange(tNotes, {});
+    return r;
+}
+
 // ---- Projects on disk ---------------------------------------------------------------
 
 struct Loaded {
@@ -628,13 +661,34 @@ struct Loaded {
     Sequence& seq() { return *project.active(); }
 };
 
+// A project file as a tool reads it. One a newer Montage saved is refused, saying what this one would leave out of it,
+// unless the call says to go on without that ("from_newer": true, taken by every tool).
+Project readProject(const QString& path, const QJsonObject& a) {
+    if (!a.value("from_newer").toBool() && projectFileIsNewer(path.toStdString())) {
+        const QString lost = QString::fromStdString(unknownText(projectFileOrigin(path.toStdString()), 20));
+        throw ArgError{QStringLiteral("%1 was saved by a newer version of Montage, and this one would leave out what it does not know of it%2: update "
+                                      "Montage, or ask the person and call again with \"from_newer\": true to go on without it")
+                           .arg(path, lost.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(lost))};
+    }
+    Project p;
+    std::string err;
+    if (!loadProject(path.toStdString(), p, &err, NewerProject::Read))
+        throw ArgError{QStringLiteral("Cannot open %1: %2").arg(path, QString::fromStdString(err))};
+    const bool older = !p.footageChecked;
+    checkStereoMedia(p);
+    if (const std::vector<std::string> names = footageReadAsBefore(p); older && !names.empty()) {
+        QStringList list;
+        for (const std::string& n : names) list << QString::fromStdString(n);
+        noteOnce(path, QStringLiteral("Read as %1 had them, not turned or timed as their files may ask since: %2 (montage_interpret_media changes it)")
+                           .arg(QFileInfo(path).fileName(), list.join(QStringLiteral(", "))));
+    }
+    return p;
+}
+
 Loaded open(const QJsonObject& a) {
     Loaded l;
     l.path = absolute(need(a, "project"));
-    std::string err;
-    if (!loadProject(l.path.toStdString(), l.project, &err))
-        throw ArgError{QStringLiteral("Cannot open %1: %2").arg(l.path, QString::fromStdString(err))};
-    checkStereoMedia(l.project);
+    l.project = readProject(l.path, a);
     if (!l.project.active()) throw ArgError{QStringLiteral("%1 has no sequence").arg(l.path)};
     return l;
 }
@@ -782,6 +836,8 @@ QJsonObject interpretationJson(const MediaItem& m) {
     if (!i.alpha.empty()) o["alpha"] = QString::fromStdString(i.alpha);
     if (!i.fields.empty()) o["field_order"] = QString::fromStdString(i.fields);
     if (!i.chroma.empty()) o["chroma_siting"] = QString::fromStdString(i.chroma);
+    if (!i.orientation.empty()) o["orientation"] = QString::fromStdString(i.orientation);
+    if (!i.sound.empty()) o["sound_timing"] = QString::fromStdString(i.sound);
     if (std::vector<PulldownStretch> st; parsePulldown(i.pulldown, st) && !st.empty()) {
         // Pulldown removed: the cadence's stretches (a break where an edit after the pulldown changed it).
         QJsonArray stretches;
@@ -995,6 +1051,7 @@ QJsonObject mediaJson(const MediaItem& m) {
         o["width"] = m.width;
         o["height"] = m.height;
         o["fps"] = m.fps.toDouble();
+        if (m.fastestFps > 0) o["variable_frame_rate"] = QJsonObject{{"slowest_fps", m.slowestFps}, {"fastest_fps", m.fastestFps}};
         o["video_codec"] = QString::fromStdString(m.videoCodec);
         o["color_space"] = QString::fromStdString(m.colorSpace.empty() ? std::string("rec709") : m.colorSpace);
         if (m.maxCll > 0) {
@@ -1665,16 +1722,7 @@ struct McpServer::Impl {
             if (job->sideBySide) turnEnd.end();
             tCurrentJob = job.get();
             tCancel = &job->cancel;
-            ToolResult r;
-            try {
-                r = tool->run(job->args);
-            } catch (const ArgError& e) {
-                r = fail(e.message);
-            } catch (const std::exception& e) {
-                r = fail(QString::fromUtf8(e.what()));
-            } catch (...) {
-                r = fail(QStringLiteral("%1 stopped with an error of unknown kind").arg(job->tool));
-            }
+            const ToolResult r = runTool(tool->run, job->args, job->tool);
             tCurrentJob = nullptr;
             tCancel = nullptr;
             bool stoppedByEnd;
@@ -2003,7 +2051,7 @@ McpServer::Impl::CloneVoice McpServer::Impl::cloneVoiceArg(const QJsonObject& a,
         const double x = c->sourceFrameAt(c->start) / fps, y = c->sourceFrameAt(c->end() - 1) / fps;
         from = std::min(x, y);
         to = std::min(std::max(x, y) + 1 / fps, from + 30);
-        v.from = (c->name.empty() ? m->name : c->name) + " (" + QFileInfo(QString::fromStdString(m->path)).fileName().toStdString() + ")";
+        v.from = (c->name.empty() ? m->name : c->name) + " (" + mediaFileName(m->path) + ")";
     }
     if (!voiceSampleFrom(path, from, to, v.sample, &err, channels, s.sampleRate > 0 ? s.sampleRate : 48000)) throw ArgError{QString::fromStdString(err)};
     v.note = QStringLiteral("Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker's consent "
@@ -2625,11 +2673,8 @@ void McpServer::Impl::addTools() {
             "sequences":{"type":"array","items":{"type":"string"}}},"required":["project","from"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
-            Project from;
-            std::string err;
             const QString src = absolute(need(a, "from"));
-            if (!loadProject(src.toStdString(), from, &err)) return fail(QStringLiteral("Cannot open %1: %2").arg(src, QString::fromStdString(err)));
-            checkStereoMedia(from);
+            const Project from = readProject(src, a);
             QStringList names;
             for (const QJsonValue& v : a.value("sequences").toArray()) names << v.toString();
             std::vector<Id> wanted;
@@ -6232,6 +6277,7 @@ void McpServer::Impl::addTools() {
                     return fail(QStringLiteral("\"%1\" is not a display space a sequence delivers; for camera log or ACES use "
                                                "working_space").arg(id));
                 s.colorSpace = cs->id;
+                s.colorSpaceChosen = true;
             }
             if (a.contains("hdr_peak_nits")) s.hdrPeakNits = std::clamp(a.value("hdr_peak_nits").toDouble(), 100.0, 10000.0);
             if (a.contains("working_space")) {
@@ -8459,7 +8505,7 @@ void McpServer::Impl::addTools() {
             for (const QJsonValue& v : a.value("vocabulary").toArray()) o.vocabulary.push_back(v.toString().toStdString());
             if (o.vocabulary.empty() && a.contains("project")) {
                 Project vp;
-                if (loadProject(absolute(str(a, "project")).toStdString(), vp)) o.vocabulary = vp.vocabulary;
+                if (loadProject(absolute(str(a, "project")).toStdString(), vp, nullptr, NewerProject::Read)) o.vocabulary = vp.vocabulary;
             }
             const QString media = absolute(need(a, "media"));
             auto t = std::make_shared<Transcript>();
@@ -9367,18 +9413,13 @@ void McpServer::Impl::addTools() {
             "dry_run":{"type":"boolean","default":false}},"required":["project","theirs"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
-            auto read = [](const QString& path) {
-                Project p;
-                std::string err;
-                if (!loadProject(absolute(path).toStdString(), p, &err))
-                    throw ArgError{QStringLiteral("Cannot open %1: %2").arg(path, QString::fromStdString(err))};
-                return p;
-            };
+            auto read = [&a](const QString& path) { return readProject(absolute(path), a); };
             const Project theirs = read(need(a, "theirs"));
             MergeBase base;
             if (a.contains("base")) base.base = read(str(a, "base"));
             else if (!commonMergeBase(l.project, theirs, base))
                 throw ArgError{"Neither copy records the version both started from: give it as base"};
+            else checkStereoMedia(base.base);
             const QString take = a.contains("take") ? str(a, "take") : QStringLiteral("mine");
             if (take != "mine" && take != "theirs") throw ArgError{"take is mine or theirs"};
             auto side = [](const QString& s) {
@@ -10486,7 +10527,7 @@ void McpServer::Impl::addTools() {
                 if (!faceSearchAvailable() || !faceModel().installed())
                     return fail("Redact Faces needs the face models: run `scripts/fetch-models.sh` or add them once in the app");
                 std::string err;
-                if (!trackFaces(m->path, start, end, tracks, {}, &err)) return fail(QString::fromStdString("Could not look for faces: " + err));
+                if (!trackFaces(*m, start, end, tracks, {}, &err)) return fail(QString::fromStdString("Could not look for faces: " + err));
                 analysed = true;
             }
             std::vector<FaceGroup> groups = groupFaceTracks(tracks);
@@ -11377,7 +11418,7 @@ void McpServer::Impl::addTools() {
                     progress(double(k) / double(wanting.size()), what);
                     std::string error;
                     const std::vector<double> found = detectSceneCuts(
-                        analysisSource(*m), 0.5, [&](double f) { progress((double(k) + std::clamp(f, 0.0, 1.0)) / double(wanting.size()), what); }, cancel,
+                        FramesOf(*m, analysisSource(*m)), 0.5, [&](double f) { progress((double(k) + std::clamp(f, 0.0, 1.0)) / double(wanting.size()), what); }, cancel,
                         &error);
                     if (cancel && cancel->load()) {
                         if (marked) save(l);
@@ -11915,7 +11956,7 @@ void McpServer::Impl::addTools() {
                     QJsonArray fields;
                     for (const std::string& f : t.fields) fields.append(QString::fromStdString(f));
                     list.append(QJsonObject{{"name", QString::fromStdString(t.name)}, {"path", QString::fromStdString(t.path)},
-                                            {"fields", fields}, {"seconds", t.seconds}, {"width", t.width}, {"height", t.height}});
+                                            {"fields", fields}, {"seconds", t.seconds}, {"width", t.width}, {"height", t.height}, {"newer", t.newer}});
                 }
                 return ok(QStringLiteral("%1 template(s)").arg(list.size()), QJsonObject{{"templates", list}});
             }
@@ -12026,7 +12067,7 @@ void McpServer::Impl::addTools() {
                 if (!QFileInfo(absolute(path)).isFile()) throw ArgError{QStringLiteral("No template \"%1\" (see action templates)").arg(path)};
                 Sequence& s = l.seq();
                 const FrameTime at = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
-                const edit::Result r = insertGraphicsTemplate(l.project, s, absolute(path).toStdString(), at, -1);
+                const edit::Result r = insertGraphicsTemplate(l.project, s, absolute(path).toStdString(), at, -1, checkStereoMedia);
                 check(r);
                 save(l);
                 const Clip* c = edit::clipById(l.seq(), r.created.at(0));
@@ -12584,17 +12625,19 @@ void McpServer::Impl::addTools() {
             for (MediaItem* m : items) {
                 if (m->path.empty() || m->kind == MediaKind::Sequence || m->subclipOf) continue;
                 MediaItem fresh;
-                if (!probeMedia(m->path, fresh)) {
+                HeaderFacts header;
+                if (!probeMedia(m->path, fresh, nullptr, &header)) {
                     unreadable.append(QString::fromStdString(m->name));
                     continue;
                 }
+                keepReading(fresh, *m, header);  // (an older project's length and rate of a file that has not changed are kept)
                 if (std::fabs(fresh.duration - m->duration) < 1e-6 && fresh.hasVideo == m->hasVideo && fresh.hasAudio == m->hasAudio) continue;
                 changed.append(QJsonObject{{"media", double(m->id)}, {"name", QString::fromStdString(m->name)},
                                            {"was", m->duration}, {"now", fresh.duration}});
                 m->duration = fresh.duration;
                 m->hasVideo = fresh.hasVideo, m->hasAudio = fresh.hasAudio;
                 if (fresh.width > 0) m->width = fresh.width, m->height = fresh.height;
-                if (fresh.fps.valid()) m->fps = fresh.fps;
+                if (fresh.fps.valid()) m->fps = fresh.fps, m->slowestFps = fresh.slowestFps, m->fastestFps = fresh.fastestFps, m->frameLead = fresh.frameLead;
                 m->sampleRate = fresh.sampleRate, m->channels = fresh.channels;
             }
             if (!changed.isEmpty()) save(l);
@@ -12788,6 +12831,8 @@ void McpServer::Impl::addTools() {
             "alpha":{"type":"string","enum":["file","straight","premultiplied","ignore","invert"]},
             "field_order":{"type":"string","enum":["file","progressive","upper","lower"]},
             "chroma_siting":{"type":"string","enum":["file","left","center","topleft"],"description":"Where a subsampled picture's colour samples sit: file (as the file says: untagged 4:2:2 as left, untagged 4:2:0 as center), left, center or topleft"},
+            "orientation":{"type":"string","enum":["file","turned"],"description":"A clip filmed mirrored (a selfie camera's): file mirrors it as the file asks, turned only turns it, as projects made before Montage mirrored such clips keep doing"},
+            "sound_timing":{"type":"string","enum":["file","joined"],"description":"Sound with gaps, overlaps or a clock of its own: file plays each part at the time the file gives, with the picture; joined plays it end to end from its start, as projects made before Montage read those times keep doing. Also for sound files"},
             "keep_pitch":{"type":"boolean","description":"A conformed sound keeps its pitch"},
             "remove_pulldown":{"type":"string","enum":["off","auto","A","B","C","D","2:3:3:2","2:2:2:4","euro"],"description":"29.97 or 30 frame video carrying 23.976 or 24 frame pictures with 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video carrying 24 with Euro pulldown: woven back into those frames (it then plays at 23.976 or 24, with no combed or repeated frames). auto finds the cadence from the fields, stretch by stretch (an edit made after the pulldown breaks it); A to D say which frame of a 2:3 cadence the file starts on (A A, B B, B C, C D); 2:3:3:2, 2:2:2:4 and euro, that cadence starting on its first frame; the fields in field_order (or as the file says)"},
             "raw_exposure":{"type":"number","description":"Camera RAW, CinemaDNG, ProRes RAW and Magic Lantern Video: exposure in stops (-5 to 5)"},
@@ -12833,6 +12878,8 @@ void McpServer::Impl::addTools() {
                 if (a.contains("alpha")) i.alpha = str(a, "alpha") == "file" ? "" : str(a, "alpha").toStdString();
                 if (a.contains("field_order")) i.fields = str(a, "field_order") == "file" ? "" : str(a, "field_order").toStdString();
                 if (a.contains("chroma_siting")) i.chroma = str(a, "chroma_siting") == "file" ? "" : str(a, "chroma_siting").toStdString();
+                if (a.contains("orientation")) i.orientation = str(a, "orientation") == "file" ? "" : str(a, "orientation").toStdString();
+                if (a.contains("sound_timing")) i.sound = str(a, "sound_timing") == "file" ? "" : str(a, "sound_timing").toStdString();
                 if (a.contains("keep_pitch")) i.keepPitch = a.value("keep_pitch").toBool();
                 if (a.contains("remove_pulldown")) {
                     const QString pd = str(a, "remove_pulldown");
@@ -17761,16 +17808,7 @@ std::vector<std::string> McpServer::handle(const std::string& message) {
                 d_->live->flush();
             };
         }
-        ToolResult r;
-        try {
-            r = tool->run(args);
-        } catch (const ArgError& e) {
-            r = fail(e.message);
-        } catch (const std::exception& e) {
-            r = fail(QString::fromUtf8(e.what()));
-        } catch (...) {
-            r = fail(QStringLiteral("%1 stopped with an error of unknown kind").arg(name));
-        }
+        const ToolResult r = runTool(tool->run, args, name);
         turn.end();
         return reply(resultJson(r));
     }

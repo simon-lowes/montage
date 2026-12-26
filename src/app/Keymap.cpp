@@ -12,6 +12,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -27,6 +28,8 @@ namespace {
 
 const char* const kId = "keymapId";
 const char* const kDefault = "keymapDefault";
+const char* const kShown = "keymapShown";  // the command and its menu in the interface's language
+const char* const kShownMenu = "keymapShownMenu";
 const char* const kGroup = "keymap/";
 
 QString clean(QString s) {
@@ -38,13 +41,19 @@ QString clean(QString s) {
 
 QString keyText(const QKeySequence& k) { return k.toString(QKeySequence::PortableText); }
 
-// Every key Montage gives the action (some have two, as Redo has Ctrl+Shift+Z and Ctrl+Y).
-QList<QKeySequence> defaultKeys(const QAction* a) {
+QString keysText(const QList<QKeySequence>& keys) {
+    QStringList out;
+    for (const QKeySequence& k : keys) out << keyText(k);
+    return out.join(QStringLiteral("; "));
+}
+QList<QKeySequence> keysFrom(const QString& text) {
     QList<QKeySequence> out;
-    for (const QString& k : a->property(kDefault).toString().split(QStringLiteral("; "), Qt::SkipEmptyParts))
-        out << QKeySequence::fromString(k, QKeySequence::PortableText);
+    for (const QString& k : text.split(QStringLiteral("; "), Qt::SkipEmptyParts)) out << QKeySequence::fromString(k, QKeySequence::PortableText);
     return out;
 }
+
+// Every key Montage gives the action (some have two, as Redo has Ctrl+Shift+Z and Ctrl+Y).
+QList<QKeySequence> defaultKeys(const QAction* a) { return keysFrom(a->property(kDefault).toString()); }
 
 // The ids commands had before their menu text changed (an id is its menu and text): keys saved under them, and
 // controller and Speed Editor mappings naming them, still reach the command.
@@ -72,7 +81,7 @@ void persist(const QAction* a) {
     for (const auto& [was, is] : kRenamedIds)
         if (id == QLatin1String(is)) s.remove(kGroup + QString::fromLatin1(was));
     if (a->shortcuts() == defaultKeys(a)) s.remove(kGroup + id);
-    else s.setValue(kGroup + id, a->shortcut().isEmpty() ? QStringLiteral("none") : keyText(a->shortcut()));
+    else s.setValue(kGroup + id, a->shortcut().isEmpty() ? QStringLiteral("none") : keysText(a->shortcuts()));
 }
 
 void setKeys(QAction* a, const QList<QKeySequence>& keys) {
@@ -211,9 +220,23 @@ void setKey(QAction* a, const QKeySequence& k) { setKeys(a, k.isEmpty() ? QList<
 
 void registerAction(QAction* action, const QString& menu, const QString& text) {
     action->setProperty(kId, clean(menu) + '/' + clean(text));
+    action->setProperty(kShown, clean(action->text()));  // (as it is made: Undo's says later what it undoes)
+    for (const QObject* o : action->associatedObjects())
+        if (const auto* in = qobject_cast<const QMenu*>(o); in && in->property("sourceTitle").toString() == menu)
+            action->setProperty(kShownMenu, clean(in->title()));
 }
 
 QString idOf(const QAction* action) { return action ? action->property(kId).toString() : QString(); }
+
+QString shownName(const QAction* action) {
+    const QString shown = action ? action->property(kShown).toString() : QString();
+    return shown.isEmpty() ? idOf(action).section('/', 1) : shown;
+}
+
+QString shownMenu(const QAction* action) {
+    const QString shown = action ? action->property(kShownMenu).toString() : QString();
+    return shown.isEmpty() ? idOf(action).section('/', 0, 0) : shown;
+}
 
 QKeySequence defaultKey(const QAction* action) {
     const auto keys = defaultKeys(action);
@@ -239,9 +262,7 @@ void load(QWidget* window) {
     for (QAction* a : actions(window)) {
         // Montage's own keys, as the menus left them.
         if (!a->property(kDefault).isValid()) {
-            QStringList keys;
-            for (const QKeySequence& k : a->shortcuts()) keys << keyText(k);
-            a->setProperty(kDefault, keys.join(QStringLiteral("; ")));
+            a->setProperty(kDefault, keysText(a->shortcuts()));
         }
         QVariant v = s.value(kGroup + idOf(a));
         // (a key saved under the id the command had before it was renamed: moved to the id it has now, once)
@@ -255,7 +276,7 @@ void load(QWidget* window) {
             }
         if (!v.isValid()) continue;
         const QString text = v.toString();
-        setKey(a, text == QStringLiteral("none") ? QKeySequence() : QKeySequence::fromString(text, QKeySequence::PortableText));
+        setKeys(a, text == QStringLiteral("none") ? QList<QKeySequence>{} : keysFrom(text));
     }
 }
 
@@ -319,7 +340,7 @@ QList<KeyUse> uses(const QWidget* window, const QKeySequence& key, const QAction
     QList<KeyUse> out;
     if (key.isEmpty()) return out;
     for (QAction* a : actions(window))
-        if (a != except && a->shortcuts().contains(key)) out.push_back({windowContext(), idOf(a).section('/', 1), a});
+        if (a != except && a->shortcuts().contains(key)) out.push_back({windowContext(), shownName(a), a});
     for (QShortcut* sc : windowShortcuts(window))
         if (sc->key() == key) out.push_back({windowContext(), shortcutName(sc), nullptr, sc->property("keymapYields").toBool()});
     for (const PanelKey& k : panelKeyTable())
@@ -364,6 +385,27 @@ bool assign(QWidget* window, const QString& id, const QKeySequence& key, bool ta
     return true;
 }
 
+namespace {
+// Gives the command, beside the keys it has, those of `keys` that nothing else in the window has.
+void addFree(QWidget* window, QAction* a, const QList<QKeySequence>& keys) {
+    QList<QKeySequence> all = a->shortcuts();
+    for (const QKeySequence& k : keys) {
+        const QList<KeyUse> others = uses(window, k, a);
+        if (!k.isEmpty() && !all.contains(k) && std::none_of(others.begin(), others.end(), [](const KeyUse& u) { return u.conflicts(); })) all << k;
+    }
+    if (all == a->shortcuts()) return;
+    setKeys(a, all);
+    persist(a);
+}
+}  // namespace
+
+bool restoreDefault(QWidget* window, const QString& id, bool takeOver) {
+    QAction* a = find(window, id);
+    if (!a || !assign(window, id, defaultKey(a), takeOver)) return false;
+    addFree(window, a, defaultKeys(a));
+    return true;
+}
+
 void resetAll(QWidget* window) {
     appSettings().remove(QStringLiteral("keymap"));
     for (QAction* a : actions(window)) setKeys(a, defaultKeys(a));
@@ -401,9 +443,12 @@ bool applyPreset(QWidget* window, const QString& preset) {
 }
 
 QJsonObject save(const QWidget* window) {
-    QJsonObject keys;
-    for (QAction* a : actions(window)) keys[idOf(a)] = keyText(a->shortcut());
-    return QJsonObject{{"montage-keymap", 1}, {"keys", keys}};
+    QJsonObject keys, more;
+    for (QAction* a : actions(window)) {
+        keys[idOf(a)] = keyText(a->shortcut());
+        if (a->shortcuts().size() > 1) more[idOf(a)] = keysText(a->shortcuts().mid(1));
+    }
+    return QJsonObject{{"montage-keymap", 1}, {"keys", keys}, {"more", more}};
 }
 
 bool restore(QWidget* window, const QJsonObject& json, QString* error) {
@@ -421,6 +466,15 @@ bool restore(QWidget* window, const QJsonObject& json, QString* error) {
     for (auto it = keys.begin(); it != keys.end(); ++it)
         if (!it.value().toString().isEmpty())
             assign(window, it.key(), QKeySequence::fromString(it.value().toString(), QKeySequence::PortableText), true);
+    // The other keys of a command that has several (in a file from before they were in it: Montage's own, of a command
+    // left on its own key), where nothing else in the layout has them.
+    const bool said = json.value("more").isObject();
+    const QJsonObject more = json.value("more").toObject();
+    for (auto it = keys.begin(); it != keys.end(); ++it) {
+        QAction* a = find(window, it.key());
+        if (!a || a->shortcut().isEmpty()) continue;
+        addFree(window, a, said ? keysFrom(more.value(it.key()).toString()) : a->shortcut() == defaultKey(a) ? defaultKeys(a) : QList<QKeySequence>{});
+    }
     return true;
 }
 
@@ -499,15 +553,19 @@ Dialog::Dialog(QWidget* window) : QDialog(window), window_(window) {
         edit_->setKeySequence(a ? a->shortcut() : QKeySequence());
         status_->clear();
         takeOver_->setEnabled(false);
+        pendingDefault_ = false;
     });
-    connect(edit_, &QKeySequenceEdit::keySequenceChanged, this, [this] { showPending(); });
+    connect(edit_, &QKeySequenceEdit::keySequenceChanged, this, [this] {
+        pendingDefault_ = false;
+        showPending();
+    });
     connect(edit_, &QKeySequenceEdit::editingFinished, this, [this] {
-        if (selected() && edit_->keySequence() != selected()->shortcut()) setSelectedKey(edit_->keySequence());
+        if (selected() && edit_->keySequence() != selected()->shortcut()) giveSelected(edit_->keySequence(), false, pendingDefault_);
     });
-    connect(takeOver_, &QPushButton::clicked, this, [this] { setSelectedKey(edit_->keySequence(), true); });
+    connect(takeOver_, &QPushButton::clicked, this, [this] { giveSelected(edit_->keySequence(), true, pendingDefault_); });
     connect(clear, &QPushButton::clicked, this, [this] { setSelectedKey(QKeySequence()); });
     connect(reset, &QPushButton::clicked, this, [this] {
-        if (QAction* a = selected()) setSelectedKey(defaultKey(a));
+        if (QAction* a = selected()) giveSelected(defaultKey(a), false, true);
     });
     connect(resetAllBtn, &QPushButton::clicked, this, [this] {
         resetAll(window_);
@@ -551,12 +609,14 @@ void Dialog::rebuild() {
     QTreeWidgetItem* pick = nullptr;
     for (QAction* a : keymap::actions(window_)) {
         const QString id = idOf(a);
-        const QString menu = id.section('/', 0, 0), name = id.section('/', 1);
+        const QString menu = id.section('/', 0, 0), name = shownName(a), title = shownMenu(a);
         const QString keys = a->shortcut().toString(QKeySequence::NativeText);
-        if (!want.isEmpty() && !id.contains(want, Qt::CaseInsensitive) && !keys.contains(want, Qt::CaseInsensitive)) continue;
+        if (!want.isEmpty() && !id.contains(want, Qt::CaseInsensitive) && !(title + '/' + name).contains(want, Qt::CaseInsensitive) &&
+            !keys.contains(want, Qt::CaseInsensitive))
+            continue;
         QTreeWidgetItem*& parent = menus[menu];
         if (!parent) {
-            parent = new QTreeWidgetItem(tree_, {menu});
+            parent = new QTreeWidgetItem(tree_, {title});
             parent->setFirstColumnSpanned(true);
             parent->setFlags(Qt::ItemIsEnabled);
         }
@@ -593,7 +653,7 @@ void Dialog::updateRow(QTreeWidgetItem* item) {
     item->setText(1, a->shortcut().toString(QKeySequence::NativeText));
     item->setText(2, defaultKey(a).toString(QKeySequence::NativeText));
     QFont f = item->font(1);
-    f.setBold(a->shortcut() != defaultKey(a));
+    f.setBold(a->shortcuts() != defaultKeys(a));
     item->setFont(1, f);
     // Where else its keys work: a panel's own key shadows the command there; another use in the window conflicts.
     QStringList also;
@@ -661,7 +721,9 @@ QString Dialog::pendingConflict() const {
     return other ? idOf(other) : QString();
 }
 
-bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) {
+bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) { return giveSelected(key, takeOver, false); }
+
+bool Dialog::giveSelected(const QKeySequence& key, bool takeOver, bool toDefault) {
     QAction* a = selected();
     if (!a) return false;
     // A conflict in the window is refused (and said, the key left in the field for Take It Over); a panel's own key is
@@ -672,13 +734,14 @@ bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) {
                 const QSignalBlocker quiet(edit_);
                 edit_->setKeySequence(key);
             }
+            pendingDefault_ = toDefault;
             showPending();
             return false;
         }
     QAction* other = conflict(window_, key, a);
     QString said;
-    if (other) said = tr("“%1” no longer has a shortcut.").arg(idOf(other).section('/', 1));
-    if (!assign(window_, idOf(a), key, true)) return false;
+    if (other && other->shortcuts().size() < 2) said = tr("“%1” no longer has a shortcut.").arg(shownName(other));
+    if (!(toDefault ? restoreDefault(window_, idOf(a), true) : assign(window_, idOf(a), key, true))) return false;
     edit_->setKeySequence(a->shortcut());
     const QString id = idOf(a);
     rebuild();

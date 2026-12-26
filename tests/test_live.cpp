@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSslCertificate>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -20,7 +21,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -32,9 +35,17 @@
 #include <vector>
 
 #ifdef __linux__
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <linux/if_tun.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sched.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 #ifndef _WIN32
@@ -56,6 +67,7 @@
 #include "render/LivePackage.h"
 #include "render/Mxl.h"
 #include "render/Nmos.h"
+#include "render/OGraf.h"
 #include "render/ReferenceOutput.h"
 #include "render/RemoteReview.h"
 #include "render/St2110.h"
@@ -191,6 +203,156 @@ void put32(std::vector<uint8_t>& d, uint32_t v) {
     for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t(v >> s));
 }
 
+// How many slots before its own the earliest of a narrow sender's packets went, of the frame that began at `start`: 0
+// when none did. The slots are the sender's: from 43 lines of 1125 into the frame, one every TRS. A packet held up, the
+// first among them, is late and those after it catch up to their slots, never past them: whatever the machine does, only
+// a sender that paces its packets too fast sends one early.
+double slotsEarly(const std::vector<int64_t>& t, int64_t start, const st::VideoFormat& f) {
+    const double trs = st::measurePacing(t, f, true).trsUs * 1000, first = double(f.fps.den) / double(f.fps.num) * 1e9 * 43 / 1125;
+    double early = 0;
+    for (size_t k = 0; k < t.size(); ++k) early = std::max(early, (first + double(k) * trs - double(t[k] - start)) / trs);
+    return early;
+}
+constexpr double kSlotEarly = 0.1;  // (more than the clock's reading and rounding can make)
+
+#ifdef __linux__
+// st2110BypassOnAnInterfaceOfItsOwn's own process: "ok", "skip: why" or what went wrong.
+std::string bypassAlone() {
+    namespace bp = st::bypass;
+    std::string why;
+    if (!bp::supported(&why)) return "skip: " + why;
+    // (its own network, and its own /sys, which shows it)
+    if (::unshare(CLONE_NEWNET | CLONE_NEWNS) != 0 || ::mount("none", "/", "none", MS_REC | MS_PRIVATE, nullptr) != 0 ||
+        ::mount("sysfs", "/sys", "sysfs", 0, nullptr) != 0)
+        return std::string("skip: no network of its own: ") + std::strerror(errno);
+    const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+    auto up = [&](const char* name, bool on) {
+        ifreq r{};
+        std::strncpy(r.ifr_name, name, IFNAMSIZ - 1);
+        if (::ioctl(s, SIOCGIFFLAGS, &r) != 0) return false;
+        r.ifr_flags = short(on ? r.ifr_flags | IFF_UP : r.ifr_flags & ~IFF_UP);
+        return ::ioctl(s, SIOCSIFFLAGS, &r) == 0;
+    };
+    // How many packets have gone out on the loopback interface.
+    auto gone = [] {
+        std::ifstream f("/proc/self/net/dev");
+        for (std::string line; std::getline(f, line);)
+            if (const size_t at = line.find("lo:"); at != std::string::npos) {
+                std::istringstream in(line.substr(at + 3));
+                long long v = -1;
+                for (int k = 0; k < 10; ++k) in >> v;  // (the tenth number: packets sent)
+                return v;
+            }
+        return -1LL;
+    };
+    if (!up("lo", true)) return std::string("skip: no loopback interface: ") + std::strerror(errno);
+    {
+        bp::Queue q;
+        if (!q.open("127.0.0.1", {}, &why)) return "skip: " + why;
+        const int route = q.addRoute("203.0.113.7", 5000, "127.0.0.1", 5004, 1, 34, {}, &why);
+        if (route < 0) return why;
+        const uint8_t payload[64] = {};
+        const long long before = gone();
+        for (int k = 0; k < 3; ++k)
+            if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "a packet did not go with the interface up";
+        if (gone() != before + 3) return "3 packets sent, " + std::to_string(gone() - before) + " gone";
+        if (!up("lo", false)) return "the interface could not be put down";
+        for (int k = 0; k < 10; ++k)
+            if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Failed) return "a packet was said to go with the interface down";
+        if (!up("lo", true)) return "the interface could not be put up again";
+        if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "a packet did not go with the interface up again";
+        if (gone() != before + 4) return "4 packets sent and 10 failed, " + std::to_string(gone() - before) + " gone";
+        // (and the queue is whole: as many as its ring holds, several times over)
+        for (int k = 0; k < 5000; ++k)
+            if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "packet " + std::to_string(k) + " did not go";
+        if (gone() != before + 5004 || q.sent() != 5004) return "5004 packets sent, " + std::to_string(gone() - before) + " gone";
+        // Put down in the middle of sending, many times: each time the first packet after it is up again goes, and the
+        // packet memory's frames all come back, each once.
+        std::string trouble;
+        for (int round = 0; round < 40 && trouble.empty(); ++round) {
+            std::atomic<bool> started{false};
+            bp::Queue::Result last = bp::Queue::Result::Sent;
+            std::thread sending([&] {
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                while (last != bp::Queue::Result::Failed && std::chrono::steady_clock::now() < until) last = q.send(route, payload, sizeof payload), started = true;
+            });
+            while (!started) std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::microseconds(100 + 37 * round));
+            const bool down = up("lo", false);
+            sending.join();
+            const long long then = gone();
+            if (!down || !up("lo", true)) trouble = "the interface could not be put down and up again";
+            else if (last != bp::Queue::Result::Failed) trouble = "a packet was said to go with the interface down";
+            else if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) trouble = "the first packet with the interface up again did not go";
+            else if (gone() != then + 1) trouble = "the first packet with the interface up again was said to go, and " + std::to_string(gone() - then) + " went";
+            std::vector<uint64_t> frames;
+            for (int k = 0; k < 500 && (frames = q.freeFrames()).size() < 2048; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::sort(frames.begin(), frames.end());
+            if (trouble.empty() && (frames.size() != 2048 || std::adjacent_find(frames.begin(), frames.end()) != frames.end()))
+                trouble = "of 2048 frames " + std::to_string(frames.size()) + " came back, " +
+                          std::to_string(std::unique(frames.begin(), frames.end()) - frames.begin()) + " of them different";
+        }
+        if (!trouble.empty()) return trouble;
+    }
+    // An interface whose other end is this test: it answers who has an address, and sees what is sent.
+    const int tap = ::open("/dev/net/tun", O_RDWR | O_CLOEXEC);
+    ifreq r{};
+    r.ifr_flags = IFF_TAP | IFF_NO_PI;
+    std::strncpy(r.ifr_name, "wire0", IFNAMSIZ - 1);
+    if (tap < 0 || ::ioctl(tap, TUNSETIFF, &r) != 0) return std::string("skip: no interface of its own: ") + std::strerror(errno);
+    auto address = [&](unsigned long what, const char* text) {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        ::inet_pton(AF_INET, text, &a.sin_addr);
+        std::memcpy(&r.ifr_addr, &a, sizeof a);
+        return ::ioctl(s, what, &r) == 0;
+    };
+    if (!address(SIOCSIFADDR, "10.77.0.1") || !address(SIOCSIFNETMASK, "255.255.255.0") || !up("wire0", true)) return "the interface could not be set up";
+    std::atomic<bool> stop{false};
+    std::vector<std::pair<int, int>> datagrams;  // (each one's destination port and payload size)
+    std::thread wire([&] {
+        uint8_t f[2048];
+        pollfd p{tap, POLLIN, 0};
+        while (!stop) {
+            if (::poll(&p, 1, 20) <= 0) continue;
+            const ssize_t n = ::read(tap, f, sizeof f);
+            if (n >= 42 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 1) {
+                // (who has 10.77.0.9: told)
+                uint8_t a[42];
+                const uint8_t mac[6] = {0x02, 0, 0, 0, 0, 0x09};
+                std::memcpy(a, f + 6, 6), std::memcpy(a + 6, mac, 6), std::memcpy(a + 12, f + 12, 8);
+                a[20] = 0, a[21] = 2;
+                std::memcpy(a + 22, mac, 6), std::memcpy(a + 28, f + 38, 4), std::memcpy(a + 32, f + 22, 10);
+                (void)!::write(tap, a, sizeof a);
+            } else if (n >= 42 && f[12] == 0x08 && f[13] == 0x00 && f[14] == 0x45 && f[23] == 17) {
+                datagrams.emplace_back(f[36] << 8 | f[37], (f[38] << 8 | f[39]) - 8);
+            }
+        }
+    });
+    std::string result = "ok";
+    {
+        st::SenderOptions o;
+        o.video = {"10.77.0.9", 5004};
+        o.sendAudio = o.sendAnc = false;
+        o.kernelBypass = true;
+        o.interfaceAddress = "10.77.0.1";
+        st::VideoFormat format;
+        format.width = 320, format.height = 180, format.fps = {25, 1};
+        st::Sender snd;
+        if (!snd.open(o, format, st::AudioFormat{}, &why)) result = why;
+        else if (!snd.kernelBypassing()) result = "not bypassing: " + snd.kernelBypassNote();
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    stop = true;
+    wire.join();
+    if (result != "ok") return result;
+    if (datagrams.empty()) return "nothing asked for the next hop";
+    for (const auto& [port, size] : datagrams)
+        if (port == 5004) return "a datagram of " + std::to_string(size) + " bytes went to the stream's port";
+    return "ok";
+}
+#endif
+
 }  // namespace
 
 class TestLive : public QObject {
@@ -306,6 +468,40 @@ private slots:
         QVERIFY(adm::isAdmAddress("/adm/obj/1/x") && !adm::isAdmAddress("/montage/play"));
     }
 
+    // The rule the narrow sender's test holds its packets to: a frame paced too fast has packets before their slots, and
+    // one the machine held up, however late it began and however long it takes to catch up, has none.
+    void st2110EarlyPacketsAreTheSendersOwn() {
+        st::VideoFormat format;
+        format.width = 640, format.height = 360, format.fps = {50, 1};
+        const size_t n = 480;
+        const int64_t frame = 20000000, start = 1766640000000000000 / frame * frame, first = start + frame * 43 / 1125;
+        const double trs = st::measurePacing(std::vector<int64_t>(n, 0), format, true).trsUs * 1000, drain = double(frame) / double(n) / 1.1;
+        QVERIFY(trs > 30000 && trs < drain * 1.1);
+        // Packets a slot apart by `pace`, the first `held` late, and those behind their slots caught up as the sender
+        // does: no faster than a bucket of 4 drained every TFRAME / NPACKETS / 1.1 allows.
+        auto sent = [&](double pace, double held) {
+            std::vector<int64_t> t;
+            double level = 0, last = 0;
+            for (size_t k = 0; k < n; ++k) {
+                double at = std::max(double(k) * trs * pace, k ? last : held);
+                if (k > 0 && level - (at - last) / drain > 2) at = last + (level - 2) * drain;
+                level = (k ? std::max(0.0, level - (at - last) / drain) : 0.0) + 1;
+                last = at;
+                t.push_back(first + int64_t(at));
+            }
+            return t;
+        };
+        QVERIFY(slotsEarly(sent(1, 0), start, format) < kSlotEarly);
+        for (const double held : {1e6, 1.5e6, 5e6}) {
+            const std::vector<int64_t> t = sent(1, held);
+            // (ahead of the slots its own first packet would give it, as a frame paced too fast is)
+            QVERIFY(slotsEarly(t, start + (t[0] - first), format) > 2);
+            QVERIFY2(slotsEarly(t, start, format) < kSlotEarly, qPrintable(QString::number(held)));
+        }
+        QVERIFY(slotsEarly(sent(0.95, 0), start, format) > 20);
+        QVERIFY(slotsEarly(sent(0.98, 0), start, format) > 5);
+    }
+
     // A narrow sender over the loopback interface: each frame's packets one every TRS, so the frames measured where
     // they were sent (and, on Linux, where the kernel received them) fit the narrow type's models (every frame's
     // network model, and both models in every frame the machine did not hold up), as a wide sender's bursts do not;
@@ -327,17 +523,19 @@ private slots:
 
         struct Run {
             // Frames measured where they were sent and where they arrived: all of them, those the machine did not hold
-            // up (steady: no packet more than two slots behind its own), those of them that fit the narrow models,
-            // and those whose bucket stayed within CMAX.
+            // up (steady: no packet, the first among them, more than two slots behind its own), those of them that fit
+            // the narrow models, and those whose bucket stayed within CMAX.
             int sentFrames = 0, sentSteady = 0, sentFit = 0, sentWithin = 0, recvFrames = 0, recvSteady = 0, recvFit = 0, recvWithin = 0;
+            int sentEarly = 0;  // (frames a packet of which went before its slot, by the sender's own clock)
             int exact = 0, received = 0;
             double sentCinst = 0;  // (the mean over frames of the most in the network model's bucket)
             int64_t slips = 0, udpSent = -1;
             bool bypassing = false;
             std::string note, sdp;
         };
-        // `dest` the address sent to; `bypass` asks for kernel bypass from the loopback interface with `source`.
-        auto run = [&](bool narrow, const std::string& dest, bool bypass, const std::string& source) {
+        // `dest` the address sent to; `bypass` asks for kernel bypass from the loopback interface with `source`;
+        // `heldFrame` a frame whose first packet is held up by a millisecond (-1 none), as a busy machine can.
+        auto run = [&](bool narrow, const std::string& dest, bool bypass, const std::string& source, int heldFrame = -1) {
             Run r;
             TimedSocket in;
             int port = 0;
@@ -351,8 +549,14 @@ private slots:
             if (bypass) o.interfaceAddress = "127.0.0.1", o.bypassSource = source;
             std::vector<int64_t> sentAt;
             sentAt.reserve(size_t(perFrame) * frames);
+            std::vector<int64_t> sentPtp, began;  // (the same by the sender's clock, and when each frame's time began)
+            sentPtp.reserve(sentAt.capacity());
             o.drop = [&](int stream, int, uint64_t) {
-                if (stream == 0) sentAt.push_back(steadyNs());
+                if (stream == 0) {
+                    if (heldFrame >= 0 && sentAt.size() == size_t(perFrame) * size_t(heldFrame)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    sentAt.push_back(steadyNs());
+                    sentPtp.push_back(st::ptpNowNs());
+                }
                 return false;
             };
             std::atomic<bool> stop{false};
@@ -376,8 +580,10 @@ private slots:
                 r.note = snd.kernelBypassNote();
                 r.sdp = snd.sdpVideo();
                 const int64_t before = udpDatagramsSent();
-                for (int k = 0; k < frames; ++k)
+                for (int k = 0; k < frames; ++k) {
                     if (!snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {})) break;
+                    began.push_back(snd.lastFrameNumber() * (1000000000 / format.fps.num));  // (50 a second: a whole number of ns)
+                }
                 const int64_t after = udpDatagramsSent();
                 if (before >= 0 && after >= 0) r.udpSent = after - before;
                 r.slips = snd.pacingSlips();
@@ -391,8 +597,16 @@ private slots:
                 const st::PacingMeasure m = st::measurePacing(t, format, true);
                 ++all;
                 within += m.cinstMax <= m.cmax;
-                for (size_t k = 0; k < t.size(); ++k)
-                    if (double(t[k] - t[0]) / 1000 - double(k) * m.trsUs > 2 * m.trsUs) return m;
+                // (Its slots are where its earliest packet, for its number, puts them: no packet goes before its slot. Not
+                // where its first one does, which can be the one held up: the packets after it catch up to their slots,
+                // so more than two slots early by the first, and the models, which count from the first to arrive, call
+                // them too many at once, though the frame's own slots, a receiver's clock, never see one too many.)
+                double early = 0, late = 0;
+                for (size_t k = 0; k < t.size(); ++k) {
+                    const double by = double(t[k] - t[0]) / 1000 - double(k) * m.trsUs;
+                    early = std::min(early, by), late = std::max(late, by);
+                }
+                if (late - early > 2 * m.trsUs) return m;
                 ++steady;
                 fit += m.fits();
                 return m;
@@ -400,6 +614,9 @@ private slots:
             for (size_t f = 0; f + 1 <= sentAt.size() / size_t(perFrame); ++f) {
                 const std::vector<int64_t> t(sentAt.begin() + ptrdiff_t(f * size_t(perFrame)), sentAt.begin() + ptrdiff_t((f + 1) * size_t(perFrame)));
                 r.sentCinst += measure(t, r.sentFrames, r.sentSteady, r.sentFit, r.sentWithin).cinstMax;
+                if (f < began.size())
+                    r.sentEarly += slotsEarly({sentPtp.begin() + ptrdiff_t(f * size_t(perFrame)), sentPtp.begin() + ptrdiff_t((f + 1) * size_t(perFrame))},
+                                              began[f], format) > kSlotEarly;
             }
             if (r.sentFrames) r.sentCinst /= r.sentFrames;
             for (const auto& [ts, t] : arrivals)
@@ -409,21 +626,25 @@ private slots:
             return r;
         };
         auto summary = [](const Run& r) {
-            return QString("sent: %1 frames, %2 steady (%3 of them fit), %4 within CMAX; received: %5 frames, %6 steady (%7 fit), %8 within CMAX; ")
-                       .arg(r.sentFrames).arg(r.sentSteady).arg(r.sentFit).arg(r.sentWithin).arg(r.recvFrames).arg(r.recvSteady).arg(r.recvFit).arg(r.recvWithin) +
+            return QString("sent: %1 frames, %2 steady (%3 of them fit), %4 within CMAX, %9 ahead of their slots; received: %5 frames, %6 steady (%7 fit), %8 within CMAX; ")
+                       .arg(r.sentFrames).arg(r.sentSteady).arg(r.sentFit).arg(r.sentWithin).arg(r.recvFrames).arg(r.recvSteady).arg(r.recvFit).arg(r.recvWithin).arg(r.sentEarly) +
                    QString("%1 pictures (%2 exact), %3 packets late, bucket %4, note '%5'")
                        .arg(r.received).arg(r.exact).arg(r.slips).arg(r.sentCinst).arg(QString::fromStdString(r.note));
         };
         // Narrow timing: every frame's bucket within CMAX (a packet held up by the machine, another process or a
         // virtual machine's host, is caught up no faster than that allows), and every frame the machine did not hold
-        // up fitting both narrow models; at least one such frame (a machine that holds up every frame cannot show it).
+        // up fitting both narrow models; at least one such frame (a machine that holds up every frame cannot show it). And, where
+        // they were sent, no packet before its slot, in any frame: one paced too fast is not taken for one held up.
         auto keepsNarrow = [](int all, int steady, int fit, int within) { return all > 0 && within == all && steady > 0 && fit == steady; };
 
-        // (Sent again, up to eight times, while the machine held up every frame: there was nothing to see the timing on. A
-        // frame out of its bounds is never sent again.)
+        // (Sent again, up to eight times, while the machine held up every frame, as it was sent or as it arrived: there
+        // was nothing to see the timing on. A frame out of its bounds is never sent again.)
         auto runNarrow = [&](const std::string& dest, bool bypass, const std::string& source) {
             Run r = run(true, dest, bypass, source);
-            for (int again = 0; again < 7 && r.sentFrames > 0 && r.sentSteady == 0 && r.sentWithin == r.sentFrames; ++again) {
+            auto unseen = [](int all, int steady, int within) { return all > 0 && steady == 0 && within == all; };
+            for (int again = 0; again < 7 && r.sentEarly == 0 && (unseen(r.sentFrames, r.sentSteady, r.sentWithin) ||
+                                              (TimedSocket::kernelTimes && r.sentFit == r.sentSteady && unseen(r.recvFrames, r.recvSteady, r.recvWithin)));
+                 ++again) {
                 qInfo("every frame held up by the machine: sent again");
                 r = run(true, dest, bypass, source);
             }
@@ -431,11 +652,18 @@ private slots:
         };
 
         const Run narrow = runNarrow("127.0.0.1", false, {});
+        QVERIFY2(narrow.sentEarly == 0, qPrintable(summary(narrow)));
         QVERIFY2(narrow.sdp.find("TP=2110TPN") != std::string::npos, narrow.sdp.c_str());
         QVERIFY2(narrow.sentFrames == frames && keepsNarrow(narrow.sentFrames, narrow.sentSteady, narrow.sentFit, narrow.sentWithin), qPrintable(summary(narrow)));
         if (TimedSocket::kernelTimes)
             QVERIFY2(narrow.recvFrames >= frames - 2 && keepsNarrow(narrow.recvFrames, narrow.recvSteady, narrow.recvFit, narrow.recvWithin), qPrintable(summary(narrow)));
         QVERIFY2(narrow.received >= frames - 2 && narrow.exact == narrow.received, qPrintable(summary(narrow)));
+        // A frame whose first packet the machine held up is one it held up, as any other's is: the packets after it catch
+        // up to their slots within CMAX, and nothing is lost.
+        const Run held = run(true, "127.0.0.1", false, {}, 20);
+        QVERIFY2(held.sentEarly == 0, qPrintable(summary(held)));
+        QVERIFY2(held.sentWithin == held.sentFrames && held.sentFit == held.sentSteady && held.sentSteady < held.sentFrames, qPrintable(summary(held)));
+        QVERIFY2(held.received >= frames - 2 && held.exact == held.received, qPrintable(summary(held)));
         // The wide sender's bursts: more packets at once than a narrow receiver allows.
         const Run wide = run(false, "127.0.0.1", false, {});
         QVERIFY2(wide.sdp.find("TP=2110TPW") != std::string::npos, wide.sdp.c_str());
@@ -459,7 +687,7 @@ private slots:
             // interface there is none of): the sender says why and sends through its sockets, here to the loopback
             // address (Windows sends nothing from a socket on the loopback interface to another of its addresses).
             const Run fallback = runNarrow("127.0.0.1", true, dest.empty() ? "192.0.2.254" : "203.0.113.7");
-            QVERIFY2(!fallback.bypassing && !fallback.note.empty(), qPrintable(summary(fallback)));
+            QVERIFY2(!fallback.bypassing && !fallback.note.empty() && fallback.sentEarly == 0, qPrintable(summary(fallback)));
             QVERIFY2(fallback.received >= frames - 2 && fallback.exact == fallback.received, qPrintable(summary(fallback)));
             if (!allowed) {
                 QVERIFY2(fallback.note == why, qPrintable(summary(fallback)));
@@ -467,8 +695,9 @@ private slots:
             }
             return;
         }
-        const Run bypass = run(true, dest, true, "203.0.113.7");
+        const Run bypass = runNarrow(dest, true, "203.0.113.7");
         QVERIFY2(bypass.bypassing, bypass.note.c_str());
+        QVERIFY2(bypass.sentEarly == 0, qPrintable(summary(bypass)));
         QVERIFY2(bypass.note.empty(), bypass.note.c_str());
         // (the SDP's source filter names the address written into the packets)
         QVERIFY2(bypass.sdp.find("203.0.113.7") != std::string::npos, bypass.sdp.c_str());
@@ -480,6 +709,175 @@ private slots:
         // other programs')
         if (bypass.udpSent >= 0) QVERIFY2(bypass.udpSent < int64_t(perFrame) * frames / 2, qPrintable(QString::number(bypass.udpSent)));
     }
+
+    // On a system out of threads, or of the memory to start one, a sender makes its packets on the thread that sends
+    // them. Out of memory for the packets themselves, there or on the thread that makes them, the rest of the frame is
+    // lost and counted, and the next goes: nothing is thrown out of the send, which nothing in the program would catch.
+    void st2110MakesPacketsWithNoThreadToBeHad_data() {
+        QTest::addColumn<int>("refused");  // (0: a thread to be had, 1: none, 2: no memory for one)
+        QTest::newRow("a thread") << 0;
+        QTest::newRow("no thread") << 1;
+        QTest::newRow("no memory for a thread") << 2;
+    }
+    void st2110MakesPacketsWithNoThreadToBeHad() {
+        QFETCH(int, refused);
+        for (const bool interlaced : {false, true}) {
+            const int w = 320, h = 180, fields = interlaced ? 2 : 1;
+            std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
+            st::VideoFormat format;
+            format.width = w, format.height = h, format.fps = {25, 1}, format.interlaced = interlaced;
+            std::atomic<int> made{0}, elsewhere{0};
+            std::atomic<bool> fail{false};
+            const std::thread::id here = std::this_thread::get_id();
+            st::SenderOptions o;
+            o.video = {"127.0.0.1", 9};
+            o.sendAudio = o.sendAnc = false;
+            o.ttl = 1;
+            if (refused)
+                o.makerStarting = [&] {
+                    if (refused == 2) throw std::bad_alloc();
+                    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+                };
+            o.making = [&] {
+                if (std::this_thread::get_id() != here) ++elsewhere;
+                if (++made > 5 && fail) throw std::bad_alloc();
+            };
+            st::Sender snd;
+            std::string why;
+            QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+            auto send = [&] {
+                made = 0;
+                return snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {});
+            };
+            QVERIFY(send());
+            const int packets = made;
+            QVERIFY(packets > 20);
+            if (!interlaced) QCOMPARE(packets, int(st::videoPacketCount(w, h, 10, false, 1200)));
+            fail = true;
+            const int64_t skipped = snd.slotsSkipped();
+            bool sent = false, thrown = false;
+            try {
+                sent = send();
+            } catch (const std::bad_alloc&) {
+                thrown = true;
+            }
+            QVERIFY(!thrown);
+            QVERIFY(sent);
+            QCOMPARE(made.load(), 5 + fields);  // (the sixth fails, and the second field's first)
+            QVERIFY(snd.slotsSkipped() >= skipped + 1);
+            fail = false;
+            QVERIFY(send());
+            QCOMPARE(made.load(), packets);
+            QCOMPARE(snd.framesSent(), int64_t(3));
+            QCOMPARE(elsewhere > 0, refused == 0);
+            snd.close();
+        }
+    }
+
+    // An output with no memory for a frame stops and says so; the program goes on.
+    void outputOutOfMemoryStops() {
+        using namespace output;
+        struct Short : VirtualBackend {
+            std::atomic<int> sends{0};
+            bool send(const VideoFrame& f, const Audio& a) override {
+                if (++sends > 3) throw std::bad_alloc();
+                return VirtualBackend::send(f, a);
+            }
+        };
+        auto dev = std::make_shared<Short>();
+        Device d = dev->devices()[0];
+        d.modes = {Mode{"tiny", 64, 36, {25, 1}, false, 0}};
+        Sequence s;
+        s.width = 64, s.height = 36, s.fps = {25, 1};
+        Scheduler sched(dev);
+        std::string why;
+        QVERIFY2(sched.start(d, d.modes[0], s, Config{}, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(!sched.running(), 30000);
+        QCOMPARE(sched.stats().error, std::string("Out of memory"));
+        QCOMPARE(dev->sends.load(), 4);
+        sched.stop();
+        // (and starts again once there is some)
+        dev->sends = -1000;
+        QVERIFY2(sched.start(d, d.modes[0], s, Config{}, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(sched.stats().sent >= 5, 30000);
+        QVERIFY(sched.running() && sched.stats().error.empty());
+        sched.stop();
+    }
+
+    // A sender's packets are made on one thread for all its frames, not on a new one for each.
+    void st2110MakesEveryFrameOnOneThread() {
+        const int w = 320, h = 180, frames = 12;
+        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
+        st::VideoFormat format;
+        format.width = w, format.height = h, format.fps = {50, 1};
+        static std::atomic<int> threads;
+        threads = 0;
+        struct Counted {
+            Counted() { ++threads; }
+        };
+        std::atomic<int> made{0};
+        st::SenderOptions o;
+        o.video = {"127.0.0.1", 9};
+        o.sendAudio = o.sendAnc = false;
+        o.ttl = 1;
+        o.making = [&] {
+            thread_local Counted here;
+            (void)here;
+            ++made;
+        };
+        st::Sender snd;
+        std::string why;
+        QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+        for (int k = 0; k < frames; ++k) QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
+        QCOMPARE(made.load(), frames * st::videoPacketCount(w, h, 10, false, 1200));
+        QCOMPARE(threads.load(), 1);
+        // Stopped before a frame's time comes, and closed: nothing is waited for or left behind.
+        std::atomic<bool> stop{true};
+        QVERIFY(!snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}, &stop));
+        snd.close();
+        QVERIFY(!snd.isOpen());
+    }
+
+#ifdef __linux__
+    // What a send the system refused leaves in the transmit ring is taken back; what the system had read and dropped
+    // before it refused is not, though some kernels leave the ring's index where it was: its frame has come back.
+    void st2110BypassTakesBackOnlyWhatIsStillQueued() {
+        using st::bypass::stillQueued;
+        const std::vector<uint64_t> free{0, 4096, 8192};
+        QVERIFY(stillQueued(10, 9, free, 2048));                    // (not read)
+        QVERIFY(stillQueued(0, 0xffffffff, free, 2048));            // (nor across the index's end)
+        QVERIFY(!stillQueued(10, 10, free, 2048));                  // (read, and still in flight)
+        QVERIFY(!stillQueued(10, 9, free, 4096));                   // (read and dropped, the index not moved on)
+        QVERIFY(!stillQueued(10, 10, free, 4096));
+        QVERIFY(stillQueued(10, 9, {}, 4096));
+    }
+
+    // Kernel bypass, in a network of this test's own (a process of its own, with interfaces nothing else uses):
+    //  - packets for an interface that is down fail, and do not go out late when it is up again;
+    //  - finding the next hop's address sends the receiver nothing on the stream's port.
+    void st2110BypassOnAnInterfaceOfItsOwn() {
+        int out[2];
+        QCOMPARE(::pipe(out), 0);
+        const pid_t child = ::fork();
+        QVERIFY(child >= 0);
+        if (child == 0) {
+            ::close(out[0]);
+            const std::string said = bypassAlone();
+            (void)!::write(out[1], said.data(), said.size());
+            ::_exit(0);
+        }
+        ::close(out[1]);
+        std::string said;
+        char buf[512];
+        for (ssize_t n; (n = ::read(out[0], buf, sizeof buf)) > 0;) said.append(buf, size_t(n));
+        ::close(out[0]);
+        int status = 0;
+        QCOMPARE(::waitpid(child, &status, 0), child);
+        QVERIFY2(WIFEXITED(status) && WEXITSTATUS(status) == 0, qPrintable(QStringLiteral("status %1").arg(status)));
+        if (said.rfind("skip: ", 0) == 0) QSKIP(said.c_str() + 6);
+        QVERIFY2(said == "ok", said.c_str());
+    }
+#endif
 
     void st2110NarrowKeepsTimeWhenMakingIsSlow() {
         // A picture whose packets take 40 % of the frame to make (a large picture on a slow machine, imitated by a wait
@@ -507,26 +905,32 @@ private slots:
             for (const int64_t until = steadyNs() + makeNs; steadyNs() < until;) {
             }
         };
-        st::Sender snd;
-        std::string why;
-        QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
-        for (int k = 0; k < frames; ++k)
-            QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
-        const int64_t skipped = snd.slotsSkipped();
-        snd.close();
-        QCOMPARE(int(sentAt.size()), perFrame * frames);
-        // Each frame's first packet a frame after the last's, by the middle step between frames from the tenth on: no
-        // more than 0.2 ms over a frame, 4 ms in twenty frames. (A frame held up by a busy machine is one long step,
-        // and those after it shorter ones as they come back to their slots; a sender that falls behind has every step
-        // too long: 9 ms, made as they were. The first frame waits for all its packets, the count its slots are
-        // reckoned from, and so starts late by its making.)
-        std::vector<double> steps;
-        for (int f = 10; f < frames; ++f)
-            steps.push_back(double(sentAt[size_t(f) * size_t(perFrame)] - sentAt[size_t(f - 1) * size_t(perFrame)] - frameNs) / 1e6);
-        std::sort(steps.begin(), steps.end());
-        const double overMs = steps[steps.size() / 2];
-        qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, a step of %.3f ms over a frame", frames, perFrame,
-              double(makeNs) / 1000, (long long)skipped, overMs);
+        // A machine with more to do than it has processors for keeps no sender's time: such a run is made again, five at
+        // most. A sender that falls behind by itself does so in each of them.
+        double overMs = 0;
+        for (int run = 0; run < 5 && (run == 0 || overMs >= 0.2); ++run) {
+            sentAt.clear();
+            st::Sender snd;
+            std::string why;
+            QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+            for (int k = 0; k < frames; ++k)
+                QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
+            const int64_t skipped = snd.slotsSkipped();
+            snd.close();
+            QCOMPARE(int(sentAt.size()), perFrame * frames);
+            // Each frame's first packet a frame after the last's, by the middle step between frames from the tenth on: no
+            // more than 0.2 ms over a frame, 4 ms in twenty frames. (A frame held up by a busy machine is one long step,
+            // and those after it shorter ones as they come back to their slots; a sender that falls behind has every step
+            // too long: 9 ms, made as they were, in every run. The first frame waits for all its packets, the count its slots are
+            // reckoned from, and so starts late by its making.)
+            std::vector<double> steps;
+            for (int f = 10; f < frames; ++f)
+                steps.push_back(double(sentAt[size_t(f) * size_t(perFrame)] - sentAt[size_t(f - 1) * size_t(perFrame)] - frameNs) / 1e6);
+            std::sort(steps.begin(), steps.end());
+            overMs = steps[steps.size() / 2];
+            qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, a step of %.3f ms over a frame", frames, perFrame,
+                  double(makeNs) / 1000, (long long)skipped, overMs);
+        }
         QVERIFY2(overMs < 0.2, qPrintable(QString("%1 ms over a frame").arg(overMs)));
     }
 
@@ -1326,6 +1730,103 @@ private slots:
         QVERIFY(item.hasVideo);
     }
 
+    // A graphic's folder on a slow drive, looked through again for changes: other graphics' frames, and its own by what was
+    // last seen, do not wait for it.
+    void aSlowGraphicsFolderHoldsUpNoOther() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MONTAGE_OGRAF_CACHE", dir.filePath("cache").toUtf8());
+        const auto put = qScopeGuard([] {
+            ografFolderLook() = nullptr;
+            qunsetenv("MONTAGE_OGRAF_CACHE");
+        });
+        // Two graphics of one frame, each rendered before (so no browser is needed): one red, one blue.
+        Effect slow, other;
+        auto shown = [](const Effect& g) { return ografFrame(g, 0, 64, 36, 64, 36, 1, 25); };
+        auto isAll = [](const Image& i, float r, float b) {
+            const float* p = i.row(20) + 30 * 4;
+            return p[0] == r && p[2] == b && p[3] == 1.0f;
+        };
+        for (auto [g, name, colour] : {std::tuple{&slow, "slow", Qt::red}, std::tuple{&other, "other", Qt::blue}}) {
+            QVERIFY(QDir(dir.path()).mkpath(name));
+            QFile f(dir.filePath(QString::fromLatin1(name) + "/graphic.ograf.json"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write("{}") == 2);
+            f.close();
+            g->type = "ograf";
+            g->strings["manifest"] = f.fileName().toStdString();
+            const QString folder = QString::fromStdString(ografCacheFolder(ografClipJob(*g, 64, 36, 25, 1)));
+            QVERIFY(!folder.isEmpty() && QDir().mkpath(folder));
+            QImage picture(64, 36, QImage::Format_RGBA8888);
+            picture.fill(colour);
+            QFile done(folder + "/done");
+            QVERIFY(picture.save(folder + "/frame_00000.png") && done.open(QIODevice::WriteOnly));
+        }
+        const OGrafJob slowJob = ografClipJob(slow, 64, 36, 25, 1);
+        const std::string seen = ografCacheFolder(slowJob);
+        QVERIFY(isAll(shown(slow), 1, 0) && isAll(shown(other), 0, 1));
+        const uint64_t jobs = ografClipJobsMade();
+        QTest::qWait(2100);  // (a look is good for two seconds)
+        std::mutex m;
+        std::condition_variable cv;
+        bool looking = false, let = false;
+        ografFolderLook() = [&](const std::string& manifest) {
+            if (manifest.find("/slow/") == std::string::npos) return;
+            std::unique_lock l(m);
+            looking = true;
+            cv.notify_all();
+            cv.wait_for(l, std::chrono::seconds(30), [&] { return let; });
+        };
+        Image again, meanwhile, another;
+        std::thread looker([&] { again = shown(slow); });
+        {
+            std::unique_lock l(m);
+            cv.wait_for(l, std::chrono::seconds(30), [&] { return looking; });
+        }
+        // (on a thread of its own, so a wait that never ends fails the test rather than holds it)
+        std::atomic<int> done{0};
+        std::string folder;
+        std::thread frames([&] {
+            another = shown(other);
+            ++done;
+            meanwhile = shown(slow);
+            ++done;
+            folder = ografCacheFolder(slowJob);
+            ++done;
+        });
+        QElapsedTimer t;
+        t.start();
+        while (done < 3 && t.elapsed() < 15000) QThread::msleep(5);
+        const int before = done;
+        {
+            std::lock_guard l(m);
+            let = true;
+        }
+        cv.notify_all();
+        looker.join();
+        frames.join();
+        QVERIFY(looking);
+        QCOMPARE(before, 3);
+        QVERIFY(isAll(another, 0, 1) && isAll(meanwhile, 1, 0) && isAll(again, 1, 0) && folder == seen);
+        QCOMPARE(ografClipJobsMade(), jobs);  // (nothing had changed: none made again)
+        // A file of the graphic's changed: seen at the next look, however many threads ask at once, and made again.
+        ografFolderLook() = nullptr;
+        QFile more(dir.filePath("slow/style.css"));
+        QVERIFY(more.open(QIODevice::WriteOnly) && more.write("a{}") == 3);
+        more.close();
+        QTest::qWait(2100);
+        const QString changed = QString::fromStdString(ografCacheFolder(slowJob));
+        QVERIFY(changed.toStdString() != seen && QDir().mkpath(changed));
+        QImage recoloured(64, 36, QImage::Format_RGBA8888);
+        recoloured.fill(Qt::blue);
+        QFile ready(changed + "/done");
+        QVERIFY(recoloured.save(changed + "/frame_00000.png") && ready.open(QIODevice::WriteOnly));
+        std::vector<Image> all(6);
+        std::vector<std::thread> threads;
+        for (Image& i : all) threads.emplace_back([&i, &shown, &slow] { i = shown(slow); });
+        for (std::thread& each : threads) each.join();
+        for (const Image& i : all) QVERIFY(isAll(i, 0, 1));
+    }
+
     // H-3: LiveOrigin rejects non-media extensions and symlink escapes outside its canonical root,
     // and MCP streaming.live serve refuses non-empty folders or unconfigured 0.0.0.0 binds.
     void liveOriginSecurityHardening() {
@@ -1398,6 +1899,8 @@ private slots:
             QVERIFY(streamingPackageFolder(root.filePath("not-there").toStdString()));
             for (const char* name : {"master.m3u8", "manifest.mpd", "video_0/init.mp4", "video_0/seg1.m4s", "video_0/playlist.m3u8"}) QVERIFY(put(name));
             QVERIFY(streamingPackageFolder(used.path().toStdString()));
+            QVERIFY(put(".montage-package"));  // (the record an exported package keeps beside its files)
+            QVERIFY(streamingPackageFolder(used.path().toStdString()));
             QVERIFY(put("video_0/notes.txt"));
             QVERIFY(!streamingPackageFolder(used.path().toStdString()));
             QVERIFY(QFile::remove(used.filePath("video_0/notes.txt")) && put("secret.txt"));
@@ -1409,6 +1912,120 @@ private slots:
                            QJsonObject{{"url", "testsrc2=size=160x90:rate=25"}, {"device", "lavfi"}, {"seconds", 2}, {"serve", true}, {"address", "0.0.0.0"}})
                     .value("isError")
                     .toBool());
+    }
+
+    // Each rendition's playlist asked for by a blocking reload (or as a delta update) is that rendition's, and as it is now:
+    // the answer is read once to see whether it has the segment asked for, and again to send it.
+    void liveOriginBlockingReloadsAreEachPlaylistsOwn() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        auto playlist = [](const QByteArray& of, int segments) {
+            QByteArray text = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,CAN-SKIP-UNTIL=6.0\n#EXT-X-MEDIA-SEQUENCE:1\n## " + of + "\n";
+            for (int k = 1; k <= segments; ++k) text += "#EXTINF:1.00000,\nseg" + QByteArray::number(k) + ".m4s\n";
+            return text;
+        };
+        auto put = [&](const QByteArray& of, int segments) {
+            QFile f(root.filePath(QString::fromLatin1(of) + "/playlist.m3u8"));
+            const QByteArray text = playlist(of, segments);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        for (const char* of : {"video", "audio", "text"}) QVERIFY(QDir(root.path()).mkpath(QString::fromLatin1(of)) && put(of, 2));
+        LiveOrigin origin;
+        std::string err;
+        QVERIFY2(origin.start(root.path().toStdString(), 0, nullptr, &err, "127.0.0.1", 0.5), err.c_str());
+        auto body = [&](const QByteArray& path) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            if (!s.waitForConnected(5000)) return QByteArray("not connected");
+            s.write("GET /" + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+            QByteArray in;
+            while (s.state() == QAbstractSocket::ConnectedState && s.waitForReadyRead(5000)) in += s.readAll();
+            in += s.readAll();
+            return in.mid(in.indexOf("\r\n\r\n") + 4);
+        };
+        for (int segments = 2; segments <= 4; ++segments) {
+            for (const QByteArray of : {"video", "audio", "text"}) QVERIFY(put(of, segments));
+            for (const QByteArray of : {"video", "audio", "text"})
+                QCOMPARE(body(of + "/playlist.m3u8?_HLS_msn=" + QByteArray::number(segments)), playlist(of, segments));
+        }
+        for (const QByteArray of : {"video", "audio", "text"}) {
+            QVERIFY(put(of, 12));
+            const QByteArray delta = body(of + "/playlist.m3u8?_HLS_msn=12&_HLS_skip=YES");
+            QVERIFY2(delta.contains("#EXT-X-SKIP:SKIPPED-SEGMENTS=") && delta.contains("seg12.m4s"), delta.constData());
+        }
+    }
+
+    // A file of the package changed for a link to another file between being looked at and being read (by anything that
+    // can write in the folder, a shared one's other users say): what the link leads to is never sent. On Windows, where
+    // links to files take a right of their own, the folder is changed for a link to another, which any user may make.
+    void liveOriginFollowsNoLinkPutThereSince() {
+        QTemporaryDir root, outside;
+        QVERIFY(root.isValid() && outside.isValid());
+        auto writeFile = [](const QString& p, const QByteArray& data) {
+            QFile f(p);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        const QByteArray own = "#EXTM3U\n" + QByteArray(2000, 'o');
+        const QString secret = outside.filePath("seg1.m4s"), served = root.filePath("video/seg1.m4s");
+        QVERIFY(QDir(root.path()).mkpath("video") && writeFile(secret, "top-secret"));
+        QVERIFY(writeFile(served, own));
+        LiveOrigin origin;
+        std::string err;
+        QVERIFY2(origin.start(root.path().toStdString(), 0, nullptr, &err, "127.0.0.1", 0.05), err.c_str());
+        // The file and a link in turn under one name, as fast as they can be.
+        std::atomic<bool> stop{false}, swapped{true};
+#ifdef _WIN32
+        QProcess make;
+        make.setProgram("cmd.exe");
+        make.setNativeArguments(QStringLiteral("/c mklink /J \"%1\" \"%2\"")
+                                    .arg(QDir::toNativeSeparators(root.filePath(".link")), QDir::toNativeSeparators(outside.path())));
+        make.start();
+        QVERIFY(make.waitForFinished(30000) && make.exitStatus() == QProcess::NormalExit);
+        QVERIFY2(make.exitCode() == 0, make.readAllStandardError().constData());
+        std::thread swapper([&, name = std::filesystem::path(root.filePath("video").toStdWString()), link = std::filesystem::path(root.filePath(".link").toStdWString()),
+                             away = std::filesystem::path(root.filePath(".video").toStdWString())] {
+            // (a folder keeps its name while a file in it is open: tried until it goes, and left as it was at the end)
+            auto rename = [](const std::filesystem::path& from, const std::filesystem::path& to) {
+                std::error_code failed;
+                for (int i = 0; i < 20000; ++i) {
+                    std::filesystem::rename(from, to, failed);
+                    if (!failed) return true;
+                    std::this_thread::yield();
+                    if (i > 100) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                return false;
+            };
+            while (!stop && swapped) swapped = rename(name, away) && rename(link, name) && rename(name, link) && rename(away, name);
+        });
+#else
+        std::thread swapper([&, name = QFile::encodeName(served), to = QFile::encodeName(secret), next = QFile::encodeName(root.filePath("video/.next"))] {
+            while (!stop && swapped) {
+                swapped = ::symlink(to.constData(), next.constData()) == 0 && ::rename(next.constData(), name.constData()) == 0 &&
+                          writeFile(QString::fromLocal8Bit(next), own) && ::rename(next.constData(), name.constData()) == 0;
+                std::this_thread::yield();
+            }
+        });
+#endif
+        int got = 0, leaked = 0, asked = 0;
+        QElapsedTimer t;
+        t.start();
+        while ((t.elapsed() < 4000 || got == 0) && t.elapsed() < 30000 && !leaked) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            if (!s.waitForConnected(5000)) break;
+            s.write("GET /video/seg1.m4s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+            ++asked;
+            QByteArray in;
+            while (s.state() == QAbstractSocket::ConnectedState && s.waitForReadyRead(5000)) in += s.readAll();
+            in += s.readAll();
+            got += in.startsWith("HTTP/1.1 200") && in.endsWith(own);
+            leaked += in.contains("top-secret");
+        }
+        stop = true;
+        swapper.join();
+        origin.stop();
+        QVERIFY(swapped);
+        QVERIFY2(leaked == 0 && got > 0, qPrintable(QStringLiteral("%1 of %2 answers held the other file, %3 the package's").arg(leaked).arg(asked).arg(got)));
     }
 
     // H-4: NMOS omits wildcard CORS on mutating endpoints/preflights, blocks cross-origin writes,
@@ -1483,7 +2100,7 @@ private slots:
         QVERIFY2(nullTextPost.startsWith("HTTP/1.1 403 Forbidden"), nullTextPost.constData());
         QVERIFY(!nullTextPost.contains("Access-Control-Allow-Origin"));
         // A routing controller's page elsewhere on the local network may change connections (its browser asks first, and is
-        // told so for that page alone): by address, by a name without dots or in .local, or in the facility's domain.
+        // told so for that page alone): by address, by a name in .local, or by one its addresses show to be local (below).
         const QByteArray controller = "http://192.168.7.20:8010";
         const QByteArray lanPreflight = sendRaw("OPTIONS /x-nmos/connection/v1.1/single/senders/" + id +
                                                 "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + controller +
@@ -1500,13 +2117,13 @@ private slots:
                  lanPatch.constData());
         using montage::nmos::localNetworkOrigin;
         for (const char* yes : {"http://10.1.2.3", "https://172.31.0.9:8443", "http://169.254.3.4", "http://127.0.0.1:9000", "http://localhost:3000",
-                                "http://[fd12::7]:80", "http://[fe80::1]", "http://router", "http://panel.local:8080", "https://nmos.studio.example"})
+                                "http://[fd12::7]:80", "http://[fe80::1]", "http://panel.local:8080"})
             QVERIFY2(localNetworkOrigin(yes, "studio.example"), yes);
         for (const char* no2 : {"http://172.32.0.9", "http://8.8.8.8", "http://192.169.0.1", "http://[2001:db8::1]", "https://attacker.example",
                                 "https://studio.example.attacker.example", "https://notstudio.example", "https://local.attacker.example", "null", "",
                                 "file://", "http://user@10.1.2.3", "http://10.1.2.3/page"})
-            QVERIFY2(!localNetworkOrigin(no2, "studio.example"), no2);
-        QVERIFY(!localNetworkOrigin("https://attacker.example", "example"));  // (a domain that is no one's own)
+            QVERIFY2(!localNetworkOrigin(no2, "studio.example", {QHostAddress("10.0.0.9")}), no2);
+        QVERIFY(!localNetworkOrigin("https://attacker.example", "example", {QHostAddress("10.0.0.9")}));  // (a domain that is no one's own)
         // Announced at the network's address, the APIs are also found on 127.0.0.1 by a controller on this computer.
         for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
             if (a.protocol() != QAbstractSocket::IPv4Protocol || a.isLoopback()) continue;
@@ -1532,6 +2149,201 @@ private slots:
                                          "Content-Length: 2\r\nContent-Length: 2\r\n\r\n[]");
         QVERIFY2(dupCl.startsWith("HTTP/1.1 400 Bad Request"), dupCl.constData());
         node.stop();
+    }
+
+    // A search domain is often an organisation's public one (a university's), its web servers holding pages by many
+    // hands: a page from a name in it, or from a name without dots, which the same servers answer to, may change the
+    // Node's connections only when every address of that name is on the local network. The browser is told the same.
+    void nmosPagesByNameOnlyWhenLocal() {
+        using montage::nmos::localNetworkOrigin;
+        const QHostAddress near("10.20.30.40"), far("203.0.113.80");
+        for (const char* page : {"http://router", "https://nmos.studio.example", "http://studio.example:8080"}) {
+            QVERIFY2(!localNetworkOrigin(page, "studio.example"), page);  // (its addresses not known: not shown to be local)
+            QVERIFY2(localNetworkOrigin(page, "studio.example", {near}), page);
+            QVERIFY2(!localNetworkOrigin(page, "studio.example", {far}), page);
+            QVERIFY2(!localNetworkOrigin(page, "studio.example", {near, far}), page);
+        }
+        // (a facility whose machines have public addresses: those on a subnet this computer is on are near)
+        for (const QNetworkInterface& i : QNetworkInterface::allInterfaces())
+            for (const QNetworkAddressEntry& e : i.addressEntries())
+                if ((i.flags() & QNetworkInterface::IsUp) && e.ip().protocol() == QAbstractSocket::IPv4Protocol && e.prefixLength() >= 16)
+                    QVERIFY2(montage::nmos::onLocalNetwork(e.ip()), qPrintable(e.ip().toString()));
+        QVERIFY(!montage::nmos::onLocalNetwork(far) && montage::nmos::onLocalNetwork(QHostAddress("::ffff:10.1.2.3")));
+
+        montage::nmos::Node node;
+        QStringList asked;
+        node.lookUp = [&](const QString& name, std::function<void(const QList<QHostAddress>&)> found) {
+            asked << name;
+            const QList<QHostAddress> at = name == QLatin1String("www.campus.example") ? QList<QHostAddress>{far}
+                                           : name == QLatin1String("nowhere")          ? QList<QHostAddress>{}
+                                                                                       : QList<QHostAddress>{near};
+            QTimer::singleShot(150, &node, [found, at] { found(at); });
+        };
+        montage::nmos::NodeOptions no;
+        no.address = QStringLiteral("127.0.0.1");
+        no.domain = QStringLiteral("campus.example");
+        no.discover = no.announce = false;
+        QString why;
+        QVERIFY2(node.start(no, &why), qPrintable(why));
+        const QByteArray staged = "/x-nmos/connection/v1.1/single/senders/" + node.senderId(0).toString(QUuid::WithoutBraces).toLatin1() + "/staged";
+        const QByteArray body = R"({"master_enable":false})";
+        auto request = [&](const QByteArray& method, const QByteArray& origin, const QByteArray& connection) {
+            return method + " " + staged + " HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + origin +
+                   (method == "OPTIONS" ? QByteArray("\r\nAccess-Control-Request-Method: PATCH")
+                                        : "\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size())) +
+                   "\r\nConnection: " + connection + "\r\n\r\n" + (method == "OPTIONS" ? QByteArray() : body);
+        };
+        // What one connection answers to `raw`, until the Node closes it.
+        auto ask = [&](const QByteArray& raw) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(node.port()));
+            if (!s.waitForConnected(5000)) return QByteArray();
+            s.write(raw);
+            QByteArray out;
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 10000 && s.state() != QAbstractSocket::UnconnectedState) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                out += s.readAll();
+                QThread::msleep(2);
+            }
+            return out + s.readAll();
+        };
+        for (const char* page : {"https://www.campus.example", "http://nowhere"}) {
+            const QByteArray refused = ask(request("PATCH", page, "close")), preflight = ask(request("OPTIONS", page, "close"));
+            QVERIFY2(refused.startsWith("HTTP/1.1 403 Forbidden") && !refused.contains("Access-Control-Allow-Origin"), refused.constData());
+            QVERIFY2(!preflight.contains("Access-Control-Allow-Origin") && !preflight.contains("PATCH"), preflight.constData());
+        }
+        for (const QByteArray page : {"https://nmos.campus.example", "http://router:8010"}) {
+            const QByteArray preflight = ask(request("OPTIONS", page, "close")), done = ask(request("PATCH", page, "close"));
+            QVERIFY2(preflight.contains("Access-Control-Allow-Origin: " + page + "\r\n") && preflight.contains("PATCH"), preflight.constData());
+            QVERIFY2(done.startsWith("HTTP/1.1 200 OK") && done.contains("Access-Control-Allow-Origin: " + page + "\r\n"), done.constData());
+        }
+        // Each name asked for once, however many requests came from it; none for an address or a page from elsewhere.
+        QCOMPARE(asked, QStringList({"www.campus.example", "nowhere", "nmos.campus.example", "router"}));
+        QVERIFY(ask(request("PATCH", "https://attacker.example", "close")).startsWith("HTTP/1.1 403"));
+        QVERIFY(ask(request("PATCH", "http://192.168.7.20", "close")).startsWith("HTTP/1.1 200"));
+        QCOMPARE(asked.size(), 4);
+        // Requests sent one behind another while the name is being looked up are answered in turn, none lost; a connection
+        // that goes meanwhile takes nothing with it.
+        {
+            QTcpSocket gone;
+            gone.connectToHost(QHostAddress::LocalHost, quint16(node.port()));
+            QVERIFY(gone.waitForConnected(5000));
+            gone.write(request("PATCH", "http://desk", "keep-alive"));
+            QTRY_VERIFY_WITH_TIMEOUT(asked.contains("desk"), 5000);
+            gone.abort();
+        }
+        const QByteArray three = ask(request("PATCH", "http://desk", "keep-alive") + request("OPTIONS", "http://desk", "keep-alive") +
+                                     request("PATCH", "https://www.campus.example", "close"));
+        QVERIFY2(three.count("HTTP/1.1 200 OK") == 2 && three.count("HTTP/1.1 403 Forbidden") == 1 &&
+                     three.indexOf("200 OK") < three.indexOf("403 Forbidden"),
+                 three.constData());
+        // Stopped with a name still being looked up: its answer comes to nothing.
+        QTcpSocket held;
+        held.connectToHost(QHostAddress::LocalHost, quint16(node.port()));
+        QVERIFY(held.waitForConnected(5000));
+        held.write(request("PATCH", "http://late", "close"));
+        QTRY_VERIFY_WITH_TIMEOUT(asked.contains("late"), 5000);
+        node.stop();
+        QTest::qWait(250);
+    }
+
+    // A controller shown in a browser over a VPN, or from another subnet with public addresses, is not on the local
+    // network as far as anyone can tell: its page's address, given by the user, lets it change connections, that address
+    // whole and no other. A private network laid over others, which numbers its machines from 100.64.0.0/10, is near
+    // where this computer is on it.
+    void nmosAllowedControllers() {
+        using montage::nmos::controllerOrigin;
+        using montage::nmos::onLocalNetwork;
+        const std::pair<const char*, const char*> typed[] = {
+            {"https://controller.example:8443", "https://controller.example:8443"}, {" HTTP://Controller.Example/ ", "http://controller.example"},
+            {"https://controller.example:443/routing?x=1", "https://controller.example"}, {"http://controller.example:443", "http://controller.example:443"},
+            {"http://203.0.113.80:8010", "http://203.0.113.80:8010"}, {"http://[2001:DB8:0:2::5]:80", "http://[2001:db8:0:2::5]"},
+            {"null", ""}, {"*", ""}, {"https://*.example", ""}, {"https://*", ""}, {"controller.example", ""}, {"controller.example:8443", ""},
+            {"ftp://controller.example", ""}, {"https://me@controller.example", ""}, {"https://", ""}, {"", ""}};
+        for (const auto& [page, origin] : typed) QCOMPARE(controllerOrigin(QString::fromLatin1(page)), QString::fromLatin1(origin));
+
+        const QHostAddress peer("100.101.1.2");
+        const montage::nmos::OwnSubnet vpn{QHostAddress("100.64.0.5"), 32}, lan{QHostAddress("192.0.2.7"), 24};
+        QVERIFY(onLocalNetwork(peer, {lan, vpn}));
+        QVERIFY(!onLocalNetwork(peer, {lan}));  // (a provider's customer, somewhere)
+        QVERIFY(!onLocalNetwork(peer, {{QHostAddress("100.64.0.5"), 32, true}}));   // (this computer's own line to such a provider)
+        QVERIFY(!onLocalNetwork(peer, {{QHostAddress("100.64.0.5"), 24}}));          // (and a subnet of its, but for that subnet)
+        QVERIFY(onLocalNetwork(QHostAddress("100.64.0.9"), {{QHostAddress("100.64.0.5"), 24}}));
+        QVERIFY(!onLocalNetwork(QHostAddress("203.0.113.80"), {lan, vpn}) && !onLocalNetwork(QHostAddress("100.128.0.1"), {vpn}));
+        QVERIFY(!montage::nmos::localNetworkOrigin("http://100.101.1.2", "studio.example", {peer}));  // (by number: only when allowed)
+
+        montage::nmos::Node node;
+        QStringList asked;
+        const QList<QHostAddress> routed{QHostAddress("10.0.2.5"), QHostAddress("2001:db8:0:2::5")};
+        node.lookUp = [&](const QString& name, std::function<void(const QList<QHostAddress>&)> found) {
+            asked << name;
+            found(routed);
+        };
+        montage::nmos::NodeOptions no;
+        no.address = QStringLiteral("127.0.0.1");
+        no.domain = QStringLiteral("studio.example");
+        no.discover = no.announce = false;
+        const QByteArray body = R"({"master_enable":false})";
+        auto ask = [&](const QByteArray& method, const QByteArray& origin) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(node.port()));
+            if (!s.waitForConnected(5000)) return QByteArray();
+            s.write(method + " /x-nmos/connection/v1.1/single/senders/" + node.senderId(0).toString(QUuid::WithoutBraces).toLatin1() +
+                    "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + origin +
+                    (method == "OPTIONS" ? QByteArray("\r\nAccess-Control-Request-Method: PATCH\r\n")
+                                         : "\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n") +
+                    "Connection: close\r\n\r\n" + (method == "OPTIONS" ? QByteArray() : body));
+            QByteArray out;
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 10000 && s.state() != QAbstractSocket::UnconnectedState) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                out += s.readAll();
+                QThread::msleep(2);
+            }
+            return out + s.readAll();
+        };
+        // Not allowed: refused, and the answer and the log say which page, why, and what to do for a controller's.
+        QString why;
+        QVERIFY2(node.start(no, &why), qPrintable(why));
+        static QStringList logged;
+        logged.clear();
+        const auto before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& m) { logged << m; });
+        const QByteArray preflight = ask("OPTIONS", "http://nmos.studio.example"), refused = ask("PATCH", "http://nmos.studio.example"),
+                         number = ask("PATCH", "http://203.0.113.80:8010"), other = ask("PATCH", "https://elsewhere.example");
+        qInstallMessageHandler(before);
+        QVERIFY2(!preflight.contains("Access-Control-Allow-Origin: http://nmos.studio.example"), preflight.constData());
+        for (const auto& [answer, page] : {std::pair{refused, "http://nmos.studio.example"}, std::pair{number, "http://203.0.113.80:8010"},
+                                           std::pair{other, "https://elsewhere.example"}}) {
+            QVERIFY2(answer.startsWith("HTTP/1.1 403") && answer.contains(page) && answer.contains("allowed controller") && answer.contains("--allow-controller"),
+                     answer.constData());
+            QCOMPARE(logged.filter(QString::fromLatin1(page)).size(), 1);  // (once, for the preflight and the request)
+        }
+        node.stop();
+        // Allowed: let in, without its name being looked up; another port, scheme or name is not.
+        asked.clear();
+        no.allowedControllers = {"http://nmos.studio.example/", "http://203.0.113.80:8010", "https://elsewhere.example:8443/routing"};
+        QVERIFY2(node.start(no, &why), qPrintable(why));
+        for (const QByteArray page : {"http://nmos.studio.example", "http://203.0.113.80:8010", "https://elsewhere.example:8443"}) {
+            const QByteArray may = ask("OPTIONS", page), done = ask("PATCH", page);
+            QVERIFY2(may.contains("Access-Control-Allow-Origin: " + page + "\r\n") && may.contains("PATCH"), may.constData());
+            QVERIFY2(done.startsWith("HTTP/1.1 200 OK") && done.contains("Access-Control-Allow-Origin: " + page + "\r\n"), done.constData());
+        }
+        QVERIFY2(asked.isEmpty(), qPrintable(asked.join(' ')));
+        for (const char* page : {"https://nmos.studio.example", "http://nmos.studio.example:8080", "http://www.studio.example", "http://203.0.113.80",
+                                 "https://elsewhere.example", "https://a.elsewhere.example:8443", "https://elsewhere.example:8443/routing", "https://*"}) {
+            const QByteArray answer = ask("PATCH", page);
+            QVERIFY2(answer.startsWith("HTTP/1.1 403"), page);
+        }
+        node.stop();
+        // What is not a page's address is said, not passed over.
+        for (const char* wrong : {"*", "null", "controller.example", "https://*.example"}) {
+            no.allowedControllers = {"http://nmos.studio.example", wrong};
+            why.clear();
+            QVERIFY2(!node.start(no, &why) && !node.running() && why.contains(wrong), wrong);
+        }
     }
 
     // H-5: FarmWire delimits proof inputs, enforces pre-auth frame size caps, FarmServer rate-limits
@@ -1631,6 +2443,17 @@ private slots:
         valid.arguments = {"node", "montage-farm://secretkey@127.0.0.1:7451"};
         const FarmServiceFiles okFiles = farmServiceFiles(valid);
         QVERIFY(!okFiles.where.empty() && !okFiles.definition.empty());
+#if defined(Q_OS_LINUX)
+        // Review of d332fdf: a key chosen by hand reached a systemd service changed (a backslash dropped, quotes round it
+        // taken away), and the farm refused the node for ever. It is written as systemd reads it back.
+        QCOMPARE(okFiles.environment, std::string("MONTAGE_FARM_KEY=\"secretkey\"\n"));
+        FarmService chosen = valid;
+        QUrl at(QStringLiteral("montage-farm://127.0.0.1:7451"));
+        at.setUserName(QStringLiteral("\"pa\\ss $w`rd%h\""), QUrl::DecodedMode);
+        chosen.arguments = {"node", at.toString(QUrl::FullyEncoded).toStdString()};
+        const std::string written = "MONTAGE_FARM_KEY=\"\\\"pa\\\\ss \\$w\\`rd%h\\\"\"\n";
+        QCOMPARE(farmServiceFiles(chosen).environment, written);
+#endif
 
         for (const char* badName : {"", "../evil", "a/b", "a\\b", "..", ".hidden", "-flag", "bad name", "line\nbreak"}) {
             FarmService s = valid;

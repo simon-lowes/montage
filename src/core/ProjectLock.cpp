@@ -30,6 +30,13 @@ namespace {
 std::mutex nameMutex;
 std::string userName;
 
+// This process's own threads look at and write a lock one at a time (the window's, and the one that saves: app/
+// ProjectWriter.h), so neither finds it half replaced by the other and takes it for someone else's.
+std::recursive_mutex& lockFiles() {
+    static std::recursive_mutex m;
+    return m;
+}
+
 const std::string& processToken() {
     static const std::string token = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
     return token;
@@ -119,6 +126,7 @@ LockOwner currentLockOwner() {
 }
 
 LockStatus projectLockStatus(const std::string& project) {
+    std::lock_guard one(lockFiles());
     LockStatus st;
     QFile f(QString::fromStdString(lockPathFor(project)));
     if (!f.exists()) return st;
@@ -155,6 +163,7 @@ LockStatus projectLockStatus(const std::string& project) {
 }
 
 LockResult acquireProjectLock(const std::string& project, LockOwner* holder) {
+    std::lock_guard one(lockFiles());
     const QString path = QString::fromStdString(lockPathFor(project));
     for (int attempt = 0; attempt < 3; ++attempt) {
         const LockStatus st = projectLockStatus(project);
@@ -207,6 +216,7 @@ LockResult acquireProjectLock(const std::string& project, LockOwner* holder) {
 }
 
 RefreshResult refreshProjectLockState(const std::string& project) {
+    std::lock_guard one(lockFiles());
     const QString path = QString::fromStdString(lockPathFor(project));
     QFile in(path);
     if (!in.exists()) {
@@ -238,6 +248,7 @@ RefreshResult refreshProjectLockState(const std::string& project) {
 bool refreshProjectLock(const std::string& project) { return refreshProjectLockState(project) != RefreshResult::Lost; }
 
 void releaseProjectLock(const std::string& project) {
+    std::lock_guard one(lockFiles());
     if (projectLockStatus(project).state == LockState::Mine) QFile::remove(QString::fromStdString(lockPathFor(project)));
 }
 

@@ -20,8 +20,13 @@
 // runs agent tools only when they are allowed (any program that can send to the port could otherwise run them), and
 // then only on the open project. On the network it takes a key: a sender on another computer sends
 //   /montage/key <key>
-// first (the key Montage's settings show), and only then is anything else it sends done; until it has, each message is
-// answered with /montage/error. Senders on this computer need no key.
+// first (the key Montage's settings show), and only then is anything else it sends done. Until it has, nothing it sends
+// is answered either: a datagram's source address is whatever its sender wrote there, so an answer to a stranger is one
+// anybody can have sent to anybody else. The OSC settings here say what was refused instead. A sender let in is let go
+// when it has been quiet for four days (its address may be another computer's by then); its next message is answered
+// that the key is wanted again. Senders on this computer need no key.
+// OSC over UDP has no more protection than this: the key crosses the network as it is, and on a network where others can
+// send with a let-in computer's address, they can send as it. It is for a studio's own network.
 #pragma once
 
 #include <QHostAddress>
@@ -30,6 +35,7 @@
 #include <QStringList>
 #include <functional>
 #include <map>
+#include <vector>
 
 #include "control/Osc.h"
 
@@ -79,16 +85,37 @@ public:
     // A menu command's address part ("Sequence/Add Marker" -> "sequence/add_marker"), and every command's full address
     // with its id, in menu order (for the settings dialog).
     static QString slug(const QString& commandId);
+    // An IPv4 address as itself when it is given as an IPv6 one (::ffff:10.1.2.3): a socket that takes both kinds, as
+    // this one is where the computer has IPv6, names its IPv4 senders so. Any other address as it is.
+    static QHostAddress plainAddress(const QHostAddress& a);
     QList<std::pair<QString, QString>> commandAddresses() const;
+    // The milliseconds that how long a sender was quiet is counted in (null: this computer's; tests give their own).
+    void setClock(std::function<qint64()> ms) { clock_ = std::move(ms); }
+    // This computer's: milliseconds that only go forward and count the time it slept (while a laptop is closed for a
+    // weekend, addresses change hands all the same). Not the time of day, which can be set forward.
+    static qint64 uptimeMs();
 
 signals:
+    // A sender on another computer not let in sent something: said at most once a second.
+    void refused(const QString& from, const QString& why);
     void runningChanged(bool running);
     void handled(const QString& address, bool ok);
 
 private:
+    // Senders on other computers that sent the key (since started), and when they last sent anything.
+    struct Admitted {
+        QHostAddress from;
+        qint64 heardMs = 0;
+        bool lapsed = false;  // (quiet too long: the key again before anything else)
+        qint64 toldMs = 0;    // when it was last told so
+    };
     void readPending();
     void send(const osc::Message& m);
     void send(const osc::Message& m, const QHostAddress& to);
+    void sendError(const QString& why, const QHostAddress& to);
+    qint64 now() const;
+    void letGo();  // those quiet too long
+    Admitted* letIn(const QHostAddress& from);  // `from`'s entry while it is let in (null: not)
     void hold(QAbstractSlider* control);  // moved from here: held a second, so Touch and Latch passes write it
     void sendFeedback();  // what changed since last time (playing, timecode, loop)
     bool command(const QString& name, QString* error);
@@ -107,7 +134,11 @@ private:
     quint16 feedbackPort_ = 0;
     bool toolsAllowed_ = false;
     QString key_;
-    QList<QHostAddress> admitted_;  // senders on other computers that sent the key (since started)
+    std::vector<Admitted> admitted_;
+    std::function<qint64()> clock_;
+    qint64 refusedMs_ = -1000000;             // when a refusal was last said
+    qint64 errorsMs_ = 0;                     // the second `errors_` counts in
+    int errors_ = 0;                          // errors sent to other computers in it
     std::map<QAbstractSlider*, qint64> heldUntil_;
     int playingSent_ = -1, loopSent_ = -1;
     QString timecodeSent_;

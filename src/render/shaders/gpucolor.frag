@@ -1,4 +1,7 @@
 #version 440
+// (Loops whose length is known only as they run are marked [[dont_unroll]]: Direct3D's compiler otherwise tries to unroll
+// some of them, cannot, and refuses the whole shader, which left Windows without the GPU compositor.)
+#extension GL_EXT_control_flow_attributes : require
 // One colour step on a layer at its source size, as render/Processing does it on the CPU (straight colour, pixels
 // without alpha left alone, premultiplied again after):
 //   0  a decoded frame (16-bit RGBA, two RG16 texels a pixel) premultiplied, through the input transform's LUT if any
@@ -383,7 +386,7 @@ vec4 resampled(ivec2 xy) {
     const int j0 = int(ceil(c - radius)), j1 = int(floor(c + radius));
     vec4 acc = vec4(0.0);
     float sum = 0.0;
-    for (int j = j0; j <= j1; ++j) {
+    [[dont_unroll]] for (int j = j0; j <= j1; ++j) {
         const float t = max(0.0, 1.0 - abs(float(j) - c) / radius);
         const int k = clamp(j, 0, n - 1);
         acc += texelFetch(srcTex, row ? ivec2(k, xy.y) : ivec2(xy.x, k), 0) * t;
@@ -413,13 +416,13 @@ vec4 matteStep(ivec2 xy, int mode) {
     float v = texelFetch(srcTex, xy, 0).r;
     if (mode == 22) {
         const bool maximum = p[1].y > 0.5;
-        for (int k = k0; k <= k1; ++k) {
+        [[dont_unroll]] for (int k = k0; k <= k1; ++k) {
             const float o = texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0).r;
             v = maximum ? max(v, o) : min(v, o);
         }
     } else {
         float acc = 0.0;
-        for (int k = k0; k <= k1; ++k) acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0).r;
+        [[dont_unroll]] for (int k = k0; k <= k1; ++k) acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0).r;
         v = acc / float(k1 - k0 + 1);
     }
     return vec4(v, v, v, 1.0);

@@ -1,6 +1,7 @@
 #include "SpeechCleanup.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <condition_variable>
@@ -495,6 +496,9 @@ struct Job {
     bool needed = false;  // an export (or other blocking caller) is waiting for it: never cancelled
     bool modelMissing = false;  // an effect was left out for want of its model (dropped once one is downloaded)
     bool background = false;    // running on a thread of its own (cleanupProgress counts it)
+    std::string unread;         // a file it needed that could not be read whole ("" none): made again from `again` on
+    std::chrono::steady_clock::time_point again{};
+    AudioBufferPtr before;      // the one it is made in place of, heard meanwhile
     std::atomic<bool> cancel{false};
     std::atomic<double> progress{0};  // 0..1
 };
@@ -519,7 +523,8 @@ void trimCache() {
     std::map<std::string, size_t> perFile;
     size_t bytes = 0, count = 0;
     for (auto it = gCache.begin(); it != gCache.end();) {
-        const size_t size = it->second->done && it->second->result ? it->second->result->samples.size() * sizeof(float) : 0;
+        const AudioBufferPtr& held = it->second->done ? it->second->result : it->second->before;
+        const size_t size = held ? held->samples.size() * sizeof(float) : 0;
         const bool keep = it == gCache.begin() ||
                           (count < kMaxCached && perFile[fileOfKey(it->first)] < kMaxPerFile && bytes + size <= kMaxBytes);
         if (!keep) {
@@ -732,7 +737,7 @@ AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, 
     const size_t kBudget = gAzimuthBudgetForTesting.load() ? gAzimuthBudgetForTesting.load() : size_t(1) << 29;
     size_t held = 0;
     bool tooBig = false;
-    bool read = false;
+    bool read = false, unread = false;
     std::atomic<bool> stop{false};  // (too big, or the work cancelled)
     gAzimuthReadForTesting = 0;
     try {
@@ -756,7 +761,7 @@ AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, 
                     for (size_t i = 0; i < frames; ++i) t.push_back(samples[i * size_t(count) + size_t(c)]);
                 }
             },
-            &total, nullptr, &stop);
+            &total, nullptr, &stop, &unread);
     } catch (const std::bad_alloc&) {
         tooBig = true;
     }
@@ -765,6 +770,7 @@ AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, 
         std::fprintf(stderr, "Azimuth on every channel: %s is too large to hold its tracks; worked on the mix instead\n", file.c_str());
         return nullptr;
     }
+    if (unread) UnreadFootage::note(file);
     if (!read || tracks.size() < 3 || (cancel && cancel->load())) return nullptr;
     const size_t n = size_t(mix->frames()), N = tracks.size();
     auto at = [&](size_t c, size_t i) { return i < tracks[c].size() ? double(tracks[c][i]) : 0.0; };
@@ -866,39 +872,60 @@ void retryCleanupsMissingModels() {
     std::erase_if(gCache, [](const auto& kv) { return kv.second->done && kv.second->modelMissing; });
 }
 
+void retryUnreadCleanups() {
+    std::lock_guard lock(gCacheMutex);
+    for (const auto& kv : gCache)
+        if (kv.second->done) kv.second->again = {};
+}
+
 void setAzimuthTrackBudgetForTesting(size_t samples) { gAzimuthBudgetForTesting = samples; }
 size_t azimuthSamplesReadForTesting() { return gAzimuthReadForTesting.load(); }
 
 AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& source, const std::vector<const Effect*>& effects,
                             bool blocking, bool keep) {
     if (!source || effects.empty()) return source;
-    const std::string key = keyFor(path, source->sampleRate, effects);
+    // (of a file that could not be read to its end: made again when it could)
+    const std::string key = keyFor(path, source->sampleRate, effects) + (source->cutShort ? "|to " + std::to_string(source->frames()) : std::string());
     std::shared_ptr<Job> job;
     bool start = false;
     {
         std::unique_lock lock(gCacheMutex);
-        auto it = std::find_if(gCache.begin(), gCache.end(), [&](const auto& kv) { return kv.first == key; });
-        if (it != gCache.end()) {
-            job = it->second;
-            gCache.splice(gCache.begin(), gCache, it);
-        } else {
-            job = std::make_shared<Job>();
-            job->background = !blocking;
-            gCache.emplace_front(key, job);
-            start = true;
-        }
-        if (blocking || keep) job->needed = true;
-        trimCache();
-        if (!start) {
-            if (job->done) return job->result;
-            if (!blocking) return nullptr;
-            gCacheDone.wait(lock, [&] { return job->done; });
-            return job->result;
+        AudioBufferPtr before;
+        while (!start) {
+            auto it = std::find_if(gCache.begin(), gCache.end(), [&](const auto& kv) { return kv.first == key; });
+            if (it != gCache.end()) {
+                job = it->second;
+                gCache.splice(gCache.begin(), gCache, it);
+            } else {
+                job = std::make_shared<Job>();
+                job->background = !blocking;
+                job->before = before;
+                gCache.emplace_front(key, job);
+                start = true;
+            }
+            if (blocking || keep) job->needed = true;
+            trimCache();
+            if (start) break;
+            if (!job->done) {
+                if (!blocking) return job->before;
+                gCacheDone.wait(lock, [&] { return job->done; });
+            }
+            if (job->unread.empty()) return job->result;
+            // Not whole, for a file that could not be read: made again when that is due, and for a blocking caller also when
+            // it was made in the background, where nobody was told.
+            if (std::chrono::steady_clock::now() < job->again && !(blocking && job->background)) {
+                UnreadFootage::note(job->unread);
+                return job->result;
+            }
+            before = job->result;
+            std::erase_if(gCache, [&](const auto& kv) { return kv.second == job; });
         }
     }
     std::vector<Effect> copies;
     for (const Effect* e : effects) copies.push_back(*e);
     auto run = [job, source, copies, path]() mutable {
+        const UnreadFootage watch;  // (tells the caller's too, where it runs on the caller's thread)
+        const auto began = std::chrono::steady_clock::now();
         // Dialogue Alignment and elastic audio re-time the sound (every channel cut at the same places, so a field keeps
         // its directions): the effects either side of them run as a chain of their own.
         AudioBufferPtr r = source;
@@ -995,10 +1022,19 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
         }
         flush();
         if (job->cancel.load()) r = source;
+        // Made again and no different, its footage still away: the one there was stays, and with it what was made of it
+        // (the sound stretched to a speed, its pitch kept).
+        if (const AudioBufferPtr& was = job->before; was && r && was->channels == r->channels && was->sampleRate == r->sampleRate &&
+                                                     was->cutShort == r->cutShort && was->samples == r->samples)
+            r = was;
         {
             std::lock_guard lock(gCacheMutex);
             job->result = r;
             job->modelMissing = missing;
+            job->unread = watch.file();
+            const auto now = std::chrono::steady_clock::now();
+            job->again = now + std::max<std::chrono::steady_clock::duration>(std::chrono::seconds(1), 4 * (now - began));
+            job->before = nullptr;
             job->done = true;
         }
         gCacheDone.notify_all();
@@ -1008,11 +1044,12 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
         return job->result;
     }
     ++gRunning;
+    const AudioBufferPtr meanwhile = job->before;  // (this thread's: nobody else touches it before the work is done)
     std::thread([run]() mutable {
         run();
         --gRunning;
     }).detach();
-    return nullptr;
+    return meanwhile;
 }
 
 }  // namespace montage

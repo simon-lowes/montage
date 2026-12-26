@@ -18,6 +18,7 @@
 #include <cmath>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "media/SuperScale.h"
 #include "render/LearnFromClip.h"
@@ -219,7 +220,7 @@ bool LearnEffectDialog::train(bool wait) {
     auto cancel = cancel_;
     const learn::TrainOptions options = options_;
     QPointer<LearnEffectDialog> self(this);
-    watcher_.setFuture(QtConcurrent::run([=]() -> QString {
+    watcher_.setFuture(QtConcurrent::run(longWork(), [=]() -> QString {
       try {
         const Sequence* sq = project.findSequence(seq);
         const Clip* cc = sq ? edit::clipById(*sq, clip) : nullptr;

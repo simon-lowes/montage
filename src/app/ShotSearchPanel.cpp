@@ -23,6 +23,7 @@
 #include "EditorState.h"
 #include "ModelPacks.h"
 #include "ThumbnailCache.h"
+#include "WorkThreads.h"
 #include "core/History.h"
 #include "media/SoundSearch.h"
 #include "media/SpeechSearch.h"
@@ -138,7 +139,7 @@ int ShotSearchPanel::searchSaid(const QString& queryText) {
     connect(&watcher, &QFutureWatcher<Out>::finished, &wait, &QEventLoop::quit);
     const Project project = state_->project();
     const std::string q = query.toStdString();
-    watcher.setFuture(QtConcurrent::run([project, q, done, cancel] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [project, q, done, cancel] {
         Out out;
         SpokenSearchOptions o;
         o.max = 30;

@@ -96,6 +96,17 @@ bool validServiceName(const std::string& name) {
     return out;
 }
 
+// A value in systemd's EnvironmentFile: in double quotes, with \, ", $ and ` escaped (without them it drops a backslash
+// and takes quotes round the value away). Not as in ExecStart: % and $ stand for themselves there.
+[[maybe_unused]] std::string systemdEnvironmentValue(const std::string& v) {
+    std::string quoted = "\"";
+    for (char c : v) {
+        if (c == '\\' || c == '"' || c == '$' || c == '`') quoted += '\\';
+        quoted += c;
+    }
+    return quoted + "\"";
+}
+
 // systemd's quoting of one word of ExecStart: in double quotes, with \, " escaped, and its specifiers (%) and
 // variables ($) doubled. Rejects CR, LF, and NUL to prevent systemd unit directive injection.
 [[maybe_unused]] bool systemdWord(const std::string& w, std::string* out) {
@@ -413,7 +424,7 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
         f.environmentWhere = s.system ? "/etc/montage/" + s.name + ".env" : (config + QStringLiteral("/montage/")).toStdString() + s.name + ".env";
         std::string envWord;
         if (!systemdWord(f.environmentWhere, &envWord)) return {};
-        f.environment = "MONTAGE_FARM_KEY=" + key + "\n";
+        f.environment = "MONTAGE_FARM_KEY=" + systemdEnvironmentValue(key) + "\n";
         d += "EnvironmentFile=" + envWord + "\n";
     }
     d += "\n[Install]\nWantedBy=" + std::string(s.system ? "multi-user.target" : "default.target") + "\n";

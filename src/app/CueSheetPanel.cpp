@@ -14,6 +14,8 @@
 #include <set>
 
 #include "EditorState.h"
+#include "FlowLayout.h"
+#include "WorkThreads.h"
 #include "core/History.h"
 #include "media/MusicTags.h"
 #include "media/StemSeparation.h"
@@ -32,12 +34,12 @@ struct Choice {
     const char* value;
     const char* label;
 };
-const std::vector<Choice> kUses{{"background", QT_TRANSLATE_NOOP("CueSheetPanel", "Background")},
-                                {"visual", QT_TRANSLATE_NOOP("CueSheetPanel", "Visual")}};
-const std::vector<Choice> kVocals{{"", ""}, {"vocal", QT_TRANSLATE_NOOP("CueSheetPanel", "Vocal")},
-                                  {"instrumental", QT_TRANSLATE_NOOP("CueSheetPanel", "Instrumental")}};
-const std::vector<Choice> kThemes{{"", ""}, {"main title", QT_TRANSLATE_NOOP("CueSheetPanel", "Main title")},
-                                  {"end title", QT_TRANSLATE_NOOP("CueSheetPanel", "End title")}};
+const std::vector<Choice> kUses{{"background", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Background")},
+                                {"visual", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Visual")}};
+const std::vector<Choice> kVocals{{"", ""}, {"vocal", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Vocal")},
+                                  {"instrumental", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Instrumental")}};
+const std::vector<Choice> kThemes{{"", ""}, {"main title", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Main title")},
+                                  {"end title", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "End title")}};
 
 }  // namespace
 
@@ -45,10 +47,11 @@ CueSheetPanel::CueSheetPanel(EditorState* state, QWidget* parent) : QWidget(pare
     setObjectName(QStringLiteral("cueSheetPanel"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
-    auto* top = new QHBoxLayout;
+    auto* top = new FlowLayout;
     summary_ = new QLabel(this);
+    summary_->setWordWrap(true);
     summary_->setObjectName(QStringLiteral("cueSheetSummary"));
-    top->addWidget(summary_, 1);
+    layout->addWidget(summary_);
     suggest_ = new QPushButton(tr("Suggest Vocal"), this);
     suggest_->setObjectName(QStringLiteral("cueSheetSuggestVocal"));
     suggest_->setToolTip(tr("Mark each cue not yet marked as vocal or instrumental, from how much of it the vocal stem holds"));
@@ -219,7 +222,7 @@ bool CueSheetPanel::suggestVocal() {
         else
             state_->message(tr("Could not tell: %1").arg(QString::fromStdString(found.error)), 6000);
     });
-    watcher->setFuture(QtConcurrent::run([p, seq, open] {
+    watcher->setFuture(QtConcurrent::run(longWork(), [p, seq, open] {
         Found found;
         std::set<Id> done;
         for (const MusicCue& c : open) {

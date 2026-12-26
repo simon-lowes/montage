@@ -45,6 +45,12 @@ std::string exportFramePattern(const std::string& path);
 std::string imageSequenceName(const ImageSequence& s);
 // The file a media path is on disk: itself, a sequence's first frame, or a Photoshop layer's file.
 std::string mediaFileOnDisk(const std::string& path);
+// A pattern's file name as documents for other programs write it: the number as wide as it is written, a '#' a digit (one
+// for an unpadded number: "shot_####.exr"), and the name's own % as they are on disk (a pattern writes them %%).
+std::string hashedFrameName(const std::string& pattern);
+// What a media path's file is called in such a document: its name on disk, a sequence's as hashedFrameName; nothing of how
+// it is read (Interpret Footage).
+std::string mediaFileName(const std::string& path);
 
 // The unbroken numbered run `file` belongs to: the same folder, the same name either side of the number and the
 // same way of writing it (padded to a width or not), from `file`'s number down and up while the files are there.

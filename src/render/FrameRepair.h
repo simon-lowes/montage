@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "media/FrameTiming.h"
 #include "media/Image.h"
 
 namespace montage {
@@ -37,7 +38,7 @@ struct DamagedFrame {
 // that are not, or when it differs from the picture its neighbours make between them (along their motion) where they
 // are alike: in whole lines (drop-out) or in patches (a hit). A camera flash keeps its picture's structure and is left
 // alone, and no frame next to a cut counts. Analysed at most 480 pixels wide.
-std::vector<DamagedFrame> findDamagedFrames(const std::string& path, int64_t first = 0, int64_t last = -1,
+std::vector<DamagedFrame> findDamagedFrames(const FramesOf& media, int64_t first = 0, int64_t last = -1,
                                             const std::function<void(double)>& progress = {}, const std::atomic<bool>* cancel = nullptr,
                                             std::string* error = nullptr);
 

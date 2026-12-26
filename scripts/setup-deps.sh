@@ -84,9 +84,13 @@ if [ -f /var/lib/man-db/auto-update ]; then $SUDO rm -f /var/lib/man-db/auto-upd
 # the lists' signatures whichever serves them).
 APT_SOURCES=(/etc/apt/sources.list.d/*.sources /etc/apt/sources.list)
 MIRRORS=(http://azure.archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/ http://mirrors.kernel.org/ubuntu/)
+# (Ubuntu keeps every architecture but x86's in an archive of its own, ubuntu-ports, with mirrors of its own)
+if [ "$(uname -m)" != x86_64 ]; then
+  MIRRORS=(http://azure.ports.ubuntu.com/ubuntu-ports/ http://ports.ubuntu.com/ubuntu-ports/ http://mirrors.mit.edu/ubuntu-ports/)
+fi
 mirror_at=0
 on_runner_mirror=0
-grep -qsE 'apt-mirrors\.txt|//azure\.archive\.ubuntu\.com/' "${APT_SOURCES[@]}" && on_runner_mirror=1
+grep -qsE 'apt-mirrors\.txt|//azure\.(archive|ports)\.ubuntu\.com/' "${APT_SOURCES[@]}" && on_runner_mirror=1
 # Points apt at the first mirror that answers, starting at the given place in the list; fails when none does. (Any
 # other machine's sources are its owner's choice and are left alone.)
 use_mirror_from() {
@@ -102,6 +106,7 @@ use_mirror_from() {
           echo "$(date -u +%T) packages come from ${MIRRORS[i]}"
           $SUDO sed -i -E -e "s#mirror\+file:/etc/apt/apt-mirrors\.txt/?#${MIRRORS[i]}#g" \
             -e "s#https?://(azure\.archive\.ubuntu\.com|archive\.ubuntu\.com|mirrors\.kernel\.org)/ubuntu/?#${MIRRORS[i]}#g" \
+            -e "s#https?://(azure\.ports\.ubuntu\.com|ports\.ubuntu\.com|mirrors\.mit\.edu)/ubuntu-ports/?#${MIRRORS[i]}#g" \
             "${APT_SOURCES[@]}" 2> /dev/null || true
           mirror_at=$i
         fi

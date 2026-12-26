@@ -36,6 +36,11 @@ struct PsdInfo {
     std::vector<PsdLayer> layers;
 };
 
+// False, with its size in `error`, for a Photoshop file of more pixels than a frame holds (some 268 million, FFmpeg's
+// limit for any picture). True for anything else, readable or not. Reads the first 26 bytes.
+bool psdSizeReadable(const std::string& path, std::string* error = nullptr);
+// Whether `path` is a large document (PSB), whose merged picture is read here: FFmpeg reads the older PSD alone.
+bool isLargeDocument(const std::string& path);
 bool readPsdInfo(const std::string& path, PsdInfo& info, std::string* error = nullptr);
 // The picture of layer `layer` (its index; -1 = the merged picture) over the whole canvas as 16-bit RGBA with straight
 // alpha, transparent outside the layer and with its layer mask applied (not its opacity, blend mode or visibility).

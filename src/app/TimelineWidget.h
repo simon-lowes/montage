@@ -308,6 +308,9 @@ private:
     HeaderButton headerButtonAt(const Row& r, const QPoint& pos) const;
     QRect headerButtonRect(const Row& r, HeaderButton b) const;
     void updateScrollBars();
+    void showBothSides();
+    bool scrolledUpDown_ = false;  // the user has scrolled the tracks since the sequence was opened
+    bool settlingScroll_ = false;
     void zoomAround(int x, double factor);
     FrameTime snapFrame(FrameTime f, const std::vector<Id>& exclude, bool* snapped = nullptr);
     FrameTime snapDelta(const std::vector<Id>& ids, FrameTime delta);

@@ -15,6 +15,7 @@
 #include "Effects.h"
 #include "Interpretation.h"
 #include "Production.h"
+#include "ProjectCompat.h"
 #include "ProjectIO.h"
 #include "core/Preferences.h"
 
@@ -316,8 +317,13 @@ bool normalizeFieldValue(const Project& p, const Sequence& tpl, const TemplateFi
             out = std::to_string(int(x));
             return true;
         }
+        // (names some choices had before, in templates and scripts written then)
+        static const std::map<std::string, std::string> before{
+            {"fill", "fill frame"}, {"square", "square wave"}, {"dark", "dark only"}, {"light", "light only"}};
+        const std::string asked = lower(trim(in));
+        const auto now = before.find(asked);
         for (size_t i = 0; i < pi.choices.size(); ++i)
-            if (lower(pi.choices[i]) == lower(trim(in))) {
+            if (const std::string c = lower(pi.choices[i]); c == asked || (now != before.end() && c == now->second)) {
                 out = std::to_string(i);
                 return true;
             }
@@ -556,7 +562,16 @@ std::vector<GraphicsTemplateInfo> listGraphicsTemplates(const std::string& folde
     for (const QString& sub : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)) {
         const QString file = root.filePath(sub + '/' + sub + QStringLiteral(".montage"));
         Project t;
-        if (!QFileInfo::exists(file) || !loadProject(file.toStdString(), t)) continue;
+        if (!QFileInfo::exists(file)) continue;
+        if (projectFileIsNewer(file.toStdString())) {
+            GraphicsTemplateInfo info;
+            info.name = sub.toStdString();
+            info.path = file.toStdString();
+            info.newer = true;
+            out.push_back(std::move(info));
+            continue;
+        }
+        if (!loadProject(file.toStdString(), t)) continue;
         const Sequence* s = t.active();
         if (!s) continue;
         GraphicsTemplateInfo info;
@@ -571,10 +586,11 @@ std::vector<GraphicsTemplateInfo> listGraphicsTemplates(const std::string& folde
     return out;
 }
 
-edit::Result insertGraphicsTemplate(Project& p, Sequence& s, const std::string& path, FrameTime at, int track) {
+edit::Result insertGraphicsTemplate(Project& p, Sequence& s, const std::string& path, FrameTime at, int track, const std::function<void(Project&)>& read) {
     Project t;
     std::string err;
     if (!loadProject(path, t, &err)) return edit::Result::fail("Cannot read the template: " + err);
+    if (read) read(t);
     const Sequence* main = t.active();
     if (!main) return edit::Result::fail("The template has no graphic");
     if (track >= int(s.videoTracks.size())) return edit::Result::fail("No such video track");

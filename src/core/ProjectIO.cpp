@@ -21,13 +21,19 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <set>
+#include <thread>
 #include <utility>
+#include <vector>
 
 namespace montage {
 
 namespace {
+
+// From how many clips on a project's text is made on several threads.
+constexpr size_t kClipsForThreads = 1000;
 
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 std::string ss(const QJsonValue& v) { return v.toString().toStdString(); }
@@ -940,7 +946,10 @@ CaptionTrack captionTrackFromJson(const QJsonObject& o) {
     return t;
 }
 
-QJsonObject sequenceToJson(const Sequence& s) {
+// The mark standing for the n-th track of a project written with its tracks apart (textByTracks).
+QString trackMark(size_t n) { return QChar(1) + QStringLiteral("track %1").arg(n) + QChar(1); }
+
+QJsonObject sequenceToJson(const Sequence& s, std::vector<const Track*>* apart = nullptr) {
     QJsonObject o{{"id", double(s.id)},
                   {"name", qs(s.name)},
                   {"width", s.width},
@@ -951,8 +960,13 @@ QJsonObject sequenceToJson(const Sequence& s) {
                   {"out", double(s.outPoint)},
                   {"playhead", double(s.playhead)}};
     QJsonArray v, a;
-    for (const auto& t : s.videoTracks) v.append(trackToJson(t));
-    for (const auto& t : s.audioTracks) a.append(trackToJson(t));
+    auto put = [apart](QJsonArray& to, const Track& t) {
+        if (!apart) return to.append(trackToJson(t));
+        to.append(trackMark(apart->size()));
+        apart->push_back(&t);
+    };
+    for (const auto& t : s.videoTracks) put(v, t);
+    for (const auto& t : s.audioTracks) put(a, t);
     const QJsonArray m = markersToJson(s.markers);
     o["video"] = v;
     o["audio"] = a;
@@ -1096,6 +1110,7 @@ QJsonObject sequenceToJson(const Sequence& s) {
         o["collapsedFolders"] = folders;
     }
     if (s.colorSpace != "rec709") o["colorSpace"] = qs(s.colorSpace);
+    if (s.colorSpaceChosen) o["colorSpaceChosen"] = true;
     if (!s.workingSpace.empty()) o["workingSpace"] = qs(s.workingSpace);
     if (!s.outputTransform.empty()) o["outputTransform"] = qs(s.outputTransform);
     if (s.hdrPeakNits != 1000) o["hdrPeakNits"] = s.hdrPeakNits;
@@ -1187,6 +1202,7 @@ Sequence sequenceFromJson(const QJsonObject& o) {
     }
     s.groupsSuspended = o.value("groupsSuspended").toBool(false);
     s.colorSpace = o.contains("colorSpace") ? ss(o.value("colorSpace")) : "rec709";
+    s.colorSpaceChosen = o.value("colorSpaceChosen").toBool();
     s.workingSpace = ss(o.value("workingSpace"));
     s.outputTransform = ss(o.value("outputTransform"));
     s.hdrPeakNits = std::clamp(o.value("hdrPeakNits").toDouble(1000), 100.0, 10000.0);
@@ -1484,8 +1500,8 @@ bool effectFromJsonString(const std::string& json, Effect& out) {
     return !out.type.empty();
 }
 
-std::string projectToJson(const Project& p, const std::string& projectPath) {
-    QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
+// The project as JSON. With `apart`, each track is put there instead, a mark standing for it (trackMark()).
+static QJsonObject projectToObject(const Project& p, const std::string& projectPath, const QDir& base, std::vector<const Track*>* apart) {
     QJsonObject root{{"format", "montage-project"},
                      {"version", kProjectFormatVersion},
                      {"level", kProjectLevel},  // (core/ProjectCompat.h: what it may hold)
@@ -1495,6 +1511,13 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
                      {"mediaStereo", 2},  // the media's stereo packing is recorded (2: MV-HEVC's too)
                      {"cameraLens", 1},     // depth of field through the scene's camera is the Camera clip's
                      {"chromaSiting", 1}};  // untagged 4:2:2 is read co-sited unless a media item says otherwise
+    // Mirrored as the file asks, sound at its times, unless a media item says otherwise; not said of an older project whose
+    // media have not been looked at yet (checkStereoMedia), so they are when it is opened.
+    if (p.footageChecked) root["footageReading"] = 1;
+    QJsonArray toLookAt;
+    for (const Id id : p.footageToLookAt)
+        if (p.findMedia(id)) toLookAt.append(double(id));
+    if (!toLookAt.isEmpty()) root["footageToLookAt"] = toLookAt;
     QJsonArray media;
     for (const auto& m : p.media) {
         QJsonObject o{{"id", double(m.id)},
@@ -1513,6 +1536,8 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
                       {"audioCodec", qs(m.audioCodec)}};
         if (!m.path.empty() && !projectPath.empty()) o["relPath"] = base.relativeFilePath(qs(m.path));
         if (!m.proxyPath.empty()) o["proxy"] = qs(m.proxyPath);
+        if (m.fastestFps > 0) o["variableFps"] = QJsonArray{m.slowestFps, m.fastestFps};
+        if (m.frameLead != 0) o["frameLead"] = m.frameLead;
         if (m.sequenceId) o["sequence"] = double(m.sequenceId);
         if (!m.bin.empty()) o["bin"] = qs(m.bin);
         if (!m.colorSpace.empty()) o["colorSpace"] = qs(m.colorSpace);
@@ -1655,7 +1680,7 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
     }
     QJsonArray seqs;
     tSoundBase = projectPath.empty() ? nullptr : &base;
-    for (const auto& s : p.sequences) seqs.append(sequenceToJson(s));
+    for (const auto& s : p.sequences) seqs.append(sequenceToJson(s, apart));
     tSoundBase = nullptr;
     root["sequences"] = seqs;
     if (p.mergeBase && !p.mergeBase->empty())
@@ -1665,8 +1690,74 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
         for (const auto& [from, to] : p.mergeIds) ids[QString::number(from)] = double(to);
         root["mergeIds"] = ids;
     }
-    return QJsonDocument(root).toJson(QJsonDocument::Indented).toStdString();
+    return root;
 }
+
+// A large project's tracks made ready on several threads, each as its own text, and put where their marks stand: the
+// same text as the whole made at once, a track's lines pushed in to where it stands. Empty when it cannot be done so
+// (something in the project reads as a mark).
+static QByteArray textByTracks(const Project& p, const std::string& projectPath, const QDir& base, unsigned threads) {
+    std::vector<const Track*> tracks;
+    const QByteArray whole = QJsonDocument(projectToObject(p, projectPath, base, &tracks)).toJson(QJsonDocument::Indented);
+    // Where each stands: in the root's list of sequences, the sequence's list of tracks.
+    const QByteArray start = QByteArrayLiteral("\"\\u0001track ");
+    const QByteArray pushed = '\n' + QByteArray(16, ' ');
+    if (whole.count(start) != qsizetype(tracks.size())) return {};
+    std::vector<QByteArray> texts(tracks.size());
+    std::atomic<size_t> next{0};
+    auto work = [&](const QString& folder) {
+        const QDir own(folder);  // (one QDir is not for several threads)
+        tSoundBase = projectPath.empty() ? nullptr : &own;
+        for (size_t i; (i = next.fetch_add(1)) < tracks.size();) {
+            const QByteArray text = QJsonDocument(trackToJson(*tracks[i])).toJson(QJsonDocument::Indented);
+            QByteArray& out = texts[i];
+            out.reserve(text.size() + text.size() / 2);
+            for (qsizetype at = 0; at < text.size();) {
+                const qsizetype end = text.indexOf('\n', at);  // (every line ends with one; no text holds one)
+                if (at) out += pushed;
+                out.append(text.constData() + at, end - at);
+                at = end + 1;
+            }
+        }
+        tSoundBase = nullptr;
+    };
+    const QString folder = base.absolutePath();
+    std::vector<std::thread> helpers;
+    for (unsigned i = 1; i < threads; ++i) helpers.emplace_back(work, folder);
+    work(folder);
+    for (std::thread& t : helpers) t.join();
+    qsizetype size = whole.size();
+    for (const QByteArray& t : texts) size += t.size();
+    QByteArray out;
+    out.reserve(size);
+    qsizetype at = 0;
+    for (size_t k = 0; k < tracks.size(); ++k) {
+        const qsizetype mark = whole.indexOf(start, at);
+        const qsizetype end = whole.indexOf('"', mark + 1);
+        size_t n = 0;
+        for (qsizetype i = mark + start.size(); i < end && whole[i] >= '0' && whole[i] <= '9'; ++i) n = n * 10 + size_t(whole[i] - '0');
+        if (n >= texts.size()) return {};
+        out.append(whole.constData() + at, mark - at);
+        out += texts[n];
+        at = end + 1;
+    }
+    out.append(whole.constData() + at, whole.size() - at);
+    return out;
+}
+
+static QByteArray projectText(const Project& p, const std::string& projectPath) {
+    const QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
+    size_t clips = 0;
+    for (const Sequence& s : p.sequences)
+        for (const auto* list : {&s.videoTracks, &s.audioTracks})
+            for (const Track& t : *list) clips += t.clips.size();
+    if (clips >= kClipsForThreads)
+        if (QByteArray text = textByTracks(p, projectPath, base, std::clamp(std::thread::hardware_concurrency(), 2u, 5u) - 1); !text.isEmpty())
+            return text;
+    return QJsonDocument(projectToObject(p, projectPath, base, nullptr)).toJson(QJsonDocument::Indented);
+}
+
+std::string projectToJson(const Project& p, const std::string& projectPath) { return projectText(p, projectPath).toStdString(); }
 
 // Untagged 4:2:2 was read co-sited for some days before projects began to say so (their chromaSiting mark). A project
 // saved in those days showed it co-sited, and must not be taken for an older one whose footage was centred. Nothing
@@ -1689,7 +1780,7 @@ static bool savedReadingCoSited(const QJsonObject& root) {
     return false;
 }
 
-bool projectFromJson(const std::string& json, Project& out, std::string* error, const std::string& projectPath) {
+bool projectFromJson(const std::string& json, Project& out, std::string* error, const std::string& projectPath, NewerProject newer) {
     QJsonParseError perr;
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(json), &perr);
     if (doc.isNull() || !doc.isObject()) {
@@ -1701,8 +1792,12 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         if (error) *error = "Not a Montage project";
         return false;
     }
-    // (A newer Montage's project is read too, as far as this build knows it: core/ProjectCompat.h. saveProject will not
-    // write over it.)
+    // (A newer Montage's project is read only for a caller that tells the person what is left out: core/ProjectCompat.h.
+    // saveProject will not write over it.)
+    if (newer == NewerProject::Refuse && projectLevelIsNewer(root.value("version").toInt(), root.value("level").toInt())) {
+        if (error) *error = kNewerProjectError;
+        return false;
+    }
     QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
     Project p;
     p.name = ss(root.value("name"));
@@ -1712,6 +1807,7 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     // (saved before untagged 4:2:2 was read co-sited: before the camera-lens marker, which came after that, and
     // holding nothing that only a build reading it co-sited wrote)
     p.chromaChecked = root.value("chromaSiting").toInt() >= 1 || root.value("cameraLens").toInt() >= 1 || savedReadingCoSited(root);
+    const bool footageRead = root.value("footageReading").toInt() >= 1;
     if (root.value("mergeBase").isObject())
         p.mergeBase = std::make_shared<const std::string>(QJsonDocument(root.value("mergeBase").toObject()).toJson(QJsonDocument::Compact).toStdString());
     const QJsonObject mergeIds = root.value("mergeIds").toObject();
@@ -1762,6 +1858,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         m.height = o.value("height").toInt();
         QJsonArray fps = o.value("fps").toArray();
         if (fps.size() == 2) m.fps = Rational{fps.at(0).toInt(), fps.at(1).toInt(1)};
+        if (const QJsonArray v = o.value("variableFps").toArray(); v.size() == 2) {
+            m.slowestFps = std::max(0.0, v.at(0).toDouble());
+            m.fastestFps = std::max(m.slowestFps, v.at(1).toDouble());
+        }
+        m.frameLead = std::clamp(o.value("frameLead").toDouble(), -1.0, 1.0);
         m.hasVideo = o.value("hasVideo").toBool();
         m.hasAudio = o.value("hasAudio").toBool();
         m.sampleRate = o.value("sampleRate").toInt();
@@ -1874,6 +1975,13 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     tSoundBase = projectPath.empty() ? nullptr : &base;
     for (const auto& sv : root.value("sequences").toArray()) p.sequences.push_back(sequenceFromJson(sv.toObject()));
     tSoundBase = nullptr;
+    for (const QJsonValue& v : root.value("footageToLookAt").toArray())
+        if (const Id id = Id(i64(v)); p.findMedia(id)) p.footageToLookAt.insert(id);
+    // (with no media there is nothing to look at)
+    p.footageChecked = footageRead || std::none_of(p.media.begin(), p.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence && !m.path.empty(); });
+    // (saved before a sequence took its first clip's colour space, or said whether its own had been chosen)
+    if (!footageRead)
+        for (Sequence& s : p.sequences) s.colorSpaceChosen = true;
     if (p.sequences.empty()) {
         if (error) *error = "Project has no sequences";
         return false;
@@ -1890,6 +1998,9 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         bump(c.generator.id);
         bump(c.timing.id);
         for (const auto& e : c.effects) bump(e.id);
+        for (const GradeVersion& v : c.gradeVersions)
+            for (const auto& e : v.effects) bump(e.id);
+        for (const auto& [target, e] : c.trims) bump(e.id);
         for (const CompositeNode& n : c.composite.nodes) {
             bump(n.id);
             bump(n.generator.id);
@@ -1987,7 +2098,7 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     return true;
 }
 
-bool saveProject(const Project& p, const std::string& path, std::string* error) {
+bool saveProject(const Project& p, const std::string& path, std::string* error, const std::function<bool()>& replace) {
     // A newer Montage's project is not replaced: what this build does not know of it would be lost.
     if (projectFileIsNewer(path)) {
         if (error) *error = "This project was saved by a newer version of Montage: save it under another name";
@@ -1998,9 +2109,18 @@ bool saveProject(const Project& p, const std::string& path, std::string* error) 
         if (error) *error = f.errorString().toStdString();
         return false;
     }
-    std::string json = projectToJson(p, path);
-    f.write(json.data(), qint64(json.size()));
+    const QByteArray json = projectText(p, path);
     work::add(work::Kind::BytesWritten, int64_t(json.size()));
+    // (the last of it is still held back: written before the file's place is taken, so a disk that fills there tells)
+    if (f.write(json) != json.size() || !f.flush()) {
+        if (error) *error = f.errorString().toStdString();
+        f.cancelWriting();
+        return false;
+    }
+    if (replace && !replace()) {
+        f.cancelWriting();
+        return false;
+    }
     if (!f.commit()) {
         if (error) *error = f.errorString().toStdString();
         return false;
@@ -2008,14 +2128,14 @@ bool saveProject(const Project& p, const std::string& path, std::string* error) 
     return true;
 }
 
-bool loadProject(const std::string& path, Project& out, std::string* error) {
+bool loadProject(const std::string& path, Project& out, std::string* error, NewerProject newer) {
     QFile f(qs(path));
     if (!f.open(QIODevice::ReadOnly)) {
         if (error) *error = f.errorString().toStdString();
         return false;
     }
     QByteArray data = f.readAll();
-    return projectFromJson(data.toStdString(), out, error, path);
+    return projectFromJson(data.toStdString(), out, error, path, newer);
 }
 
 }  // namespace montage

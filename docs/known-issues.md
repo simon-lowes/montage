@@ -4,7 +4,7 @@ What this beta of Montage does not do yet, or does only in part, as each part of
 concern other companies' products (cameras, cards, services) are left out here; the project's PROGRESS.md has
 them all. Anything else that goes wrong: see the release notes for how to report it.
 
-280 issues in all.
+296 issues in all.
 
 ## Phase 2: rival the market leaders
 
@@ -556,3 +556,36 @@ them all. Anything else that goes wrong: see the release notes for how to report
 - **15. Beta notes and the manual in the app**
   - the manual is English only and has no pictures.
   - a stack overflow on a worker thread leaves no crash report (only the main thread has a stack for the handler); the farm's key proof is still version 1; PSDs over 268 million pixels are refused; model packs are hashed, and Remote Grading merged, on the window's thread.
+
+## Phase 27
+
+- **1. The window fits the screen**
+  - dialogs (item 10); a window narrower than 1,280 pixels is not tested.
+- **3. Controls that can be seen**
+  - in right-to-left languages the arrow of a button with a menu has its room on the right.
+- **4. The interface's main words right in every drafted language**
+  - a speaker's check of any language; plurals and the rarer texts (most dialogs' explanations, seldom used effects' controls) are still Opus-MT's drafts. (The words that could not be translated yet are under item 15.)
+- **5. The Colour workspace opens ready to grade**
+  - the other grading effects (HDR Palette, Hue Curves, Colour Slice, qualifiers) stay in the Inspector.
+- **6. Playback told and kept smooth**
+  - effects whose work does not depend on the picture's size are not helped.
+- **7. Saving never holds the window**
+  - the copy of the project a render queue job, a background job (a package, a consolidation) or Save a Copy for Another Editor starts from is still written on the window's thread, once, as it is asked for; a save that never ends still cannot be cancelled: the window waits for it when it is closed, and the timed versions wait behind it (the recovery copy does not).
+- **8. A quick start**
+  - the panels out of sight are still made at the start, as saved layouts, menus and tests look for them there; linking the program's libraries is about a tenth of the start; the start from a cold disk, and the times on macOS and Windows, are not measured.
+- **9. Everyday footage**
+  - the files are made with FFmpeg to behave like cameras' and phones', no clip from a real one was tried; the older colourist is this version's project with the marks taken out, not an older Montage; OpenFX threads were tried with the test plug-in only; a variable clip can hold its last frame for one frame more where its sound runs on past it; a variable clip with B-frames and no sound may lose the end of its last frame; now and then a wandering clip has a frame that no timeline frame is nearest to, so it is not shown.
+- **10. Every dialog fits a small laptop**
+  - the system's own file dialogs; a screen lower than 680 pixels is not tested.
+- **11. The export dialog leads with what most people need**
+  - the guesses for quality-based codecs were checked on painted footage, not on a camera's; a hardware encoder's size is the least sure of them; AV2 and JPEG XS exports do not tell the size written so far.
+- **12. A manual with pictures**
+  - pictures in the light theme or in other languages (they show the English interface).
+- **13. The Linux package on other distributions, and for aarch64**
+  - the aarch64 job runs no unit tests; no real desktop session on another distribution was tried, and no Arm computer but GitHub's.
+- **14. Crash reports from any thread, and the transcription models in the model manager**
+  - on Linux a thread a library starts with a system call rather than through the C library, or one that sets a handler stack of its own, is as it was; on macOS a thread begun before Montage's first line is not covered. The macOS and Windows parts are compiled and run by CI only.
+- **15. What this phase and the nightly reviews leave**
+  - no speaker has checked the table. Still English in every language: the sentences of details in Compare, Merge and Conform Check, "Person 3" for a face not named (rules match it by text), a render node's limits, names for screen readers made from an object's name.
+  - 63 texts whose drafts broke the rules (30 Arabic, 22 Russian, 11 in the others) are in English in that language until drafted again; the lists hold what was found by searching for likely words, not by a speaker's reading.
+  - nodes and copies of Montage from before this phase still render newer projects without a word, as they cannot be changed; Type 3 (bitmap) fonts in PDFs are drawn as letters of a substitute font; pictures of over 268 million pixels are refused, whatever their format.

@@ -15,10 +15,12 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "EditorState.h"
 #include "PlaybackController.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "Settings.h"
 
@@ -32,6 +34,31 @@ constexpr qint64 kPointerShownMs = 4000;
 
 }  // namespace
 
+std::function<void()> RemoteGradeController::mergingForTest;
+
+struct RemoteGradeController::Arrived {
+    bool have = false;
+    std::string error;  // why it cannot be read
+    ProjectOrigin origin;
+    uint64_t revision = 0;
+    Project project;     // the colourist's, with this computer's media
+    std::string theirs;  // its text
+    // Merged with the client's own edits.
+    bool merged = false;
+    std::string mergeError;
+    remote::MergedEdits edits;
+    Project both;
+
+    void merge(const std::string& base, const Project& mine) {
+        merged = true;
+        mergeError.clear();
+        edits = remote::MergedEdits();
+        both = Project();
+        if (remote::mergeClientProject(base, mine, theirs, both, edits, &mergeError)) mergeError.clear();
+        else if (mergeError.empty()) mergeError = "?";
+    }
+};
+
 RemoteGradeController::RemoteGradeController(EditorState* state, PlaybackController* program, RemoteGradeHooks hooks, QObject* parent)
     : QObject(parent), state_(state), program_(program), hooks_(std::move(hooks)) {
     timer_ = new QTimer(this);
@@ -42,8 +69,8 @@ RemoteGradeController::RemoteGradeController(EditorState* state, PlaybackControl
 
 RemoteGradeController::~RemoteGradeController() {
     blockSignals(true);
-    hooks_ = {};  // (the window may be going: nothing to hand notes to)
-    stop();
+    hooks_ = {};  // (the window may be going: nothing to hand notes to, and no project to put anything in)
+    stop(false);
 }
 
 remote::GradeSettings RemoteGradeController::loadSettings(bool hosting) {
@@ -94,7 +121,7 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
         if (error) *error = tr("Save this project first (or start a new one): following replaces it with the colourist's");
         return false;
     }
-    stop();
+    stop(false);  // (the project is about to be another's)
     std::string why;
     if (!client_.start(settings, &why)) {
         if (error) *error = qs(why);
@@ -113,12 +140,14 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
     stream_ = stream;
     saveSettings(settings, false, stream);
     local_ = state_->project();
+    seen_.clear();
     base_.clear();
     ownEdits_ = false;
     merged_ = remote::MergedEdits();
     dropped_.clear();
     revision_ = 0;
     followError_.clear();
+    followNewer_.clear();
     viewerShown_.clear();
     compareShown_.clear();
     drift_ = 0;
@@ -131,7 +160,7 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
     return true;
 }
 
-void RemoteGradeController::stop() {
+void RemoteGradeController::stop(bool take) {
     if (mode_ == Mode::Off) return;
     timer_->stop();
     if (mode_ == Mode::Hosting) {
@@ -143,6 +172,19 @@ void RemoteGradeController::stop() {
         pointers_.clear();
     } else {
         client_.stop();
+        if (take) {
+            // The change being read, and one that came meanwhile: the last of them is the project the client is left with.
+            if (arriving_.valid()) takeArrived(*arriving_.get());
+            if (client_.hasProject()) {
+                const std::shared_ptr<const Project> mine = ownEdits();
+                projectDirty_ = false;
+                takeArrived(*read(client_, local_, seen_, mine ? base_ : std::string(), mine));
+            }
+            // (its panel says no more of it from here on)
+            if (!followError_.isEmpty()) state_->message(followError_, 15000);
+        } else {
+            dropArriving();
+        }
         receiver_.reset();
         showingStream_ = false;
         streamPicture_ = QImage();
@@ -202,41 +244,71 @@ void RemoteGradeController::hostTick() {
     if (changed || before != pointers_.size() || !pointers_.empty()) emit pointersChanged();
 }
 
-void RemoteGradeController::followTick() {
-    Project got;
-    uint64_t rev = 0;
-    std::string why;
-    if (client_.takeProject(got, &rev, &why)) {
-        remote::keepLocalMedia(local_, got);
-        const std::string theirs = projectToJson(got);
+void RemoteGradeController::dropArriving() {
+    if (arriving_.valid()) arriving_.wait();  // (it reads from the client and the project it was given)
+    arriving_ = {};
+}
+
+std::shared_ptr<RemoteGradeController::Arrived> RemoteGradeController::read(remote::GradeClient& client, const Project& local, remote::FootageSeen& seen,
+                                                                            const std::string& base, const std::shared_ptr<const Project>& mine) {
+    if (mergingForTest) mergingForTest();
+    auto a = std::make_shared<Arrived>();
+    a->have = client.takeProject(a->project, &a->revision, &a->error, &a->origin);
+    if (!a->have) return a;
+    remote::readFootageAsSent(a->project, remote::keepLocalMedia(local, a->project), seen);
+    a->theirs = projectToJson(a->project);
+    if (mine) a->merge(base, *mine);
+    return a;
+}
+
+std::shared_ptr<const Project> RemoteGradeController::ownEdits() const {
+    if (!(ownEdits_ || state_->canUndo()) || base_.empty()) return nullptr;
+    return std::make_shared<const Project>(state_->project());
+}
+
+void RemoteGradeController::takeArrived(Arrived& a) {
+    if (a.have) {
+        const QString newer = a.origin.newer ? leftOutText(a.origin) : QString();
+        if (!newer.isEmpty() && followNewer_.isEmpty())
+            state_->message(tr("The colourist's Montage is newer than this one, so what you see may differ from what they see%1").arg(newer), 15000);
+        followNewer_ = newer;
         // The client's own edits since the colourist's last project (an undo step made here) are kept: merged with the
         // colourist's new project, not replaced by it. The playhead, the marks and the sequence in view follow the
         // colourist, so they are not the client's edits.
         ownEdits_ = ownEdits_ || state_->canUndo();
-        if (ownEdits_ && !base_.empty()) {
-            remote::MergedEdits m;
-            Project merged;
-            std::string err;
-            if (remote::mergeClientProject(base_, state_->project(), theirs, merged, m, &err)) {
-                got = std::move(merged);
-                dropped_.insert(dropped_.end(), m.dropped.begin(), m.dropped.end());
-                m.json.clear();
-                merged_ = std::move(m);
+        const bool own = ownEdits_ && !base_.empty();
+        if (own) {
+            // (edited while it was being merged, which is seldom: merged again with the project as it is now, here, so it
+            // cannot be edited once more meanwhile)
+            if (!a.merged || projectDirty_) a.merge(base_, state_->project());
+            if (a.mergeError.empty()) {
+                dropped_.insert(dropped_.end(), a.edits.dropped.begin(), a.edits.dropped.end());
+                a.edits.json.clear();
+                merged_ = std::move(a.edits);
                 ownEdits_ = merged_.kept > 0;
             } else {
                 // (cannot happen with projects this Montage wrote; the colourist's taken as it is, and said so)
-                dropped_.push_back(tr("all of your own changes (they could not be merged: %1)").arg(qs(err)).toStdString());
+                dropped_.push_back(tr("all of your own changes (they could not be merged: %1)").arg(qs(a.mergeError)).toStdString());
                 merged_ = remote::MergedEdits();
                 ownEdits_ = false;
             }
         }
-        base_ = theirs;
-        state_->followProject(std::move(got));
+        base_ = std::move(a.theirs);
+        state_->followProject(own && a.mergeError.empty() ? std::move(a.both) : std::move(a.project));
         projectDirty_ = false;
-        revision_ = rev;
+        revision_ = a.revision;
         followError_.clear();
-    } else if (!why.empty()) {
-        followError_ = tr("The colourist's project cannot be read here: %1").arg(qs(why));
+    } else if (!a.error.empty()) {
+        followError_ = tr("The colourist's project cannot be read here: %1").arg(qs(a.error));
+    }
+}
+
+void RemoteGradeController::followTick() {
+    if (arriving_.valid() && arriving_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) takeArrived(*arriving_.get());
+    if (!arriving_.valid() && client_.hasProject()) {
+        projectDirty_ = false;
+        const std::shared_ptr<const Project> mine = ownEdits();
+        arriving_ = std::async(std::launch::async, [this, base = mine ? base_ : std::string(), mine] { return read(client_, local_, seen_, base, mine); });
     }
     remote::ViewState v;
     int64_t age = 0;
@@ -409,12 +481,16 @@ QString RemoteGradeController::status() const {
         }
         const QString who = st.client.empty() ? tr("A client") : qs(st.client);
         return tr("%1 follows: %n change(s) sent", "", int(std::min<int64_t>(st.patches + st.snapshots, 1 << 30))).arg(who) +
-               tr(", %n note(s)", "", st.notes) + (st.resyncs ? tr(", sent whole again %n time(s)", "", int(st.resyncs)) : QString());
+               tr(", %n note(s)", "", st.notes) + (st.resyncs ? tr(", sent whole again %n time(s)", "", int(st.resyncs)) : QString()) +
+               (state_->fromNewerMontage() ? tr("; a newer version of Montage saved this project, and what this one does not know of it is not sent")
+                                           : QString());
     }
     if (mode_ == Mode::Following) {
         const remote::GradeClient::Status st = client_.status();
         if (!st.connected) return st.error.empty() ? tr("Joining %1…").arg(qs(settings_.address)) : qs(st.error);
         if (!followError_.isEmpty()) return followError_;
+        if (!followNewer_.isEmpty())
+            return tr("The colourist's Montage is newer than this one, so what you see may differ from what they see%1").arg(followNewer_);
         QString text = tr("Following the colourist: %n change(s)", "", int(std::min<int64_t>(st.patches + st.snapshots, 1 << 30)));
         if (st.mismatches) text += tr(", caught up again %n time(s)", "", int(st.mismatches));
         if (showingStream_) text += tr("; this shot's media is missing here, so it shows the colourist's stream");

@@ -557,23 +557,37 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
         if (error) *error = "No frames";
         return false;
     }
-    // The GPU's stages where it runs networks, else ONNX Runtime's; should the GPU fail, ONNX Runtime's from there on.
-    std::shared_ptr<VideoDepthStages> onGpu, onnx;
-    if (std::string why; gpu::runsNets(&why)) {
+    // The GPU's stages where it runs networks (one in name only, a renderer on the processor, is no faster than ONNX
+    // Runtime but many times slower), else ONNX Runtime's; should the GPU fail, ONNX Runtime's from there on.
+    std::shared_ptr<VideoDepthStages> onGpu;
+    if (std::string why; gpu::runsNets(&why) && !gpu::onProcessor()) {
         const std::string dir = videoDepthFolder(error);
         if (dir.empty()) return false;
         onGpu = videoDepthGpu(dir, &why);
         if (!onGpu && logGpu()) std::fprintf(stderr, "montage gpu: video depth on ONNX Runtime: %s\n", why.c_str());
     }
-    if (!onGpu && !(onnx = videoDepthOnnx({}, error))) return false;
+    return estimateVideoDepth(std::move(onGpu), [](std::string* e) { return videoDepthOnnx({}, e); }, count, frameAt, sink, lo, hi, size, progress, error);
+}
+
+bool estimateVideoDepth(std::shared_ptr<VideoDepthStages> onGpu, const std::function<std::shared_ptr<VideoDepthStages>(std::string*)>& makeOnnx,
+                        int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink,
+                        float& lo, float& hi, int size, const std::function<bool(double)>& progress, std::string* error) {
+    lo = 0, hi = 1;
+    if (count <= 0) {
+        if (error) *error = "No frames";
+        return false;
+    }
+    std::shared_ptr<VideoDepthStages> onnx;
+    if (!onGpu && !(onnx = makeOnnx(error))) return false;
     auto run = [&](const std::function<bool(VideoDepthStages&, std::string*)>& stage) {
         if (onGpu) {
             std::string why;
             if (stage(*onGpu, &why)) return true;
-            if (logGpu()) std::fprintf(stderr, "montage gpu: video depth on ONNX Runtime from here: %s\n", why.c_str());
-            onGpu.reset();
+            const bool part = onGpu->tooLarge();
+            if (logGpu()) std::fprintf(stderr, "montage gpu: %s: %s\n", part ? "a part of video depth on ONNX Runtime" : "video depth on ONNX Runtime from here", why.c_str());
+            if (!part) onGpu.reset();
         }
-        if (!onnx && !(onnx = videoDepthOnnx({}, error))) return false;
+        if (!onnx && !(onnx = makeOnnx(error))) return false;
         return stage(*onnx, error);
     };
     return estimateOn(run, count, frameAt, sink, lo, hi, size, progress, error);
@@ -630,9 +644,13 @@ bool estimateOn(const StageRun& run, int count, const std::function<bool(int, Im
         return true;
     };
     // How many frames go through the encoder, and the decoder, at once: up to videoDepthBatch(), fewer where a batch's
-    // largest working buffer would pass 64 M values (the encoder's hidden layer, the decoder's picture at full size).
+    // largest working buffer would pass 64 M values (the encoder's hidden layer, the decoder's picture at full size), or
+    // what a shader of the GPU may read of a buffer, where that is less (128 MB on many: a batch past it is refused
+    // there, and the whole run would go to the processor).
+    const size_t readable = gpu::storageBufferLimit() / sizeof(float);
+    const size_t mostValues = readable > 0 ? std::min(size_t(64) << 20, readable) : size_t(64) << 20;
     auto batchOf = [&](size_t perFrame) {
-        return std::clamp(int(std::min<size_t>(size_t(videoDepthBatch()), (size_t(64) << 20) / std::max<size_t>(1, perFrame))), 1, kWindow);
+        return std::clamp(int(std::min<size_t>(size_t(videoDepthBatch()), mostValues / std::max<size_t>(1, perFrame))), 1, kWindow);
     };
     const int step = kWindow - kOverlap;
     const int windows = (count + step - 1) / step;
@@ -956,7 +974,11 @@ bool analysedDepthRange(const std::string& path, double& start, double& end, dou
 std::string analysedDepthStamp(const std::string& path) {
     QString file;
     int64_t stamp;
-    return keptFor(path, file, stamp) ? std::to_string(stamp) : std::string();
+    const auto k = keptFor(path, file, stamp);
+    if (!k) return {};
+    // (and its stretch, which shareAnalysedDepthRange changes in place: a disk that keeps times to a second or two may
+    // give the file the time it had)
+    return std::to_string(stamp) + "/" + QByteArray::number(k->lo, 'g', 9).toStdString() + "/" + QByteArray::number(k->hi, 'g', 9).toStdString();
 }
 
 std::shared_ptr<const DepthMap> analysedDepth(const std::string& path, double seconds) {
@@ -989,10 +1011,10 @@ std::shared_ptr<const DepthMap> frameDepth(const Image& img, const std::string& 
     return nullptr;
 }
 
-bool analyzeVideoDepth(const std::string& path, double start, double end, int size, const std::function<bool(double)>& progress,
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, int size, const std::function<bool(double)>& progress,
                        std::string* error) {
     return analyzeVideoDepth(
-        path, start, end,
+        media, start, end,
         [&](int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink, float& lo,
             float& hi) { return estimateVideoDepth(count, frameAt, sink, lo, hi, size, progress, error); },
         size, error);
@@ -1013,7 +1035,8 @@ bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string*
         files.push_back(file);
     }
     // (the header's stretch rewritten in place: after the magic, version, media stamp, times and sizes; the file marked
-    // changed, a millisecond on at least, so what was made from it before is told from what is made now)
+    // changed, so that what was made from it before, here or in another process, is told from what is made now: a
+    // millisecond on at least, or the second or two that the disk keeps times to)
     constexpr qint64 kStretchAt = 4 + 4 + 2 * 8 + 3 * 8 + 3 * 4;
     for (const QString& file : files) {
         QFile f(file);
@@ -1025,7 +1048,10 @@ bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string*
             if (error) *error = "Cannot write " + file.toStdString();
             return false;
         }
-        f.setFileTime(std::max(QDateTime::currentDateTime(), was.addMSecs(1)), QFileDevice::FileModificationTime);
+        for (const qint64 on : {1, 1000, 2000}) {
+            f.setFileTime(std::max(QDateTime::currentDateTime(), was.addMSecs(on)), QFileDevice::FileModificationTime);
+            if (QFileInfo(file).lastModified() > was) break;
+        }
     }
     std::lock_guard lock(gKeptMutex);
     for (const std::string& path : paths) gKept.erase(path);
@@ -1033,7 +1059,8 @@ bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string*
     return true;
 }
 
-bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size, std::string* error) {
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, const VideoDepthEstimate& estimate, int size, std::string* error) {
+    const std::string& path = media.path;
     int64_t mediaSize, modified;
     if (!mediaStamp(path, mediaSize, modified)) {
         if (error) *error = "The file is not there";
@@ -1045,7 +1072,7 @@ bool analyzeVideoDepth(const std::string& path, double start, double end, const 
         if (error) *error = "Steady depth is for video; a still's depth is worked out as it is shown";
         return false;
     }
-    const double fps = dec.fps() > 0 ? dec.fps() : 25;
+    const double fps = media.rate(dec.fps());
     const int stride = std::max(1, int(std::lround(fps / 30)));
     const double last = std::max(0.0, dec.duration() - 0.5 / fps);
     double a = std::clamp(std::min(start, end), 0.0, last), z = std::clamp(std::max(start, end), a, last);
@@ -1066,7 +1093,7 @@ bool analyzeVideoDepth(const std::string& path, double start, double end, const 
     inferenceSize(dw, dh, size, iw, ih);
     Image previous;
     auto frameAt = [&](int i, Image& img) {
-        Frame16Ptr f = dec.frameAt((double(first + long(i) * stride) + 0.25) / fps, iw, ih, true);
+        Frame16Ptr f = dec.frameAt(media.frame(double(first + long(i) * stride), fps), iw, ih, true);
         if (f) previous = toImage(*f);
         img = previous;  // (a frame that will not decode keeps the one before)
         return !img.empty();

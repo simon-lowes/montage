@@ -5,6 +5,7 @@
 // sit flat at the middle when they change nothing.
 #pragma once
 
+#include <QColor>
 #include <QPointF>
 #include <QString>
 #include <QWidget>
@@ -27,6 +28,7 @@ public:
     QPointF fromWidget(QPointF pos) const;
     int count() const { return int(pts_.size()); }
     bool dragging() const { return drag_ >= 0; }
+    void setLineColour(const QColor& c);  // (a channel's own)
 
     QSize sizeHint() const override { return {220, 140}; }
     QSize minimumSizeHint() const override { return {120, 80}; }
@@ -48,6 +50,7 @@ private:
     void sortPoints();
 
     Mode mode_;
+    QColor line_;
     std::vector<QPointF> pts_;
     int drag_ = -1;
 };

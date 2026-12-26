@@ -1,6 +1,8 @@
 #include "MediaBinWidget.h"
+#include "OverflowBar.h"
 #include "RepairMediaDialog.h"
 #include "Language.h"
+#include "WorkThreads.h"
 
 #include <filesystem>
 #include <set>
@@ -130,7 +132,7 @@ public:
             for (int i = 1; i < theme::labelCount(); ++i) {
                 QPixmap sw(10, 10);
                 sw.fill(theme::labelColor(i));
-                box->addItem(QIcon(sw), QObject::tr(labelName(i)), i);
+                box->addItem(QIcon(sw), language::engine(labelName(i)), i);
             }
             return box;
         }
@@ -252,18 +254,19 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(2, 2, 2, 2);
     lay->setSpacing(2);
-    auto* bar = new QHBoxLayout;
-    auto addButton = [&](const QString& text, const QString& tip) {
+    auto* row = new QHBoxLayout;
+    auto* bar = new OverflowBar(this);  // (beside the search field, what there is no room for goes behind "»")
+    auto addButton = [&](const QString& text, const QString& tip, int givesWay = 0) {
         auto* b = new QToolButton(this);
         b->setText(text);
         b->setToolTip(tip);
         b->setAutoRaise(true);
-        bar->addWidget(b);
+        bar->add(b, givesWay);
         return b;
     };
     auto* importBtn = addButton(tr("Import"), tr("Import media files (Ctrl+I)"));
-    auto* titleBtn = addButton(tr("Title"), tr("New title at the playhead"));
-    auto* seqBtn = addButton(tr("Sequence"), tr("New sequence"));
+    auto* titleBtn = addButton(tr("Title"), tr("New title at the playhead"), 2);
+    auto* seqBtn = addButton(tr("Sequence"), tr("New sequence"), 3);
     auto* binBtn = addButton(tr("Bin"), tr("New bin (the arrow: a new smart bin)"));
     binBtn->setObjectName(QStringLiteral("newBin"));
     auto* binMenu = new QMenu(binBtn);
@@ -271,12 +274,14 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     binMenu->addAction(tr("New Smart Bin…"), this, [this] { newSmartBinDialog(); });
     binBtn->setMenu(binMenu);
     binBtn->setPopupMode(QToolButton::MenuButtonPopup);
-    binBtn->setMinimumWidth(binBtn->fontMetrics().horizontalAdvance(binBtn->text()) + 30);  // room for the arrow beside it
-    iconsBtn_ = addButton(QStringLiteral("▦"), tr("Icon view"));
-    listBtn_ = addButton(QStringLiteral("☰"), tr("List view, with metadata columns"));
-    boardBtn_ = addButton(QStringLiteral("⊞"), tr("Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order"));
+    iconsBtn_ = addButton(QString(), tr("Icon view"), 1);
+    listBtn_ = addButton(QString(), tr("List view, with metadata columns"), 1);
+    boardBtn_ = addButton(QString(), tr("Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order"), 1);
+    iconsBtn_->setIcon(theme::icon("view-icons"));
     iconsBtn_->setObjectName(QStringLiteral("iconViewButton"));
+    listBtn_->setIcon(theme::icon("view-list"));
     listBtn_->setObjectName(QStringLiteral("listViewButton"));
+    boardBtn_->setIcon(theme::icon("view-board"));
     boardBtn_->setObjectName(QStringLiteral("boardViewButton"));
     iconsBtn_->setCheckable(true);
     listBtn_->setCheckable(true);
@@ -285,8 +290,10 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     search_->setPlaceholderText(tr("Search media"));
     search_->setToolTip(tr("Finds names, keywords, metadata and what is said; \"quotes\" for a phrase"));
     search_->setClearButtonEnabled(true);
-    bar->addWidget(search_, 1);
-    lay->addLayout(bar);
+    search_->setMinimumWidth(90);
+    row->addWidget(bar);
+    row->addWidget(search_, 1);
+    lay->addLayout(row);
 
     model_ = new MediaBinModel(state_, this);
     proxy_ = new QSortFilterProxyModel(this);
@@ -526,10 +533,10 @@ bool MediaBinWidget::setImageSequenceRate(Id media, double fps) {
     return state_->apply(tr("Interpret Frame Rate"), [media, rate](Project& p, Sequence&) { return edit::setImageSequenceRate(p, media, rate); });
 }
 
-bool MediaBinWidget::interpretFootage(const std::vector<Id>& media, const Interpretation& how, bool keepHighlights,
+bool MediaBinWidget::interpretFootage(const std::vector<Id>& media, const Interpretation& how, InterpretationKept kept,
                                       const std::map<Id, std::string>* pulldowns) {
     const std::map<Id, std::string> each = pulldowns ? *pulldowns : std::map<Id, std::string>{};
-    return state_->apply(tr("Interpret Footage"), [media, how, keepHighlights, each](Project& p, Sequence&) {
+    return state_->apply(tr("Interpret Footage"), [media, how, kept, each](Project& p, Sequence&) {
         edit::Result out = edit::Result::fail("");
         for (Id id : media) {
             const MediaItem* m = p.findMedia(id);
@@ -537,8 +544,10 @@ bool MediaBinWidget::interpretFootage(const std::vector<Id>& media, const Interp
             Interpretation i = how;
             if (m->kind == MediaKind::Image) i.fps = Rational{0, 1};
             if (!isRawMedia(*m)) i.rawExposure = 0, i.rawTemperature = 0, i.rawTint = 0, i.rawHighlights.clear(), i.rawHalf = false, i.rawNoOpcodes = false;
-            else if (keepHighlights) i.rawHighlights = interpretationOf(*m).rawHighlights;
+            else if (kept.highlights) i.rawHighlights = interpretationOf(*m).rawHighlights;
             i.chroma = interpretationOf(*m).chroma;  // (Interpret Colour's, which the dialog does not show: kept)
+            if (kept.orientation) i.orientation = interpretationOf(*m).orientation;
+            if (kept.soundTiming) i.sound = interpretationOf(*m).sound;
             if (auto it = each.find(id); it != each.end()) i.pulldown = it->second;
             const edit::Result r = edit::interpretFootage(p, id, i);
             if (!r.ok && !r.error.empty()) return edit::Result::fail(m->name + ": " + r.error);
@@ -567,7 +576,7 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
             return any;
         });
     const Interpretation how = dlg.interpretation();
-    const bool keepHighlights = !dlg.highlightsShown();
+    const InterpretationKept kept{!dlg.highlightsShown(), !dlg.orientationShown(), !dlg.soundTimingShown()};
     const QString choice = dlg.pulldownChoice();
     // Each item's pulldown: kept, none, or starting where asked (its fields in the order chosen).
     std::map<Id, std::string> pulldowns;
@@ -594,7 +603,7 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
         else pulldowns[id].clear();
     }
     if (toFind.empty()) {
-        interpretFootage(media, how, keepHighlights, &pulldowns);
+        interpretFootage(media, how, kept, &pulldowns);
         return;
     }
     // Finding a cadence reads the whole file: in the background, then the items are interpreted.
@@ -607,7 +616,7 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
     using Found = std::pair<std::map<Id, std::string>, QStringList>;
     auto* watcher = new QFutureWatcher<Found>(this);
     QPointer<QProgressDialog> guard(progress);
-    connect(watcher, &QFutureWatcher<Found>::finished, this, [this, watcher, progress, media, how, keepHighlights, pulldowns, cancel]() mutable {
+    connect(watcher, &QFutureWatcher<Found>::finished, this, [this, watcher, progress, media, how, kept, pulldowns, cancel]() mutable {
         const Found found = watcher->result();
         const bool cancelled = cancel->load();
         // (closing the dialog says it was cancelled)
@@ -619,9 +628,9 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
         for (const auto& [id, value] : found.first) pulldowns[id] = value;
         if (!found.second.isEmpty()) QMessageBox::warning(this, tr("Interpret Footage"), found.second.join(QLatin1Char('\n')));
         // (items whose cadence was not found keep their pulldown as it was, and take the rest)
-        interpretFootage(media, how, keepHighlights, &pulldowns);
+        interpretFootage(media, how, kept, &pulldowns);
     });
-    watcher->setFuture(QtConcurrent::run([toFind, cancel, guard]() {
+    watcher->setFuture(QtConcurrent::run(longWork(), [toFind, cancel, guard]() {
         Found out;
         for (size_t k = 0; k < toFind.size() && !cancel->load(); ++k) {
             std::vector<PulldownStretch> st;
@@ -1108,6 +1117,7 @@ void MediaBinWidget::mergeClipsDialog(Id video, const std::vector<Id>& sounds) {
     if (!v) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Merge Clips"));
+    dlg.setObjectName(QStringLiteral("mergeClipsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* name = new QLineEdit(QString::fromStdString(v->name) + tr(" (merged)"), &dlg);
     form->addRow(tr("Name:"), name);
@@ -1413,7 +1423,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
         label->setObjectName(QStringLiteral("labelMenu"));
         const bool sameLabel = same([](const MediaItem& m) { return m.label; });
         for (int i = 0; i < theme::labelCount(); ++i) {
-            QAction* a = label->addAction(i == 0 ? tr("None") : tr(labelName(i)), this, [this, ids, i] { setLabel(ids, i); });
+            QAction* a = label->addAction(i == 0 ? tr("None") : language::engine(labelName(i)), this, [this, ids, i] { setLabel(ids, i); });
             if (i > 0) {
                 QPixmap sw(12, 12);
                 sw.fill(theme::labelColor(i));
@@ -1484,7 +1494,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
         if (files.size() == 1)
             if (const MediaItem* m = state_->project().findMedia(files.front()); m && m->transcript) {
                 menu.addAction(tr("Export Transcript..."), this, [this, id = files.front()] {
-                    if (const MediaItem* mi = state_->project().findMedia(id)) exportTranscript(*mi, this);
+                    if (const MediaItem* mi = state_->project().findMedia(id)) exportTranscript(state_, *mi, this);
                 });
             }
         bool anyTranscript = false;
@@ -1527,6 +1537,12 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
     for (Id id : files)
         if (const MediaItem* m = state_->project().findMedia(id); m && m->hasVideo && m->kind != MediaKind::Sequence)
             pictures.push_back(id);
+    // Sound files an older project laid end to end: where their sound is placed, as for clips below.
+    std::vector<Id> laid;
+    for (Id id : files)
+        if (const MediaItem* m = state_->project().findMedia(id); m && m->kind == MediaKind::Audio && !interpretationOf(*m).sound.empty()) laid.push_back(id);
+    if (pictures.empty() && !laid.empty())
+        menu.addAction(tr("Interpret Footage…"), this, [this, laid] { interpretFootageDialog(laid); })->setObjectName(QStringLiteral("interpretFootage"));
     if (!pictures.empty()) {
         menu.addSeparator();
         // Interpret Colour: read the media as another colour space (camera log, HDR without tags...).
@@ -1821,7 +1837,7 @@ void MediaBinWidget::createSuperScaleCopies(const std::vector<Id>& ids, int fact
         else state_->message(tr("Super Scale: %n copy/copies added to the bin", "", int(made.size())), 6000);
     });
     QPointer<QProgressDialog> guard(dlg);
-    watcher->setFuture(QtConcurrent::run([jobs, cancel, guard, factor]() {
+    watcher->setFuture(QtConcurrent::run(longWork(), [jobs, cancel, guard, factor]() {
         QStringList errors;
         for (size_t i = 0; i < jobs.size(); ++i) {
             std::string err;
@@ -1984,7 +2000,7 @@ void MediaBinWidget::createProxies(const std::vector<Id>& ids, const ProxyOption
         MediaPool::instance().forget(j.dst);
         forgetFileFacts(j.dst);
     }
-    watcher->setFuture(QtConcurrent::run([jobs, cancel, guard, options]() {
+    watcher->setFuture(QtConcurrent::run(longWork(), [jobs, cancel, guard, options]() {
         QStringList errors;
         std::set<std::string> done;
         for (size_t i = 0; i < jobs.size(); ++i) {
@@ -2041,7 +2057,7 @@ int MediaBinWidget::timecodeFromLtc(const std::vector<Id>& media) {
         progress.setValue(int(i));
         // Read away from the interface, so it stays live and Cancel stops a file part way.
         LtcReading r;
-        QFuture<bool> reading = QtConcurrent::run([&r, &cancel, f = files[i]] { return readLtc(f.path, r, nullptr, 30, &cancel, f.hint); });
+        QFuture<bool> reading = QtConcurrent::run(longWork(), [&r, &cancel, f = files[i]] { return readLtc(f.path, r, nullptr, 30, &cancel, f.hint); });
         while (!reading.isFinished()) {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             if (progress.wasCanceled()) cancel = true;
@@ -2077,7 +2093,7 @@ int MediaBinWidget::checkFocus(const std::vector<Id>& media) {
     std::atomic<int> done{0};
     // Away from the interface (the frames are read and measured there), so it stays live and Cancel stops it.
     const Project project = state_->project();
-    QFuture<std::vector<MediaFocus>> checking = QtConcurrent::run([&project, &pictures, &cancel, &done] {
+    QFuture<std::vector<MediaFocus>> checking = QtConcurrent::run(longWork(), [&project, &pictures, &cancel, &done] {
         return checkMediaFocus(project, pictures, FocusOptions(), [&done](double f) { done = int(f * 999); }, &cancel);
     });
     while (!checking.isFinished()) {

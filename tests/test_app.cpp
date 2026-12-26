@@ -4,6 +4,7 @@
 #include <QPointingDevice>
 #include <complex>
 #include <limits>
+#include <set>
 #include <cstdio>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -24,22 +25,33 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QRadioButton>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QInputDialog>
 #include <QTreeWidgetItemIterator>
 #include <atomic>
 #include <condition_variable>
+#include <initializer_list>
+#include <tuple>
 #include <mutex>
 #include <QThread>
 #include <thread>
 #ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+#ifdef __linux__
+#include <sched.h>
+#include <sys/wait.h>
 #endif
 #include <sstream>
 #include <QElapsedTimer>
 #include <QTcpServer>
 #include <QNetworkAccessManager>
+#include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QSslCertificate>
@@ -135,6 +147,8 @@
 #include "EqPanel.h"
 #include "DeckControl.h"
 #include "EditorState.h"
+#include "Footage.h"
+#include "ProjectWriter.h"
 #include "EffectsBrowser.h"
 #include "ExportDialog.h"
 #include <QMessageBox>
@@ -199,6 +213,7 @@
 #include "ProjectManagerDialog.h"
 #include "SoundLibraryPanel.h"
 #include "media/SoundLibrary.h"
+#include "InterpretFootageDialog.h"
 #include "MediaBinModel.h"
 #include "ScopeGrading.h"
 #include "ScopesWidget.h"
@@ -264,6 +279,9 @@
 #include "control/TangentMaps.h"
 #include "audio/DynLib.h"
 #include "core/CrashReport.h"
+#include "render/GpuCompositor.h"
+#include "core/StartupTimes.h"
+#include "core/ThreadStacks.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
 #include "control/Hui.h"
@@ -285,6 +303,8 @@
 #include "media/CameraSolve.h"
 #include "render/Layer3D.h"
 #include "GradeNodePanel.h"
+#include "GradePanel.h"
+#include "PlaybackMeter.h"
 #include "CompareDialog.h"
 #include "MergeDialog.h"
 #include "Keymap.h"
@@ -340,6 +360,7 @@
 #include "media/Segmenter.h"
 #include "HdrSurface.h"
 #include "MonitorPanel.h"
+#include "OverflowBar.h"
 #include "StillEdit.h"
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
@@ -360,6 +381,7 @@
 #include "PlaybackController.h"
 #include "Recovery.h"
 #include "RenderQueue.h"
+#include "WorkThreads.h"
 #include "RenderQueuePanel.h"
 #include "media/HwAccel.h"
 #include "media/Inference.h"
@@ -404,6 +426,7 @@
 #include "render/Compositor.h"
 #include "render/RenderCache.h"
 #include "render/BroadcastMxf.h"
+#include "render/ExportEstimate.h"
 #include "render/Exporter.h"
 #include "media/FieldRecorder.h"
 #include "audio/Sampler.h"
@@ -942,9 +965,12 @@ private slots:
             for (auto format : {QSettings::NativeFormat, QSettings::IniFormat})
                 QSettings::setPath(format, QSettings::UserScope, qEnvironmentVariable("MONTAGE_TEST_CRASH_SETTINGS"));
             crash::beginSession(false);
+            startup::begin(0, nullptr);
         } else {
             qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
         }
+        // (the GPU's shaders built first where that takes seconds, so that no window here starts without the GPU)
+        if (gpu::startsSlowly()) gpu::prepareShaders(false);
         win_ = std::make_unique<MainWindow>();
         win_->resize(1600, 1000);
         win_->show();
@@ -2801,6 +2827,9 @@ private slots:
         // Double-clicked where there is no point: one is put down, in one step (nightly 25 Nov: it was made and taken
         // away again, two steps for nothing). (Through the window, as a mouse does it: two presses and releases that
         // Qt takes as a double click, so the view has press, release, press, double click and release.)
+        // The panel is taller than its place on a small screen: scrolled to the curve, as an editor would.
+        for (QWidget* w = view->parentWidget(); w; w = w->parentWidget())
+            if (auto* scroll = qobject_cast<QScrollArea*>(w)) scroll->ensureWidgetVisible(view);
         const size_t undoAt = state()->history().undoCount();
         QWindow* window = view->window()->windowHandle();
         QVERIFY(window);
@@ -3668,6 +3697,162 @@ private slots:
         osc->setFeedbackPort(0);
         QVERIFY(!osc->isRunning());
     }
+
+    // OSC from other computers: a datagram's source is whatever its sender wrote, so one not let in is answered nothing
+    // (the settings say what was refused), a let-in one's errors are few whatever it is sent, and it stays let in while
+    // it is used (from one day to the next, or over a long weekend) and not for ever.
+    void oscAnswersNoStranger() {
+        loadDemo();
+        QHostAddress here;  // (this computer's own network address: a message from it is another computer's to Montage)
+        for (const QHostAddress& a : QNetworkInterface::allAddresses())
+            if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback() && !a.isLinkLocal()) {
+                here = a;
+                break;
+            }
+        if (here.isNull()) QSKIP("This computer has no network address but the loopback's");
+        OscControl* osc = win_->oscControl();
+        const QString key = osc->key();
+        qint64 clock = 5000000;
+        osc->setClock([&] { return clock; });
+        QUdpSocket sender;
+        QVERIFY(sender.bind(here, 0));
+        osc->setKey(QStringLiteral("k3y-for-the-tests"));
+        osc->setFeedbackPort(sender.localPort());
+        const auto put = qScopeGuard([&] {
+            osc->stop();
+            osc->setFeedbackPort(0);
+            osc->setClock({});
+            osc->setKey(key);
+        });
+        QString err;
+        QVERIFY2(osc->start(0, true, &err), qPrintable(err));
+        QSignalSpy handled(osc, &OscControl::handled), refused(osc, &OscControl::refused);
+        auto sendOsc = [&](const osc::Message& m) {
+            const std::string bytes = osc::encode(m);
+            QCOMPARE(sender.writeDatagram(bytes.data(), qint64(bytes.size()), here, osc->port()), qint64(bytes.size()));
+        };
+        // What has come back so far: errors, and everything.
+        int errors = 0, all = 0;
+        std::string lastError;
+        auto read = [&] {
+            while (sender.hasPendingDatagrams()) {
+                QByteArray d(int(sender.pendingDatagramSize()), '\0');
+                sender.readDatagram(d.data(), d.size());
+                std::vector<osc::Message> got;
+                osc::parse(std::string(d.constData(), size_t(d.size())), got);
+                for (const osc::Message& m : got) {
+                    ++all;
+                    if (m.address == "/montage/error") ++errors, lastError = m.args.empty() ? std::string() : m.args[0].s;
+                }
+            }
+            return all;
+        };
+        // An IPv4 address is one address however it is written: where the computer has IPv6 the socket takes both kinds, and
+        // names an IPv4 sender ::ffff:10.1.2.3. (Written so here, as this computer may have none.)
+        QCOMPARE(OscControl::plainAddress(QHostAddress("::ffff:10.1.2.3")), QHostAddress("10.1.2.3"));
+        for (const char* same : {"10.1.2.3", "::1", "2001:db8::7", "fe80::1%7"}) QCOMPARE(OscControl::plainAddress(QHostAddress(same)), QHostAddress(same));
+        QVERIFY(!osc->handle({"/x", {}}, QHostAddress("::ffff:10.1.2.3"), &err));
+        QCOMPARE(refused.takeFirst().at(0).toString(), QString("10.1.2.3"));
+        QVERIFY(osc->handle({"/montage/key", {osc::string("k3y-for-the-tests")}}, QHostAddress("::ffff:10.1.2.3"), &err));
+        QVERIFY2(osc->handle({"/montage/start", {}}, QHostAddress("10.1.2.3"), &err), qPrintable(err));
+        osc->setKey(QString());
+        osc->setKey(QStringLiteral("k3y-for-the-tests"));  // (and let go again)
+        handled.clear();
+        clock += 1000;
+        // A stranger: refused, here and in the settings, and sent nothing, whatever it sends.
+        QDialog* dlg = win_->controlSurfaceDialog();
+        for (int k = 0; k < 20; ++k) sendOsc({"/x", {}});
+        sendOsc({"/montage/key", {osc::string("a wrong key")}});
+        sender.writeDatagram("bad!", 4, here, osc->port());
+        QTRY_COMPARE(handled.size(), 21);
+        QTest::qWait(300);
+        QCOMPARE(read(), 0);
+        QCOMPARE(refused.size(), 1);  // (said once a second)
+        QCOMPARE(refused.at(0).at(0).toString(), here.toString());
+        QVERIFY2(dlg->findChild<QLabel*>("oscStatus")->text().contains(here.toString()), qPrintable(dlg->findChild<QLabel*>("oscStatus")->text()));
+        dlg->close();
+        // Let in: answered, told the state, and its mistakes said, but not hundreds of them.
+        sendOsc({"/montage/key", {osc::string("k3y-for-the-tests")}});
+        sendOsc({"/montage/end", {}});
+        QTRY_VERIFY(read() >= 3);  // (the state)
+        QCOMPARE(errors, 0);
+        sendOsc({"/montage/nowhere", {}});
+        QTRY_VERIFY((read(), errors == 1));
+        for (int k = 0; k < 200; ++k) sendOsc({"/x", {}});
+        QTRY_COMPARE(handled.size(), 21 + 3 + 200);
+        QTest::qWait(300);
+        read();
+        QVERIFY2(errors >= 10 && errors <= 20, qPrintable(QString::number(errors)));
+        // A day and five minutes quiet, as a daily show's panel is; from Friday evening to Tuesday morning; and all but a
+        // minute of the four days: still let in, with no key sent again.
+        for (const qint64 minutes : {24 * 60 + 5, 87 * 60, 96 * 60 - 1}) {
+            clock += minutes * 60 * 1000;
+            QTest::qWait(150);  // (the feedback's own look at the time)
+            QVERIFY2(osc->handle({"/montage/start", {}}, here, &err), qPrintable(err));
+        }
+        // Four days and a minute: let go. It is told once, not once a message, and gets no more of the state; the key lets it in again.
+        QTest::qWait(150);
+        read();
+        errors = 0;
+        clock += (96LL * 60 + 1) * 60 * 1000;
+        QTest::qWait(250);
+        QVERIFY(osc->handle({"/montage/end", {}}));  // (this computer's own message takes the feedback to itself)
+        QVERIFY(!osc->handle({"/montage/start", {}}, here, &err) && err.contains("/montage/key"));
+        QTRY_VERIFY((read(), errors == 1));
+        QVERIFY2(QString::fromStdString(lastError).contains("again"), lastError.c_str());
+        QTRY_COMPARE(state()->playhead(), state()->sequence()->duration());
+        for (int k = 0; k < 50; ++k) QVERIFY(!osc->handle({"/montage/start", {}}, here, &err));
+        QTest::qWait(200);
+        read();
+        QCOMPARE(errors, 1);
+        QVERIFY(osc->handle({"/montage/key", {osc::string("k3y-for-the-tests")}}, here, &err));
+        QVERIFY2(osc->handle({"/montage/start", {}}, here, &err), qPrintable(err));
+        QTRY_COMPARE(state()->playhead(), FrameTime(0));
+    }
+
+#ifdef __linux__
+    // How long a sender was quiet counts the time this computer slept: seen in a process of its own whose clocks say that
+    // it slept for five days (a time namespace, where the clock that stops while asleep has not moved).
+    void oscCountsTheTimeAsleep() {
+#ifdef CLONE_NEWTIME
+        constexpr qint64 slept = 5LL * 24 * 3600 * 1000;
+        int out[2];
+        QCOMPARE(::pipe(out), 0);
+        const qint64 before = OscControl::uptimeMs();
+        const pid_t child = ::fork();
+        QVERIFY(child >= 0);
+        if (child == 0) {
+            // (only system calls here: other threads of the program are not in this process. The clocks are its child's)
+            qint64 said = -1;
+            const char offset[] = "boottime 432000 0\n";
+            const bool own = ::unshare(CLONE_NEWTIME) == 0 || ::unshare(CLONE_NEWUSER | CLONE_NEWTIME) == 0;
+            const int f = own ? ::open("/proc/self/timens_offsets", O_WRONLY) : -1;
+            if (f >= 0 && ::write(f, offset, sizeof offset - 1) == ssize_t(sizeof offset - 1)) {
+                const pid_t inside = ::fork();
+                if (inside == 0) {
+                    said = OscControl::uptimeMs();
+                    (void)!::write(out[1], &said, sizeof said);
+                    ::_exit(0);
+                }
+                if (inside > 0) ::waitpid(inside, nullptr, 0);
+            } else {
+                (void)!::write(out[1], &said, sizeof said);
+            }
+            ::_exit(0);
+        }
+        ::close(out[1]);
+        qint64 said = 0;
+        const ssize_t n = ::read(out[0], &said, sizeof said);
+        ::close(out[0]);
+        ::waitpid(child, nullptr, 0);
+        QCOMPARE(n, ssize_t(sizeof said));
+        if (said == -1) QSKIP("This system gives no process clocks of its own");
+        QVERIFY2(said >= before + slept, qPrintable(QString::number(said - before)));
+#else
+        QSKIP("This system's C library knows no time namespaces");
+#endif
+    }
+#endif
 
     // ADM-OSC (control/AdmOsc.h): an object-based audio tool's position messages move the matching objects' panners
     // (object n, the n-th track made an audio object), as a drag would: one undo step, and written by a Touch pass.
@@ -4963,6 +5148,7 @@ private slots:
         ViewerWidget* viewer = source->viewer();
         Multiviewer* mv = win_->multiviewer();
         const bool hdrWas = playback->hdrOutput(), viewerWas = viewer->hdrViewer();
+        QApplication::processEvents();  // (a workspace the test before chose is laid out by its events)
         // (the window and its panels are put back as they were: the test makes room for the feed's every pixel)
         const QSize windowWas = win_->size(), leastWas = viewer->minimumSize();
         const QByteArray panelsWere = win_->saveState();
@@ -7257,10 +7443,13 @@ private slots:
             if (m->mode() == MonitorPanel::Mode::Program) program = m;
         QVERIFY(program);
         auto* controller = win_->findChild<PlaybackController*>();
+        // (compared with frames rendered here on the CPU: where there is a GPU the monitor draws the plate on it, equal
+        // only within 1/1023)
+        const bool onGpu = controller->gpuRendering();
+        controller->setGpuRendering(false);
+        const auto gpuBack = qScopeGuard([&] { controller->setGpuRendering(onGpu); });
         state()->setSelection({});
         state()->setPlayhead(5);
-        QTRY_VERIFY(!program->viewer()->image().isNull());
-        const QImage plain = program->viewer()->image();
         // What it should show: the cleaned frame with frame 5's grain on it.
         GrainAsDecoded want;
         std::string err;
@@ -7288,6 +7477,11 @@ private slots:
                 for (int c = 0; c < x.width() * 4; ++c) sum += std::abs(int(x.constScanLine(r)[c]) - int(y.constScanLine(r)[c]));
             return sum / (double(x.width()) * x.height() * 3);
         };
+        // The plate's own picture, once the monitor shows it (what it held before may be another sequence's).
+        const Image own = renderProgramFrame(state()->project(), *state()->sequence(), 5, o);
+        QImage plain(own.width, own.height, QImage::Format_RGBA8888);
+        toRgba8(own, plain.bits(), size_t(plain.bytesPerLine()));
+        QTRY_VERIFY_WITH_TIMEOUT(apart(program->viewer()->image(), plain) < 0.01, 20000);
         QVERIFY(win_->showGrainAsDecoded(true));
         QVERIFY(controller->grainAsDecoded());
         QVERIFY(win_->findChild<QAction*>("grainAsDecoded")->isChecked());
@@ -8292,11 +8486,42 @@ private slots:
         return p.exitStatus() == QProcess::CrashExit;
     }
 
+private:  // (not a slot: Qt Test would run it as a test)
+    // A crash. (Both volatile: the address read as it runs, so the compiler cannot make the write a trap of its own, and
+    // the write not one it may leave out as nobody reads it.)
+    static void writeNowhere() {
+        volatile int* volatile nowhere = nullptr;
+        *nowhere = 1;
+    }
+
+    // A call through a pointer that is not to a function: the walk of the stack that follows may fault itself.
+    static void callNowhere() {
+        void (*volatile nowhere)() = reinterpret_cast<void (*)()>(uintptr_t(0x1000));
+        nowhere();
+    }
+
+    // Recurses until the thread's stack is gone (every call's bytes used after the next returns, so none is reused).
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winfinite-recursion"
+#endif
+    static int runOutOfStack(int depth) {
+        volatile char used[1024];
+        used[size_t(depth) % sizeof used] = char(depth);
+        const int more = depth > 0 ? runOutOfStack(depth + 1) : 0;
+        return more + used[size_t(depth) % sizeof used];
+    }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+private slots:
     void crashHelper() {
         // Does nothing by itself. crashReportWrittenAndOffered and safeModeAfterTwoCrashes run this binary again with
         // this as its only test, as Montage started again and again, MONTAGE_TEST_CRASH_HELPER saying what to do:
-        // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "offer" (the
-        // report offered, shown and copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
+        // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "deep-..." and
+        // "two-crashes" (crashes on other threads, crashReportFromAnyThread), "offer" (the report offered, shown and
+        // copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
         const QString mode = qEnvironmentVariable("MONTAGE_TEST_CRASH_HELPER");
         if (mode.isEmpty()) return;
         const crash::SafeStart safe = crash::safeStart();
@@ -8335,9 +8560,100 @@ private slots:
             appSettings().remove(QStringLiteral("playback/gpuStarting"));  // (this crash is not the GPU's starting)
             appSettings().sync();
             std::fflush(stdout);
-            int* volatile nowhere = nullptr;  // (read when it runs: the compiler cannot make the write a trap of its own)
-            *nowhere = 1;                     // (a crash)
+            writeNowhere();
             QFAIL("not crashed");
+        } else if (mode.startsWith("deep-")) {
+            // A thread runs out of its stack: one of each kind Montage starts.
+            QVERIFY(crash::installed());
+            std::atomic<bool> has{false};
+            const auto sink = [&] {
+                has = threadstacks::here();
+                runOutOfStack(1);
+            };
+            std::thread plain;
+            std::unique_ptr<QThread> qt;
+            if (mode == "deep-thread") plain = std::thread(sink);
+            else if (mode == "deep-qthread") qt.reset(QThread::create(sink)), qt->start();
+            else QThreadPool::globalInstance()->start(sink);
+            QTest::qWait(60000);  // (Montage ends as the thread's report is written)
+            qWarning("no crash; a stack of its own for the handler: %s", has.load() ? "yes" : "no");
+            std::_Exit(3);
+        } else if (mode == "two-crashes") {
+            // Two threads crash together.
+            QVERIFY(crash::installed());
+            std::atomic<int> ready{0};
+            const auto fall = [&] {
+                ++ready;
+                while (ready.load() < 2) {
+                }
+                writeNowhere();
+            };
+            std::thread a(fall), b(fall);
+            QTest::qWait(60000);
+            std::_Exit(3);
+        } else if (mode == "bad-call") {
+            QVERIFY(crash::installed());
+            appSettings().setValue(QStringLiteral("window/workspace"), QStringLiteral("Colour"));  // (the layout "safe" does not take)
+            appSettings().sync();
+            std::fflush(stdout);
+            callNowhere();
+            QFAIL("not crashed");
+        } else if (mode == "crash-saving") {
+            // A project written over its file, Montage crashing as the file is about to be replaced.
+            const std::string file = qEnvironmentVariable("MONTAGE_TEST_CRASH_FILE").toStdString();
+            Project p;
+            QVERIFY(loadProject(file, p));
+            p.active()->name = "Half saved";
+            saveProject(p, file, nullptr, [] {
+                writeNowhere();
+                return true;
+            });
+            QFAIL("not crashed");
+        } else if (mode == "start") {
+            // Montage just started, its window up (aStartLeavesWhatIsNotNeeded): counted since the process began.
+            QVERIFY(!safe.on);
+            QTest::qWait(200);  // (and what it does straight after)
+            QCOMPARE(work::count(work::Kind::DictionariesLoaded), int64_t(0));
+            QCOMPARE(work::count(work::Kind::DeviceListsRead), int64_t(0));
+            QCOMPARE(work::count(work::Kind::ToolListsMade), int64_t(0));
+            // The Monitoring panel lists the drivers and devices as it is first shown, and only then.
+            auto* monitoring = win_->findChild<QDockWidget*>("monitoring");
+            QVERIFY(monitoring);
+            auto* driver = monitoring->findChild<QComboBox*>("monitorDriver");
+            QVERIFY(driver && driver->currentData().toString() == "qt");
+            for (int i = 0; i < 2; ++i) {
+                monitoring->show();
+                monitoring->raise();
+                QTRY_VERIFY(driver->isVisible());
+                QCOMPARE(work::count(work::Kind::DeviceListsRead), int64_t(1));
+                QCOMPARE(driver->count(), int(audiodev::availableHosts().size()));
+                QCOMPARE(driver->currentData().toString(), QString("qt"));
+                monitoring->hide();
+            }
+            // The Assistant asks for the tools with the first request (or question about them).
+            auto* assistant = win_->findChild<AssistantSession*>();
+            QVERIFY(assistant);
+            for (int i = 0; i < 2; ++i) QVERIFY(assistant->toolCount() > 90);
+            QCOMPARE(work::count(work::Kind::ToolListsMade), int64_t(1));
+            // The dictionary is read with the first words there are to check: not for an empty text or a number.
+            QPlainTextEdit text;
+            SpellHighlighter spelling(text.document(), state(), [] { return QStringLiteral("en-US"); });
+            text.setPlainText(QStringLiteral("12:30"));
+            QTest::qWait(50);
+            QCOMPARE(work::count(work::Kind::DictionariesLoaded), int64_t(0));
+            text.setPlainText(QStringLiteral("A mistaek"));
+            QTRY_COMPARE(work::count(work::Kind::DictionariesLoaded), int64_t(1));
+            const auto marks = text.document()->firstBlock().layout()->formats();
+            QVERIFY(marks.size() == 1 && marks.front().start == 2 && marks.front().length == 7);
+            // The parts of the start, as --startup-times prints them.
+            QVERIFY(startup::printing());
+            std::set<std::string> parts;
+            for (const startup::Row& r : startup::rows()) {
+                parts.insert(r.name);
+                QVERIFY2(r.ms >= 0 && r.depth >= 0, r.name.c_str());
+            }
+            for (const char* part : {"Panels", "Menus", "MonitoringPanel", "TranscriptPanel"}) QVERIFY2(parts.count(part), part);
+            startup::answered();
         } else if (mode == "offer") {
             QVERIFY(!safe.on);
             const QFileInfoList reports = QDir(crash::reportsFolder()).entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
@@ -8381,6 +8697,22 @@ private slots:
         }
     }
 
+    void aStartLeavesWhatIsNotNeeded() {
+        // Phase 27 #8: Montage's start reads no spelling dictionary, asks the sound system for no list of devices and
+        // makes no list of the Assistant's tools; each is done as it is first needed. Counted, not timed, in a helper
+        // process (Montage started afresh); before, each was done at every start, most of a second in all on a slow
+        // computer. Its times by part are printed when asked for.
+        const QString recovery = dir_.filePath(QStringLiteral("start-recovery")), settings = dir_.filePath(QStringLiteral("start-settings"));
+        qputenv("MONTAGE_STARTUP_TIMES", "1");
+        const auto back = qScopeGuard([] { qunsetenv("MONTAGE_STARTUP_TIMES"); });
+        QString out;
+        QVERIFY2(!crashHelperRun("start", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
+        QVERIFY2(out.contains("Montage's start, by part:") && out.contains("in all, until the window answered"), qPrintable(out));
+        static const QRegularExpression panels(QStringLiteral("\\n +[0-9.]+ ms  +Panels"));
+        QVERIFY2(out.contains(panels), qPrintable(out));
+    }
+
     void crashReportWrittenAndOffered() {
         // Phase 26 #9: a crash writes a report beside the recovery sessions (version, system, how it ended, the stack,
         // the commands last run and the libraries loaded; no project content), and the next start offers to show or
@@ -8401,6 +8733,7 @@ private slots:
 #endif
         QVERIFY2(report.contains("Qt: " + QString::fromLatin1(qVersion())), qPrintable(report));
         QVERIFY2(report.contains("System: " + QSysInfo::prettyProductName()), qPrintable(report));
+        QVERIFY2(report.contains("\nThread: the window's\n"), qPrintable(report));
 #ifdef _WIN32
         QVERIFY2(report.contains("Ended by: EXCEPTION_ACCESS_VIOLATION (a memory access fault) at address 0x"), qPrintable(report));
         const QString lib = "kernel32.dll";
@@ -8463,6 +8796,73 @@ private slots:
             QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
             QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
         }
+    }
+
+    void aCrashWhoseStackCannotBeWalkedCounts() {
+        // Phase 27 review. After a call through a bad pointer (or with the stack written over) the walk of the stack may
+        // fault inside the crash handler, and the program ends there: the crash is counted before, so that two of them
+        // still lead to safe mode. Before, neither was counted.
+        const QString recovery = dir_.filePath(QStringLiteral("crash-badcall-recovery")), settings = dir_.filePath(QStringLiteral("crash-badcall-settings"));
+        QString out;
+        for (int i = 1; i <= 2; ++i) {
+            QVERIFY2(crashHelperRun("bad-call", recovery, settings, &out), qPrintable(out));
+            QFile streak(recovery + "/crashes/in-a-row");
+            QVERIFY2(streak.open(QIODevice::ReadOnly), qPrintable(out));
+            QCOMPARE(streak.readAll().trimmed(), QByteArray::number(i));
+        }
+        const QFileInfoList reports = QDir(recovery + "/crashes").entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+        QVERIFY(!reports.isEmpty());
+        QFile f(reports.front().absoluteFilePath());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("\nStack:\n"));  // (the report as far as the stack)
+        QVERIFY2(!crashHelperRun("safe", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
+    }
+
+    void crashReportFromAnyThread() {
+        // Phase 27 #14: a thread that runs out of its stack leaves a report as any other crash does, whoever started the
+        // thread: std::thread, QThread, Qt's pool (every thread has a stack for the handler, core/ThreadStacks.h). Each
+        // is a helper process that crashes so. Before, only the first thread had one, and such a crash ended Montage
+        // without a word. The report says which thread it was; and of two threads crashing together, one report is
+        // written, whole.
+        for (const char* mode : {"deep-thread", "deep-qthread", "deep-pool", "two-crashes"}) {
+            const bool deep = QByteArray(mode).startsWith("deep-");
+            const QString recovery = dir_.filePath(QStringLiteral("crash-recovery-%1").arg(mode)), settings = dir_.filePath(QStringLiteral("crash-settings-%1").arg(mode));
+            QString out;
+            QVERIFY2(crashHelperRun(mode, recovery, settings, &out), qPrintable(QString(mode) + ": " + out));
+            const QFileInfoList reports = QDir(recovery + "/crashes").entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+            QVERIFY2(reports.size() == 1, qPrintable(QString(mode) + ": " + out));
+            QFile f(reports.front().absoluteFilePath());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString report = QString::fromUtf8(f.readAll());
+#ifdef _WIN32
+            QVERIFY2(report.contains(deep ? "Ended by: EXCEPTION_STACK_OVERFLOW" : "Ended by: EXCEPTION_ACCESS_VIOLATION"), qPrintable(report));
+#else
+            QVERIFY2(report.contains(QRegularExpression("Ended by: SIG(SEGV|BUS) \\(a memory access fault\\) at address 0x")), qPrintable(report));
+#endif
+            QVERIFY2(report.contains("\nThread: another"), qPrintable(report));
+            const qsizetype stack = report.indexOf("\nStack:\n");
+            QVERIFY2(stack > 0 && report.mid(stack).count('\n') >= (deep ? 10 : 5) && report.endsWith('\n'), qPrintable(report));
+            QFile streak(recovery + "/crashes/in-a-row");
+            QVERIFY(streak.open(QIODevice::ReadOnly));
+            QCOMPARE(streak.readAll().trimmed(), QByteArray("1"));
+        }
+        // A thread that ends gives its stack back.
+#ifdef __linux__
+        const auto mapped = [] {
+            QFile maps(QStringLiteral("/proc/self/maps"));
+            return maps.open(QIODevice::ReadOnly) ? maps.readAll().count('\n') : 0;
+        };
+        const int before = threadstacks::given();
+        const qsizetype was = mapped();
+        for (int i = 0; i < 200; ++i) {
+            bool has = false;
+            std::thread([&] { has = threadstacks::here(); }).join();
+            QVERIFY(has);
+        }
+        QCOMPARE(threadstacks::given() - before >= 200, true);
+        QVERIFY2(mapped() < was + 100, qPrintable(QString("%1 then %2").arg(was).arg(mapped())));
+#endif
     }
 
     void dialogTaskHelper() {
@@ -10875,6 +11275,15 @@ private slots:
             QVERIFY2(stuck.whereKept().contains("on this computer") && stuck.whereKept().contains("stuck History"), qPrintable(stuck.whereKept()));
             QCOMPARE(stuck.versionCount(), 2);
         }
+        {
+            // Nightly 25 Dec: and it still says so after Montage is started again, before anything more is kept (it was
+            // only remembered while Montage ran: the history then named a folder that has nothing in it).
+            RecoveryManager later(state(), QFileInfo(rm->snapshotDir("stuck")).absolutePath() + "/..");
+            QCOMPARE(QFileInfo(later.snapshotDir("stuck")).canonicalFilePath(), QFileInfo(rm->snapshotDir("stuck")).canonicalFilePath());
+            QCOMPARE(later.versions().size(), qsizetype(1));
+            QVERIFY2(later.historyFallback().contains("stuck History"), qPrintable(later.historyFallback()));
+            QCOMPARE(later.historyDir(), later.snapshotDir("stuck"));
+        }
         // The file taken away: the next save's version goes beside the project, and the history lists both.
         QVERIFY(QFile::remove(stuckHome + "/stuck History"));
         QVERIFY(state()->edit("Trim", [](Project&, Sequence& s) {
@@ -10888,6 +11297,37 @@ private slots:
         QCOMPARE(QFileInfo(both[1].file).absolutePath(), QFileInfo(rm->snapshotDir("stuck")).absoluteFilePath());
         QVERIFY(rm->historyFallback().isEmpty());
         QCOMPARE(rm->historyDir(), stuckHome + "/stuck History");
+        {
+            RecoveryManager later(state(), QFileInfo(rm->snapshotDir("stuck")).absolutePath() + "/..");
+            QCOMPARE(later.versions().size(), qsizetype(2));
+            QVERIFY2(later.historyFallback().isEmpty(), qPrintable(later.historyFallback()));
+            QCOMPARE(later.historyDir(), stuckHome + "/stuck History");
+        }
+        // The same where an auto-save a moment before stands for the save; named; and with an auto-save from before the
+        // index, which has no entry of its own.
+        rm->setVersionOnSave(false);
+        const auto onSave = qScopeGuard([rm] { rm->setVersionOnSave(true); });
+        for (const char* what : {"stood", "stood-named", "stood-unindexed"}) {
+            const QString name = QString::fromLatin1(what), stoodHome = dir_.filePath("beside-" + name);
+            loadDemo();
+            QVERIFY(QDir().mkpath(stoodHome));
+            {
+                QFile blocker(stoodHome + "/" + name + " History");
+                QVERIFY(blocker.open(QIODevice::WriteOnly));
+            }
+            QVERIFY(state()->save(stoodHome + "/" + name + ".montage"));
+            const QString kept = rm->saveVersion("auto");
+            QVERIFY(!kept.isEmpty());
+            if (name.endsWith("unindexed")) QVERIFY(QFile::remove(rm->snapshotDir(name) + "/versions.json"));
+            if (name.endsWith("named")) QCOMPARE(QFileInfo(rm->saveVersion("named", "Locked")).fileName(), QFileInfo(kept).fileName());
+            else QVERIFY(rm->saveVersion("saved").isEmpty());
+            QVERIFY2(rm->historyFallback().contains(name + " History"), qPrintable(rm->historyFallback()));
+            RecoveryManager later(state(), QFileInfo(rm->snapshotDir(name)).absolutePath() + "/..");
+            const auto listed = later.versions();
+            QCOMPARE(listed.size(), qsizetype(1));
+            QCOMPARE(listed[0].name, name.endsWith("named") ? QStringLiteral("Locked") : QString());
+            QVERIFY2(later.historyFallback().contains(name + " History"), qPrintable(name + ": " + later.historyFallback()));
+        }
         state()->newProject();
     }
 
@@ -10993,50 +11433,1002 @@ private slots:
         state()->newProject();
     }
 
+    void savingNeverHoldsTheWindow() {
+        // Phase 27 #7. File › Save writes the project on another thread: the window answers and editing goes on while
+        // it does, the modified mark goes only once the file is written, and what was changed meanwhile stays unsaved.
+        // The writes are held back here, as a slow drive would, so what happens meanwhile is what is tested. Before,
+        // the window stood still until the file and its version were written.
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("saving"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/reel.montage";
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        auto savedName = [](const QString& file) {
+            Project p;
+            return loadProject(file.toStdString(), p) && p.active() ? QString::fromStdString(p.active()->name) : QStringLiteral("(unreadable)");
+        };
+        QAction* save = keymap::find(win_.get(), "File/Save");
+        QVERIFY(save);
+        QVERIFY(rename("First"));
+        writer->hold(true);
+        save->trigger();
+        QVERIFY(state()->saving());
+        QVERIFY(state()->isModified() && win_->isWindowModified());
+        QVERIFY2(win_->statusBar()->currentMessage().contains("Saving"), qPrintable(win_->statusBar()->currentMessage()));
+        int ticks = 0;
+        QTimer clock;
+        connect(&clock, &QTimer::timeout, &clock, [&] { ++ticks; });
+        clock.start(1);
+        QTRY_VERIFY(ticks >= 5);
+        QVERIFY(rename("Second"));  // (an edit made while it is being written)
+        QVERIFY(state()->saving());
+        QVERIFY2(savedName(path) != "First" && savedName(path) != "Second", qPrintable(savedName(path)));
+        writer->hold(false);
+        QTRY_VERIFY(!state()->saving());
+        QVERIFY2(win_->statusBar()->currentMessage().contains("Saved"), qPrintable(win_->statusBar()->currentMessage()));
+        QCOMPARE(savedName(path), QString("First"));
+        QVERIFY(state()->isModified() && win_->isWindowModified());
+        QCOMPARE(state()->sequence()->name, std::string("Second"));
+        // The version kept is of the project as it was saved, not as it has become since.
+        QCOMPARE(rm->versions().size(), qsizetype(2));
+        QCOMPARE(savedName(rm->versions().first().file), QString("First"));
+
+        // Two saves in a row: written in order, the file as the last of them; nothing unsaved then.
+        writer->hold(true);
+        save->trigger();
+        QVERIFY(rename("Third"));
+        save->trigger();
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(savedName(path), QString("Third"));
+        QVERIFY(!state()->isModified() && !win_->isWindowModified());
+        QCOMPARE(savedName(rm->versions().first().file), QString("Third"));
+        QCOMPARE(rm->versions().size(), qsizetype(4));  // (one for each save)
+
+        // Of the recovery copies asked for while one is being written only the newest is written.
+        const QString sessions = rm->baseDir() + "/sessions";
+        auto recoveryCopies = [&] {
+            QStringList out;
+            for (const QFileInfo& d : QDir(sessions).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+                if (QFileInfo::exists(d.absoluteFilePath() + "/recovery.montage")) out << d.absoluteFilePath() + "/recovery.montage";
+            return out;
+        };
+        rm->saveNow();
+        QVERIFY(recoveryCopies().isEmpty());  // (nothing unsaved)
+        work::Tally tally;
+        rm->copies()->hold(true);
+        for (const char* name : {"Fourth", "Fifth", "Sixth"}) {
+            QVERIFY(rename(name));
+            rm->saveSoon();
+        }
+        rm->copies()->hold(false);
+        rm->copies()->finish();
+        QCOMPARE(recoveryCopies().size(), 1);
+        QCOMPARE(savedName(recoveryCopies().front()), QString("Sixth"));
+        QCOMPARE(tally[work::Kind::BytesWritten], int64_t(QFileInfo(recoveryCopies().front()).size()));
+
+        // Save As the same way: the project is the new file's once it is written, and a Save asked for before that goes
+        // there too. The old file and its lock are let go.
+        const QString other = folder + "/reel copy.montage";
+        QStringList told;
+        writer->hold(true);
+        QVERIFY(state()->startSave(other, [&](bool saved, const QString& why) { told << (saved ? QStringLiteral("saved") : why); }));
+        QCOMPARE(state()->filePath(), path);
+        QCOMPARE(state()->savingTo(), other);
+        QVERIFY(rename("Seventh"));
+        save->trigger();
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(state()->filePath(), other);
+        QVERIFY(!state()->isModified() && state()->holdsLock());
+        QCOMPARE(savedName(other), QString("Seventh"));
+        QCOMPARE(savedName(path), QString("Third"));
+        QCOMPARE(projectLockStatus(path.toStdString()).state, LockState::Free);
+        QCOMPARE(projectLockStatus(other.toStdString()).state, LockState::Mine);
+        QVERIFY(told.isEmpty());  // (the later save of the same file says how it went)
+
+        // Another project opened while one is being written: the save is finished first, all of it.
+        auto letGoSoon = [&writer] {
+            return std::thread([&writer] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                writer->hold(false);
+            });
+        };
+        QVERIFY(rename("Eighth"));
+        writer->hold(true);
+        save->trigger();
+        {
+            std::thread later = letGoSoon();
+            const bool opened = win_->openProject(path);
+            later.join();
+            QVERIFY(opened);
+        }
+        QCOMPARE(state()->filePath(), path);
+        QCOMPARE(state()->sequence()->name, std::string("Third"));
+        QVERIFY(!state()->isModified());
+        QCOMPARE(savedName(other), QString("Eighth"));
+        QCOMPARE(projectLockStatus(other.toStdString()).state, LockState::Free);
+
+        // An editor gone while its save is being written (Montage quits): the file is written, the lock let go.
+        state()->newProject();
+        {
+            EditorState leaving;
+            QVERIFY(leaving.open(path));
+            QVERIFY(leaving.edit("Rename", [](Project&, Sequence& s) {
+                s.name = "Ninth";
+                return true;
+            }));
+            const std::shared_ptr<ProjectWriter> its = leaving.writer();
+            its->hold(true);
+            QVERIFY(leaving.startSave(path, [&](bool, const QString&) { told << QStringLiteral("told"); }));
+            std::thread later([its] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                its->hold(false);
+            });
+            later.detach();
+        }
+        QCOMPARE(savedName(path), QString("Ninth"));
+        QCOMPARE(projectLockStatus(path.toStdString()).state, LockState::Free);
+        QVERIFY(told.isEmpty());  // (nobody left to tell)
+        state()->newProject();
+    }
+
+    void aSaveHeldUpLeavesARecoveryCopy() {
+        // Phase 27 review. A save that cannot go on (a network drive that stopped answering) does not keep the recovery
+        // copy, on this computer, from being written: not of what is changed meanwhile, nor, once it takes long, of what
+        // was being saved; also while the window waits for the save to end. Before, both were written by one thread, and
+        // a Montage ended from outside then lost everything since the last good save.
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("save-held"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/reel.montage";
+        QVERIFY(state()->save(path));
+        rm->saveNow();
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        // The recovery copy of this session: its sequence's name ("" when there is none). Read once no copy is being
+        // written: on Windows a file held open can be neither replaced nor removed, and what could not be is not tried
+        // again until the next edit.
+        const QString sessions = rm->baseDir() + "/sessions";
+        auto copied = [sessions, copies = rm->copies()]() -> QString {
+            copies->wait();
+            for (const QFileInfo& d : QDir(sessions).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                Project p;
+                if (loadProject((d.absoluteFilePath() + "/recovery.montage").toStdString(), p) && p.active()) return QString::fromStdString(p.active()->name);
+            }
+            return {};
+        };
+        QCOMPARE(copied(), QString());
+        QAction* save = keymap::find(win_.get(), "File/Save");
+        QVERIFY(save);
+        writer->hold(true);
+        auto letGo = qScopeGuard([&] { writer->hold(false); });
+        QVERIFY(rename("Held up"));
+        QElapsedTimer since;
+        since.start();
+        save->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString("Held up"), 30000);  // (nothing changed since the save)
+        QVERIFY2(since.elapsed() >= 1500, qPrintable(QString::number(since.elapsed())));  // (a save as quick as most needs none)
+        QVERIFY(state()->saving());
+        QVERIFY(rename("And after"));
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString("And after"), 30000);
+        QVERIFY(state()->saving() && state()->isModified());
+        // The save done at last: the copy goes once nothing is unsaved.
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(copied(), QString("And after"));
+        QVERIFY(state()->save(path));
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString(), 30000);
+
+        // Another project asked for right after a save: the window waits for it, and the copy is written meanwhile. (Let
+        // go of from another thread once it is there.)
+        QVERIFY(rename("Waited for"));
+        writer->hold(true);
+        save->trigger();
+        std::atomic<bool> found{false};
+        std::thread later([&] {
+            for (int i = 0; i < 200 && !found; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                found = copied() == QLatin1String("Waited for");
+            }
+            writer->hold(false);
+        });
+        QAction* fresh = keymap::find(win_.get(), "File/New Project");
+        if (fresh) fresh->trigger();
+        later.join();
+        QVERIFY(fresh);
+        QVERIFY(found);
+        QVERIFY(state()->filePath().isEmpty() && !state()->saving());
+        Project p;
+        QVERIFY(loadProject(path.toStdString(), p));
+        QCOMPARE(p.active()->name, std::string("Waited for"));
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString(), 30000);
+    }
+
+    void saveAsThereAndBack() {
+        // Phase 27 review. Save As to another file and back to the first before the other is written: in the end the
+        // project is the first file's and holds its lock. Before, the lock was let go as the other was written, and
+        // another editor could open the project for editing too. And when the way back fails, nothing keeps the first
+        // file locked.
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("there-and-back"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString a = folder + "/a.montage", b = folder + "/b.montage";
+        auto lockOf = [](const QString& file) { return projectLockStatus(file.toStdString()).state; };
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        auto letGo = qScopeGuard([&] { writer->hold(false); });
+        QVERIFY(state()->save(a));
+        QCOMPARE(lockOf(a), LockState::Mine);
+        QVERIFY(rename("There"));
+        writer->hold(true);
+        QVERIFY(state()->startSave(b));
+        QVERIFY(rename("Back"));
+        QVERIFY(state()->startSave(a));
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(state()->filePath(), a);
+        QVERIFY(state()->holdsLock() && !state()->isModified() && !state()->readOnly());
+        QCOMPARE(lockOf(a), LockState::Mine);
+        QCOMPARE(lockOf(b), LockState::Free);
+        QVERIFY(rename("On"));
+        QVERIFY(state()->save(a));
+
+        // The way back cannot be written (a folder has the file's name): the project stays the other file's.
+        writer->hold(true);
+        QVERIFY(state()->startSave(b));
+        QStringList told;
+        QVERIFY(state()->startSave(a, [&](bool saved, const QString& why) { told << (saved ? QStringLiteral("saved") : why); }));
+        QVERIFY(QFile::remove(a) && QDir().mkpath(a + "/in the way"));
+        writer->hold(false);
+        state()->finishSaving();
+        QVERIFY2(told.size() == 1 && told.first() != "saved", qPrintable(told.join(' ')));
+        QCOMPARE(state()->filePath(), b);
+        QVERIFY(state()->holdsLock());
+        QCOMPARE(lockOf(b), LockState::Mine);
+        QCOMPARE(lockOf(a), LockState::Free);
+        QVERIFY(QDir(a).removeRecursively());
+        state()->newProject();
+    }
+
+    void aProjectSavedAsIsRecentWhateverFollows() {
+        // Phase 27 review. Save As, and Save again before the file is written: the project is among the recent ones, and
+        // its folder the one offered next. Before, only the later save was told of, and neither was noted.
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("save-as-recent"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/reel.montage";
+        const QVariant recentWas = appSettings().value("recentProjects"), dirWas = appSettings().value("lastProjectDir");
+        auto putBack = qScopeGuard([&] {
+            writer->hold(false);
+            appSettings().setValue("recentProjects", recentWas);
+            appSettings().setValue("lastProjectDir", dirWas);
+        });
+        appSettings().setValue("lastProjectDir", dir_.path());
+        QAction *as = keymap::find(win_.get(), "File/Save As"), *save = keymap::find(win_.get(), "File/Save");
+        QVERIFY(as && save);
+        writer->hold(true);
+        whenModal<QFileDialog>(this, [path](QFileDialog* d) {
+            // (the name's own field: selectFile leaves it alone while it has the focus)
+            if (auto* name = d->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) name->setText(path);
+            else d->selectFile(path);
+            static_cast<QDialog*>(d)->accept();
+        });
+        as->trigger();
+        QCOMPARE(state()->savingTo(), path);
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            s.name = "Soon after";
+            return true;
+        }));
+        save->trigger();
+        QVERIFY(appSettings().value("recentProjects").toStringList().value(0) != path);  // (not before it is written)
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(state()->filePath(), path);
+        QCOMPARE(appSettings().value("recentProjects").toStringList().value(0), path);
+        QCOMPARE(appSettings().value("recentProjects").toStringList().count(path), qsizetype(1));
+        QCOMPARE(QFileInfo(appSettings().value("lastProjectDir").toString()), QFileInfo(folder));
+        state()->newProject();
+    }
+
+    void aVersionIsOfTheTimeItsSaveWasAskedFor() {
+        // Phase 27 review. A save that takes long is kept as a version of when it was asked for: an auto-save made
+        // meanwhile, of a later project, is listed above it. Before, the older "Saved" had the later time and was listed
+        // as the newest.
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("version-times"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/version-times.montage";
+        QVERIFY(state()->save(path));
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        auto putBack = qScopeGuard([&] {
+            writer->hold(false);
+            rm->setSnapshotInterval(5 * 60 * 1000);
+        });
+        writer->hold(true);
+        QVERIFY(rename("Saved then"));
+        QTest::qWait(20);
+        const QDateTime before = QDateTime::currentDateTime();
+        QVERIFY(state()->startSave(path));
+        const QDateTime after = QDateTime::currentDateTime();
+        QTest::qWait(20);
+        QVERIFY(rename("Changed since"));
+        rm->setSnapshotInterval(0);
+        rm->saveSoon();  // (an auto-save is due)
+        rm->setSnapshotInterval(5 * 60 * 1000);
+        QTest::qWait(20);
+        writer->hold(false);
+        state()->finishSaving();
+        const QList<RecoveryManager::Version> all = rm->versions();
+        QVERIFY(all.size() >= 3);
+        auto nameIn = [](const QString& file) {
+            Project p;
+            return loadProject(file.toStdString(), p) && p.active() ? QString::fromStdString(p.active()->name) : QStringLiteral("(unreadable)");
+        };
+        QCOMPARE(all[0].kind, QStringLiteral("auto"));
+        QCOMPARE(nameIn(all[0].file), QStringLiteral("Changed since"));
+        QCOMPARE(all[1].kind, QStringLiteral("saved"));
+        QCOMPARE(nameIn(all[1].file), QStringLiteral("Saved then"));
+        QVERIFY2(all[1].time >= before && all[1].time <= after, qPrintable(all[1].time.toString(Qt::ISODateWithMs)));
+        state()->newProject();
+    }
+
+    void aSaveThatFailsLeavesTheLastGoodFile() {
+        // Phase 27 #7. A save that cannot be written says why, leaves the file as it was and the project modified: a
+        // folder gone, a disk that fills part-way, another editor who took the project over while it was being
+        // written, and Montage crashing just before the new file takes the old one's place.
+        loadDemo();
+        const QString folder = dir_.filePath(QStringLiteral("save-fails"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/reel.montage";
+        QVERIFY(state()->save(path));
+        auto bytes = [](const QString& file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray good = bytes(path);
+        QVERIFY(!good.isEmpty());
+        // (large enough for a disk to fill while it is written)
+        QVERIFY(state()->edit("Notes", [](Project&, Sequence& s) {
+            s.name = "Changed";
+            for (int k = 0; k < 20000; ++k) s.markers.push_back(Marker{FrameTime(k), 0, "Note " + std::to_string(k), {}, 0});
+            return true;
+        }));
+        QStringList told;
+        auto telling = [&told](bool saved, const QString& why) { told << (saved ? QStringLiteral("saved") : why); };
+        auto unsaved = [&] { return state()->isModified() && win_->isWindowModified() && state()->sequence()->name == "Changed"; };
+
+        // Nowhere to write: refused in the end, the project still the old file's.
+        const QString nowhere = folder + "/gone/reel.montage";
+        QVERIFY(state()->startSave(nowhere, telling));
+        state()->finishSaving();
+        QCOMPARE(told.size(), 1);
+        QVERIFY2(told.first() != "saved" && !told.first().isEmpty(), qPrintable(told.first()));
+        QCOMPARE(state()->filePath(), path);
+        QVERIFY(unsaved());
+        QString err;
+        QVERIFY(!state()->save(nowhere, &err) && !err.isEmpty());
+        told.clear();
+
+#if !defined(_WIN32)
+        // The disk full part-way (no file of this process may grow past half a megabyte).
+        {
+            rlimit was{};
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+            const auto handler = signal(SIGXFSZ, SIG_IGN);
+            rlimit small = was;
+            small.rlim_cur = 512 * 1024;
+            QCOMPARE(setrlimit(RLIMIT_FSIZE, &small), 0);
+            const bool started = state()->startSave(path, telling);
+            state()->finishSaving();
+            setrlimit(RLIMIT_FSIZE, &was);
+            signal(SIGXFSZ, handler);
+            QVERIFY(started);
+            QCOMPARE(told.size(), 1);
+            QVERIFY2(told.first() != "saved" && !told.first().isEmpty(), qPrintable(told.first()));
+            QVERIFY(unsaved());
+            QCOMPARE(bytes(path), good);
+            QCOMPARE(QDir(folder).entryList({"reel*"}, QDir::Files).size(), 1);  // (nothing half written left)
+            told.clear();
+        }
+#endif
+
+        // Taken over by another editor while it was being written: theirs is not overwritten, and the project is
+        // read-only here with its changes.
+        const QString lock = QString::fromStdString(lockPathFor(path.toStdString()));
+        state()->writer()->hold(true);
+        QVERIFY(state()->startSave(path, telling));
+        {
+            const QString t = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+            QFile f(lock);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(QJsonObject{{"user", "sam"}, {"host", "edit-bay-2"}, {"app", "Montage"}, {"pid", 4242.0}, {"since", t}, {"heartbeat", t}}).toJson());
+        }
+        state()->writer()->hold(false);
+        state()->finishSaving();
+        QCOMPARE(told.size(), 1);
+        QVERIFY2(told.first().contains("sam") && told.first().contains("took over"), qPrintable(told.first()));
+        QVERIFY(state()->readOnly() && !state()->holdsLock() && unsaved());
+        QCOMPARE(bytes(path), good);
+        QVERIFY(QFile::remove(lock));
+        state()->newProject();
+
+        // Montage crashing with all of the new file written and the old one still there: the old one whole.
+        const QString recovery = dir_.filePath(QStringLiteral("save-crash-recovery")), settings = dir_.filePath(QStringLiteral("save-crash-settings"));
+        qputenv("MONTAGE_TEST_CRASH_FILE", path.toUtf8());
+        QString out;
+        const bool crashed = crashHelperRun("crash-saving", recovery, settings, &out);
+        qunsetenv("MONTAGE_TEST_CRASH_FILE");
+        QVERIFY2(crashed, qPrintable(out));
+        QCOMPARE(bytes(path), good);
+        // The space let go, saving works again.
+        QVERIFY(state()->open(path));
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            s.name = "At last";
+            return true;
+        }));
+        QVERIFY2(state()->save(path, &err), qPrintable(err));
+        QVERIFY(bytes(path) != good && !state()->isModified());
+        state()->newProject();
+    }
+
+    void downloadsSaySpeedAndTimeLeft() {
+        // Phase 27 #14: how fast a download goes is measured over its last ten seconds, and with it the time left.
+        DownloadRate r;
+        r.note(0, 0);
+        QCOMPARE(r.perSecond(), -1.0);  // (not known yet)
+        r.note(400000, 500);
+        QCOMPARE(r.perSecond(), -1.0);
+        for (int s = 1; s <= 20; ++s) r.note(s * 1000000, s * 1000);
+        QCOMPARE(r.perSecond(), 1000000.0);
+        // Ten times slower from here: what is said follows within ten seconds.
+        for (int s = 1; s <= 12; ++s) r.note(20000000 + s * 100000, 20000 + s * 1000);
+        QVERIFY2(std::abs(r.perSecond() - 100000) < 1, qPrintable(QString::number(r.perSecond())));
+        // Nothing comes any more.
+        for (int s = 1; s <= 12; ++s) r.note(21200000, 32000 + s * 1000);
+        QCOMPARE(r.perSecond(), 0.0);
+        // Many small pieces close together are not kept one by one, nor lost.
+        DownloadRate fine;
+        for (int i = 0; i <= 100000; ++i) fine.note(i * 10, i / 10);
+        QVERIFY2(std::abs(fine.perSecond() - 100000) < 100, qPrintable(QString::number(fine.perSecond())));
+        for (int i = 0; i <= 120000; ++i) fine.note(1000000 + i, 10000 + i / 10);
+        QVERIFY2(std::abs(fine.perSecond() - 10000) < 100, qPrintable(QString::number(fine.perSecond())));
+
+        QCOMPARE(downloadText(3000000, 148000000, -1), QStringLiteral("3 MB of 148 MB"));
+        QCOMPARE(downloadText(3000000, 148000000, 0), QStringLiteral("3 MB of 148 MB, waiting for the server"));
+        QVERIFY2(downloadText(28000000, 148000000, 2400000).startsWith("28 MB of 148 MB, 2.4 MB/s, about 50 second"), qPrintable(downloadText(28000000, 148000000, 2400000)));
+        QVERIFY2(downloadText(0, 148000000, 1000000).contains("about 2 minute"), qPrintable(downloadText(0, 148000000, 1000000)));
+        QVERIFY2(downloadText(0, 3900000000, 200000).contains("3.9 GB, 200.0 kB/s, about 5 hour"), qPrintable(downloadText(0, 3900000000, 200000)));
+        QCOMPARE(downloadText(5000, 0, 1000), QStringLiteral("5 kB of ?, 1.0 kB/s"));  // (a server that does not say)
+    }
+
+private:  // (not a slot: Qt Test would run it as a test)
+    // A stand-in for the models' server: files by name, answering a range with the rest of the file (206), or not (the
+    // whole file again); the first answer for a file can be cut off part way, or held open.
+    struct ModelServer {
+        QTcpServer tcp;
+        QHash<QByteArray, QByteArray> files;
+        QHash<QByteArray, int> cutAt, holdAt;  // (once each)
+        QSet<QByteArray> silent;               // (never answered)
+        bool ranges = true;
+        QList<QByteArray> asked;  // "<name> <range>"
+        QList<QPointer<QTcpSocket>> held;
+
+        ModelServer() {
+            tcp.listen(QHostAddress::LocalHost);
+            QObject::connect(&tcp, &QTcpServer::newConnection, &tcp, [this] {
+                QTcpSocket* s = tcp.nextPendingConnection();
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+                QObject::connect(s, &QTcpSocket::readyRead, s, [this, s] { answer(s); });
+            });
+        }
+        bool listening() const { return tcp.isListening(); }
+        QByteArray address() const { return "http://127.0.0.1:" + QByteArray::number(tcp.serverPort()); }
+
+    private:
+        void answer(QTcpSocket* s) {
+            const QByteArray head = s->peek(1 << 16);
+            if (!head.contains("\r\n\r\n")) return;
+            s->readAll();
+            const QList<QByteArray> lines = head.split('\n');
+            const QByteArray name = lines[0].split(' ').value(1).mid(1);
+            QByteArray range;
+            for (const QByteArray& l : lines)
+                if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
+            asked << name + ' ' + range;
+            if (silent.contains(name)) return;
+            if (!files.contains(name)) {
+                s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
+                s->disconnectFromHost();
+                return;
+            }
+            const QByteArray body = files[name];
+            qint64 from = 0;
+            if (ranges && range.startsWith("bytes=")) from = range.mid(6, range.indexOf('-') - 6).toLongLong();
+            QByteArray reply;
+            if (from > 0)
+                reply = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-' +
+                        QByteArray::number(body.size() - 1) + '/' + QByteArray::number(body.size()) + "\r\n";
+            else
+                reply = "HTTP/1.1 200 OK\r\n";
+            const QByteArray rest = body.mid(from);
+            reply += "Content-Length: " + QByteArray::number(rest.size()) + "\r\nConnection: close\r\n\r\n";
+            if (const int cut = cutAt.take(name); cut > 0) {
+                s->write(reply + rest.left(cut));
+                s->flush();
+                s->disconnectFromHost();  // (cut off: fewer bytes than it said)
+                return;
+            }
+            if (const int hold = holdAt.take(name); hold > 0) {
+                s->write(reply + rest.left(hold));
+                held << s;  // (left open, the rest never sent)
+                return;
+            }
+            s->write(reply + rest);
+            s->disconnectFromHost();
+        }
+    };
+    // Environment variables as they were, when this goes.
+    struct EnvironmentKept {
+        explicit EnvironmentKept(std::initializer_list<const char*> names) {
+            for (const char* n : names) was.push_back({n, qEnvironmentVariableIsSet(n), qgetenv(n)});
+        }
+        ~EnvironmentKept() {
+            for (const auto& [n, set, value] : was) {
+                if (set) qputenv(n, value);
+                else qunsetenv(n);
+            }
+        }
+        std::vector<std::tuple<const char*, bool, QByteArray>> was;
+    };
+    // A download run to its end: whether it succeeded, and what it said.
+    static bool fetched(const ModelPack& pack, QString* error) {
+        ModelPackDownload dl(pack);
+        QSignalSpy done(&dl, &ModelPackDownload::finished);
+        dl.start();
+        if (done.isEmpty() && !done.wait(30000)) {
+            *error = QStringLiteral("(it never ended)");
+            return false;
+        }
+        *error = done.at(0).at(1).toString();
+        return done.at(0).at(0).toBool();
+    }
+
+private slots:
     void speechModelDownload() {
-        // A local "mirror" with a model, a file that is not a model, and nothing else.
+        // A local "mirror" with a model, a file that is not that model, and nothing else. (The Transcribe dialog's models
+        // are the model manager's packs, here with the test files' sizes and checksums.)
         QTemporaryDir mirror, models;
-        auto writeFile = [&](const QString& name, const QByteArray& data) {
-            QFile f(mirror.path() + "/" + name);
+        auto writeFile = [](const QString& path, const QByteArray& data) {
+            QFile f(path);
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(data);
         };
-        writeFile("ggml-tiny.en.bin", QByteArray("lmgg", 4) + QByteArray(256 * 1024, '\0'));
-        writeFile("ggml-base.en.bin", "<html>Not found</html>");
+        const EnvironmentKept kept{"MONTAGE_WHISPER_MODELS", "MONTAGE_WHISPER_MODEL_URL", "MONTAGE_TRANSCRIPTION_MODEL"};
+        const QByteArray tiny = QByteArray("lmgg", 4) + QByteArray(256 * 1024, '\0');
+        writeFile(mirror.path() + "/ggml-tiny.en.bin", tiny);
+        writeFile(mirror.path() + "/ggml-base.en.bin", "<html>Not found</html>");
         qputenv("MONTAGE_WHISPER_MODELS", models.path().toLocal8Bit());
         qputenv("MONTAGE_WHISPER_MODEL_URL", QUrl::fromLocalFile(mirror.path()).toString().toLocal8Bit());
-        auto fetch = [](const char* name, QString* error) {
-            ModelDownload dl;
-            QSignalSpy done(&dl, &ModelDownload::finished);
-            dl.start(name);
-            if (done.isEmpty() && !done.wait(20000)) return false;
-            *error = done.at(0).at(1).toString();
-            return done.at(0).at(0).toBool();
+        qputenv("MONTAGE_TRANSCRIPTION_MODEL", models.path().toLocal8Bit() + "/none");
+        auto pack = [&](const std::string& name) {
+            for (ModelPack p : whisperModelPacks())
+                if (p.id == "whisper-" + name) {
+                    p.files[0].bytes = tiny.size();
+                    p.files[0].sha256 = QCryptographicHash::hash(tiny, QCryptographicHash::Sha256).toHex().toStdString();
+                    return p;
+                }
+            return ModelPack();
         };
         QString err;
-        QVERIFY2(fetch("tiny.en", &err), qPrintable(err));
-        QCOMPARE(QString::fromStdString(whisperModelPath("tiny.en")), models.path() + "/ggml-tiny.en.bin");
+        QVERIFY2(fetched(pack("tiny.en"), &err), qPrintable(err));
         QCOMPARE(QFileInfo(models.path() + "/ggml-tiny.en.bin").size(), qint64(4 + 256 * 1024));
-        QVERIFY(!fetch("base.en", &err));
-        QVERIFY2(err.contains("not a speech model"), qPrintable(err));
-        QVERIFY(whisperModelPath("base.en").empty());
-        QVERIFY(!fetch("small.en", &err));
+        QVERIFY(!fetched(pack("base.en"), &err));
         QVERIFY(!err.isEmpty());
-        QCOMPARE(QDir(models.path()).entryList(QDir::Files), QStringList{"ggml-tiny.en.bin"});  // no .part left
+        QVERIFY(!QFileInfo::exists(models.path() + "/ggml-base.en.bin"));
+        QVERIFY(!fetched(pack("small.en"), &err));
+        QVERIFY(!err.isEmpty());
+        QFile::remove(models.path() + "/ggml-base.en.bin.part");  // (a file that ends early is kept to carry on from)
+        QCOMPARE(QDir(models.path()).entryList(QDir::Files), QStringList{"ggml-tiny.en.bin"});  // (no .part or lock left)
 
-        // The dialog says which models are already here.
-        {
+        // The dialog says which models are already here. A file shorter than its model is not it (a download a full disk
+        // cut short, as Montage once kept): not here, so that it is downloaded again. Before, it was "downloaded" for
+        // good, and every transcription failed to load it. A whole one is.
+        const WhisperModel& first = whisperModels().front();
+        QCOMPARE(first.name, std::string("tiny.en"));
+        QVERIFY(whisperModelPath("tiny.en").empty());
+        for (const bool whole : {false, true}) {
+            if (whole) {
+                QFile f(models.path() + "/ggml-tiny.en.bin");
+                QVERIFY(f.open(QIODevice::ReadWrite) && f.resize(first.bytes));  // (sparse: nothing written)
+                f.close();
+                QCOMPARE(QString::fromStdString(whisperModelPath("tiny.en")), models.path() + "/ggml-tiny.en.bin");
+            }
             TranscribeDialog dlg(1, win_.get());
             auto* model = dlg.findChildren<QComboBox*>().value(0);
             QVERIFY(model);
-            QVERIFY(model->itemText(0).contains("downloaded"));
-            QVERIFY(!model->itemText(1).contains("downloaded"));
+            QCOMPARE(model->itemText(0).contains("(downloaded)"), whole);
+            QVERIFY(!model->itemText(1).contains("(downloaded)"));
             model->setCurrentIndex(0);
             QCOMPARE(QString::fromStdString(dlg.options().model), QString("tiny.en"));
             QCOMPARE(QString::fromStdString(dlg.options().language), QString("en"));  // English-only model
         }
-        qunsetenv("MONTAGE_WHISPER_MODELS");
-        qunsetenv("MONTAGE_WHISPER_MODEL_URL");
+        // A model given by its path is taken as it is, whatever its size.
+        writeFile(models.path() + "/mine.bin", "lmgg");
+        QCOMPARE(QString::fromStdString(whisperModelPath((models.path() + "/mine.bin").toStdString())), models.path() + "/mine.bin");
+    }
+
+    void transcribeSharesTheManagersDownload() {
+        // Phase 27 review. Transcribe downloads a model as the model manager does, to the same .part: it carries on from
+        // what the manager left, keeps what came when cancelled, and two downloads never write one file. Before, it began
+        // the .part again from nothing, deleted it on Cancel, and wrote into it while the manager did.
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_WHISPER_MODELS", "MONTAGE_WHISPER_MODEL_URL"};
+        qputenv("MONTAGE_WHISPER_MODELS", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_WHISPER_MODEL_URL", server.address());
+        QByteArray body(100000, 0);
+        for (int i = 0; i < body.size(); ++i) body[i] = char(i * 7 + i / 251);
+        server.files["ggml-tiny.en.bin"] = body;
+        server.holdAt["ggml-tiny.en.bin"] = 20000;
+        const QString file = folder.path() + "/ggml-tiny.en.bin", part = file + ".part";
+        auto writeFile = [](const QString& path, const QByteArray& data) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        QVERIFY(writeFile(part, body.left(30000)));
+        QVERIFY(writeFile(file, "lmgg, and cut short"));  // (one installed short: fetched again)
+        state()->newProject();
+        const auto ids = state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        QCOMPARE(ids.size(), size_t(1));
+        TranscribeOptions opts;
+        opts.model = "tiny.en";
+        startTranscription(state(), ids, opts, win_.get());
+        QTRY_COMPARE_WITH_TIMEOUT(server.asked, QList<QByteArray>{"ggml-tiny.en.bin bytes=30000-"}, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(part).size(), qint64(50000), 30000);
+        QProgressDialog* progress = nullptr;
+        for (auto* d : win_->findChildren<QProgressDialog*>())
+            if (d->isVisible()) progress = d;
+        QVERIFY(progress);
+
+        // The same model asked for elsewhere meanwhile: refused, and said why; nothing fetched, the part left alone. The
+        // model manager does not remove it either.
+        const std::vector<ModelPack> packs = whisperModelPacks();
+        const auto tiny = std::find_if(packs.begin(), packs.end(), [](const ModelPack& p) { return p.id == "whisper-tiny.en"; });
+        QVERIFY(tiny != packs.end());
+        QVERIFY(ModelPackDownload::underWay(*tiny));
+        QString err;
+        QVERIFY(!fetched(*tiny, &err));
+        QVERIFY2(err.contains("already being downloaded"), qPrintable(err));
+        QCOMPARE(server.asked.size(), 1);
+        QCOMPARE(QFileInfo(part).size(), qint64(50000));
+        {
+            CatalogModel m;
+            m.pack = *tiny;
+            m.name = QStringLiteral("tiny model");
+            m.group = QStringLiteral("Testing");
+            ModelManager manager({m});
+            QVERIFY(!manager.remove(QStringLiteral("whisper-tiny.en")));
+            QVERIFY2(manager.status().contains("being downloaded"), qPrintable(manager.status()));
+        }
+
+        // Cancelled: what came is kept, and the next download may have it.
+        // (its button: cancel() alone does not say that it was cancelled)
+        auto* cancel = progress->findChild<QPushButton*>();
+        QVERIFY(cancel);
+        cancel->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!ModelPackDownload::underWay(*tiny), 10000);
+        QCOMPARE(QFileInfo(part).size(), qint64(50000));
+        QFile f(part);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), body.left(50000));
+        f.close();
+        QCOMPARE(QDir(folder.path()).entryList(QDir::Files), (QStringList{"ggml-tiny.en.bin", "ggml-tiny.en.bin.part"}));
+        QVERIFY(!state()->project().findMedia(ids[0])->transcript);
+        for (QTcpSocket* s : server.held)
+            if (s) s->disconnectFromHost();
+        state()->newProject();
+    }
+
+    void aServerGoneSilentIsSaid() {
+        // A server that stops sending, or never answers, is given up after a while, and why the download ended is said,
+        // the part kept. Before, it ended as if it had been cancelled: the progress window closed and nothing was said.
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_SILENT_DIR", "MONTAGE_TEST_SILENT_URL"};
+        qputenv("MONTAGE_TEST_SILENT_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_SILENT_URL", server.address());
+        struct Patience {
+            int was = ModelPackDownload::patienceMs;
+            ~Patience() { ModelPackDownload::patienceMs = was; }
+        } patience;
+        ModelPackDownload::patienceMs = 1000;
+        const QByteArray body(100000, 'm');
+        server.files["m.bin"] = body;
+        server.holdAt["m.bin"] = 40000;
+        ModelPack pack;
+        pack.id = "test-silent";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_SILENT_DIR";
+        pack.urlEnv = "MONTAGE_TEST_SILENT_URL";
+        pack.files = {{"m.bin", "https://example.invalid/m.bin", QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(body.size())}};
+        const QString part = folder.path() + "/m.bin.part";
+        QString err;
+        QVERIFY(!fetched(pack, &err));
+        QVERIFY2(err.contains("was lost") && err.contains("kept"), qPrintable(err));
+        QCOMPARE(QFileInfo(part).size(), qint64(40000));
+        server.silent << "m.bin";
+        QVERIFY(!fetched(pack, &err));
+        QVERIFY2(err.contains("could not reach"), qPrintable(err));
+        QCOMPARE(QFileInfo(part).size(), qint64(40000));
+        // Sending again: carried on from there.
+        server.silent.clear();
+        QVERIFY2(fetched(pack, &err), qPrintable(err));
+        QCOMPARE(server.asked.last(), QByteArray("m.bin bytes=40000-"));
+        QVERIFY(!QFileInfo::exists(part));
+    }
+
+    void aFullDiskStopsADownload() {
+        // Phase 27 review. A download checks that there is room before it begins, and stops at the first piece that
+        // cannot be written, saying so and keeping the part, which is still the beginning of the file. Before, the rest
+        // was fetched for nothing and it "stopped early".
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_FULL_DIR", "MONTAGE_TEST_FULL_URL"};
+        qputenv("MONTAGE_TEST_FULL_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_FULL_URL", server.address());
+        QByteArray body(300000, 0);
+        for (int i = 0; i < body.size(); ++i) body[i] = char(i * 7 + i / 251);
+        server.files["big.bin"] = body;
+        ModelPack pack;
+        pack.id = "test-full";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_FULL_DIR";
+        pack.urlEnv = "MONTAGE_TEST_FULL_URL";
+        pack.files = {{"big.bin", "https://example.invalid/big.bin", QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(body.size())}};
+        const QString file = folder.path() + "/big.bin", part = file + ".part";
+        QString err;
+        {
+            ModelPack huge = pack;
+            huge.files[0].bytes = int64_t(1) << 60;  // (an exabyte)
+            QVERIFY(!fetched(huge, &err));
+            QVERIFY2(err.contains("not enough room"), qPrintable(err));
+            QVERIFY(server.asked.isEmpty());
+        }
+#if !defined(_WIN32)
+        // (no file of this process may grow past a fifth of a megabyte)
+        {
+            rlimit was{};
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+            const auto handler = signal(SIGXFSZ, SIG_IGN);
+            rlimit small = was;
+            small.rlim_cur = 200 * 1024;
+            QCOMPARE(setrlimit(RLIMIT_FSIZE, &small), 0);
+            const bool ok = fetched(pack, &err);
+            setrlimit(RLIMIT_FSIZE, &was);
+            signal(SIGXFSZ, handler);
+            QVERIFY(!ok);
+            QVERIFY2(err.startsWith("Cannot write to ") && err.contains("is kept"), qPrintable(err));
+            QVERIFY2(!err.contains("Unknown error"), qPrintable(err));  // (the piece it stopped in was taken in part)
+            QVERIFY(!QFileInfo::exists(file));
+            QFile f(part);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray got = f.readAll();
+            QVERIFY2(got.size() <= 200 * 1024 && body.startsWith(got), qPrintable(QString::number(got.size())));
+            f.close();
+            // Room again: it carries on from there.
+            server.asked.clear();
+            QVERIFY2(fetched(pack, &err), qPrintable(err));
+            QCOMPARE(server.asked, QList<QByteArray>{"big.bin " + (got.isEmpty() ? QByteArray() : "bytes=" + QByteArray::number(got.size()) + "-")});
+            QVERIFY(modelFileVerified(file.toStdString(), pack.files[0]));
+            QVERIFY(QFile::remove(file));
+        }
+#endif
+#ifdef __linux__
+        // (the device that is always full)
+        if (QFileInfo::exists(QStringLiteral("/dev/full"))) {
+            QVERIFY(QFile::link(QStringLiteral("/dev/full"), part));
+            QVERIFY(!fetched(pack, &err));
+            QVERIFY2(err.contains("disk is full") && err.contains("is kept"), qPrintable(err));
+            QVERIFY(QFile::remove(part));
+        }
+#endif
+    }
+
+    void aWholeFileIsCheckedOffTheWindowsThread() {
+        // Nightly 23 Dec. A model's files are read whole to check them, seconds for a large one: on a thread of its own, so
+        // the window goes on answering, says so, and Cancel ends it at once with the part kept. It was the window's thread.
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_CHECK_DIR", "MONTAGE_TEST_CHECK_URL"};
+        qputenv("MONTAGE_TEST_CHECK_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_CHECK_URL", "http://127.0.0.1:9");  // (nobody there: nothing is to be fetched)
+        ModelPack pack;
+        pack.id = "test-check";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_CHECK_DIR";
+        pack.urlEnv = "MONTAGE_TEST_CHECK_URL";
+        // 256 MB of zeros, there as a part an earlier download did not get to rename.
+        const int64_t size = int64_t(256) << 20;
+        pack.files = {{"big.bin", "https://example.invalid/big.bin", "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484", size}};
+        const QString file = folder.path() + "/big.bin", part = file + ".part";
+        auto put = [&] {
+            QFile f(part);
+            return f.open(QIODevice::WriteOnly) && f.resize(size);
+        };
+        QVERIFY(put());
+        // Stopped as it is checked: the part is as it was, and nothing is said to be wrong.
+        {
+            ModelPackDownload dl(pack);
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            connect(&dl, &ModelPackDownload::checking, &dl, &ModelPackDownload::abort, Qt::QueuedConnection);
+            dl.start();
+            QVERIFY(done.wait(30000));
+            QVERIFY(!done.at(0).at(0).toBool());
+            QCOMPARE(done.at(0).at(1).toString(), QString());
+            QCOMPARE(QFileInfo(part).size(), qint64(size));
+            QVERIFY(!QFileInfo::exists(file));
+        }
+        // Let go as it is checked (a dialog closed).
+        {
+            auto dl = std::make_unique<ModelPackDownload>(pack);
+            QSignalSpy checking(dl.get(), &ModelPackDownload::checking);
+            dl->start();
+            QTRY_COMPARE_WITH_TIMEOUT(checking.size(), 1, 30000);
+            dl.reset();
+            QVERIFY(QFileInfo::exists(part));
+        }
+#ifdef __linux__
+        // Stopped by what hears that the check is about to begin (a click while the progress is drawn): nothing is read.
+        // (64 GB with nothing in them, which take no room and most of a minute to read.)
+        {
+            ModelPack large = pack;
+            large.files[0].name = "large.bin";
+            large.files[0].bytes = int64_t(64) << 30;
+            const QString there = folder.path() + "/large.bin.part";
+            QFile f(there);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.resize(large.files[0].bytes));
+            f.close();
+            ModelPackDownload dl(large);
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            connect(&dl, &ModelPackDownload::progress, &dl, &ModelPackDownload::abort);
+            dl.start();
+            QVERIFY(done.wait(10000));
+            QVERIFY(!done.at(0).at(0).toBool() && done.at(0).at(1).toString().isEmpty());
+            QVERIFY(QFile::remove(there));
+        }
+#endif
+        // With every thread the rest of Montage shares taken (by renders, for hours) the check goes on all the same. (Not
+        // on this thread, which must not answer events meanwhile: drawing a picture waits for the shared threads too.)
+        {
+            QThreadPool* shared = QThreadPool::globalInstance();
+            QSemaphore ended;
+            const int taken = shared->maxThreadCount();
+            for (int i = 0; i < taken; ++i) shared->start([&ended] { ended.acquire(); });
+            bool whole = false;
+            const std::unique_ptr<QThread> window(QThread::create([&] {
+                ModelPackDownload dl(pack);
+                QEventLoop loop;
+                connect(&dl, &ModelPackDownload::finished, &loop, [&](bool ok) {
+                    whole = ok;
+                    loop.quit();
+                });
+                dl.start();
+                loop.exec();
+            }));
+            window->start();
+            const bool inTime = window->wait(60000);
+            ended.release(taken);
+            window->wait();
+            shared->waitForDone();
+            QVERIFY(inTime);
+            QVERIFY(whole);
+            QVERIFY(QFile::remove(file) && put());
+        }
+        // Left to end: events are answered all the while.
+        {
+            ModelPackDownload dl(pack);
+            DownloadMeter meter;
+            QStringList said;
+            connect(&dl, &ModelPackDownload::progress, &meter, [&](qint64 got, qint64 total) { meter.note(got, total, dl.received()); });
+            connect(&dl, &ModelPackDownload::checking, &meter, &DownloadMeter::checking);
+            connect(&meter, &DownloadMeter::said, this, [&](const QString& text) { said << text; });
+            bool checking = false;
+            int answered = 0;
+            QTimer events;
+            connect(&events, &QTimer::timeout, this, [&] { answered += checking; });
+            connect(&dl, &ModelPackDownload::checking, this, [&] { checking = true; });
+            events.start(5);
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            dl.start();
+            QVERIFY(done.wait(120000));
+            QVERIFY2(done.at(0).at(0).toBool(), qPrintable(done.at(0).at(1).toString()));
+            QVERIFY2(answered >= 3, qPrintable(QString::number(answered)));
+            QVERIFY2(!said.isEmpty() && said.last().endsWith(", checking it"), qPrintable(said.join('|')));
+            QCOMPARE(QFileInfo(file).size(), qint64(size));
+            QVERIFY(!QFileInfo::exists(part));
+        }
+    }
+
+    void moreThanTheModelIsNotFetched() {
+        // Nightly 25 Dec. A server that sends more than the model's size is not sending the model: the download ends at the
+        // first byte too many, and the part goes. It wrote whatever came, for as long as it came.
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_MORE_DIR", "MONTAGE_TEST_MORE_URL"};
+        qputenv("MONTAGE_TEST_MORE_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_MORE_URL", server.address());
+        QByteArray body(3000000, 0);
+        for (int i = 0; i < body.size(); ++i) body[i] = char(i * 7 + i / 251);
+        const QByteArray model = body.left(100000);  // (what comes begins as the model does)
+        server.files["m.bin"] = body;
+        ModelPack pack;
+        pack.id = "test-more";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_MORE_DIR";
+        pack.urlEnv = "MONTAGE_TEST_MORE_URL";
+        pack.files = {{"m.bin", "https://example.invalid/m.bin", QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(model.size())}};
+        const QString file = folder.path() + "/m.bin", part = file + ".part";
+        for (const bool resumed : {false, true}) {
+            if (resumed) {
+                QFile f(part);
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(model.left(60000)) == 60000);
+            }
+            // (its end never comes: what waits for it waits for good)
+            server.holdAt["m.bin"] = 2000000;
+            qint64 most = 0;
+            ModelPackDownload dl(pack);
+            connect(&dl, &ModelPackDownload::progress, this, [&](qint64 got, qint64) { most = std::max(most, got); });
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            dl.start();
+            QVERIFY(done.wait(60000));
+            QVERIFY(!done.at(0).at(0).toBool());
+            QVERIFY2(done.at(0).at(1).toString().contains("damaged"), qPrintable(done.at(0).at(1).toString()));
+            QVERIFY2(most <= model.size(), qPrintable(QString::number(most)));
+            QVERIFY(!QFileInfo::exists(part) && !QFileInfo::exists(file));
+        }
+        // The model itself is taken as ever.
+        server.files["m.bin"] = model;
+        QString err;
+        QVERIFY2(fetched(pack, &err), qPrintable(err));
+        QVERIFY(modelFileVerified(file.toStdString(), pack.files[0]));
     }
 
     void transcribeFromMediaBin() {
@@ -13698,6 +15090,288 @@ private slots:
         ids = state()->importFiles({dir});
         appSettings().remove("import/imageSequences");
         QCOMPARE(ids.size(), size_t(10));
+    }
+
+    // A phone clip whose frame rate wanders (Footage.h makes one) is named as such in the Media bin and in Interpret
+    // Footage; and as the first clip, put in from the Source monitor or dropped on the timeline, it brings the sequence
+    // to its rate with the marks and the drop still at the moments they were made at.
+    void variableFrameRateIsNamed() {
+        footage::Spec s;
+        s.path = dir_.filePath("dark.mp4").toStdString();
+        s.rate = {60, 1}, s.sound.clear(), s.last = 1500;
+        int64_t at = 0;
+        for (int i = 0; i < 240; ++i) s.times.push_back(at), at += (i / 60) % 2 ? 3750 : 1500;  // 24 and 60 by turns
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        for (const bool dropped : {false, true}) {
+            state()->newProject();
+            QVERIFY(state()->edit("Rate", [](Project&, Sequence& q) {
+                q.fps = Rational{30, 1};
+                return true;
+            }));
+            const auto ids = state()->importFiles({QString::fromStdString(s.path)});
+            QCOMPARE(ids.size(), size_t(1));
+            QApplication::processEvents();
+            const MediaItem* m = state()->project().findMedia(ids[0]);
+            QVERIFY(m->fps == (Rational{60, 1}));
+            const MediaBinModel* bin = win_->findChild<MediaBinWidget*>()->model();
+            const QModelIndex row = bin->index(bin->rowOf(ids[0]), 0);
+            QVERIFY2(row.data(Qt::ToolTipRole).toString().contains("Variable frame rate: 24 to 60 fps"), qPrintable(row.data(Qt::ToolTipRole).toString()));
+            QCOMPARE(row.siblingAtColumn(MediaBinModel::columnOf("fps")).data().toString(), QStringLiteral("60 (variable)"));
+            InterpretFootageDialog dialog(*m, 1, win_.get());
+            QCOMPARE(dialog.findChild<QRadioButton*>("interpretFileRate")->text(), QStringLiteral("Use frame rate from file: 60 fps (variable, 24 to 60)"));
+
+            // Seconds 1 to 2 of it, marked while the sequence ran at 30.
+            state()->setSourceMedia(ids[0]);
+            state()->setSourceIn(30);
+            state()->setSourceOut(59);
+            if (!dropped) {
+                state()->setPlayhead(0);  // (put at second 0)
+                QVERIFY(state()->sourceEdit(EditorState::SourceEdit::Overwrite));
+            } else {
+                QVERIFY(state()->edit("Playhead", [](Project&, Sequence& q) {
+                    q.inPoint = 30;
+                    return true;
+                }));
+                auto* tl = win_->findChild<TimelineWidget*>();
+                QApplication::processEvents();
+                QMimeData mime;
+                mime.setData(QStringLiteral("application/x-montage-media"), QByteArray::number(qulonglong(ids[0])) + ":30:59");
+                const QRect cell = tl->spanBounds({TrackKind::Video, 0}, 30, 31);  // (it snaps to the In mark there)
+                const QPointF pos(cell.left() + 0.5, cell.center().y());
+                QDragEnterEvent enter(pos.toPoint(), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(tl->viewport(), &enter);
+                QDropEvent drop(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(tl->viewport(), &drop);
+            }
+            const Sequence* q = state()->sequence();
+            QVERIFY(q->fps == (Rational{60, 1}));
+            QCOMPARE(q->videoTracks[0].clips.size(), size_t(1));
+            const Clip& c = q->videoTracks[0].clips[0];
+            QCOMPARE(c.sourceIn, 60.0);
+            QCOMPARE(c.duration, FrameTime(60));
+            QCOMPARE(c.start, FrameTime(dropped ? 60 : 0));
+            // The marks stay at their moments, with the edit undone and made again too, whatever rate the sequence is at.
+            auto marked = [&](int in, int out) {
+                QCOMPARE(state()->sourceIn(), FrameTime(in));
+                QCOMPARE(state()->sourceOut(), FrameTime(out));
+            };
+            marked(60, 119);
+            state()->undo();
+            QVERIFY(state()->sequence()->fps == (Rational{30, 1}));
+            marked(30, 59);
+            state()->redo();
+            QVERIFY(state()->sequence()->fps == (Rational{60, 1}));
+            marked(60, 119);
+            if (QTest::currentTestFailed()) return;
+        }
+        state()->newProject();
+    }
+
+    // A render queued with an older Montage, a dialog's job it was stopped in, and another copy of a project it saved: the
+    // sound of a recording with a gap in it stays where that Montage had it.
+    void olderFootageThroughJobsAndMerge() {
+        footage::Spec spec;
+        spec.path = dir_.filePath("older-gap.mkv").toStdString();
+        spec.times = footage::steady(120, {30, 1}), spec.soundGaps = {{1, 2}}, spec.flashes = {15, 75, 105};
+        std::string err;
+        QVERIFY2(footage::make(spec, &err), err.c_str());
+        state()->newProject();
+        const auto ids = state()->importFiles({QString::fromStdString(spec.path)});
+        QCOMPARE(ids.size(), size_t(1));
+        QVERIFY(state()->edit("Place", [&](Project& p, Sequence& s) {
+            s.width = 320, s.height = 180, s.fps = {30, 1};
+            return edit::placeMedia(p, s, ids[0], 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok;
+        }));
+        Project old = state()->project();
+        old.footageChecked = false;
+        const Id seq = old.activeSequence;
+        Project then = old;
+        checkStereoMedia(then);
+        QCOMPARE(interpretationOf(then.media.back()).sound, std::string("joined"));
+        const auto heard = [&](const std::string& path) {
+            const auto sound = decodeAudio(path, 48000, &err);
+            return sound ? footage::clicks(*sound) : std::vector<double>();
+        };
+        const std::vector<double> wanted = heard(then.media.back().path);
+        QVERIFY(wanted.size() > 1);
+        const auto same = [&](const std::vector<double>& at) {
+            return at.size() == wanted.size() && std::equal(at.begin(), at.end(), wanted.begin(), [](double a, double b) { return std::fabs(a - b) < 0.001; });
+        };
+        // The render queue: one waiting, and one done that is rendered again.
+        QTemporaryDir store;
+        ExportSettings e = findExportPreset("H.264 - High Quality")->settings;
+        e.preset = "ultrafast", e.audioCodec = "pcm_s16le", e.gpu = false;
+        int waiting = 0, done = 0;
+        {
+            RenderQueue queue(nullptr, store.path());
+            e.path = dir_.filePath("older-waiting.mov").toStdString();
+            waiting = queue.add("Waiting", "H.264", old, seq, e);
+            e.path = dir_.filePath("older-done.mov").toStdString();
+            done = queue.add("Done", "H.264", old, seq, e);
+        }
+        jobs::Record r;
+        QVERIFY(jobs::load(RenderQueue::storeId(done), r, store.path()));
+        r.status = "done";
+        QVERIFY(jobs::save(r, store.path()));
+        {
+            RenderQueue queue(nullptr, store.path());
+            QCOMPARE(queue.job(waiting)->status, RenderQueue::Status::Waiting);
+            QCOMPARE(queue.job(done)->status, RenderQueue::Status::Done);
+            QVERIFY(queue.retry(done));
+            queue.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!queue.running(), 120000);
+            QCOMPARE(queue.job(waiting)->status, RenderQueue::Status::Done);
+            QCOMPARE(queue.job(done)->status, RenderQueue::Status::Done);
+        }
+        QVERIFY(same(heard(dir_.filePath("older-waiting.mov").toStdString())));
+        QVERIFY(same(heard(dir_.filePath("older-done.mov").toStdString())));
+
+        // The Project Manager, stopped halfway by the older Montage's end.
+        ConsolidateOptions o;
+        o.name = "Copy";
+        o.folder = dir_.filePath("older-consolidated").toStdString();
+        o.trim = true, o.trimSound = true, o.handles = 0;  // (its sound read and written anew)
+        QVERIFY(win_->runProjectManager(o));
+        r = {};
+        for (const jobs::Record& one : jobs::all("app"))
+            if (one.kind == "consolidate" && one.order >= r.order) r = one;
+        QCOMPARE(r.kind, QStringLiteral("consolidate"));
+        {
+            QSaveFile kept(jobs::jobFolder(r.id) + "/project.json");
+            QVERIFY(kept.open(QIODevice::WriteOnly));
+            kept.write(QByteArray::fromStdString(projectToJson(old)));
+            QVERIFY(kept.commit());
+        }
+        r.status = "running", r.pid = 0x7ffffff0, r.process = "gone";
+        QVERIFY(jobs::save(r));
+        QCOMPARE(win_->dialogJobs()->resume(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!win_->dialogJobs()->running(), 120000);
+        Project copy;
+        QVERIFY2(loadProject(dir_.filePath("older-consolidated/Copy.montage").toStdString(), copy, &err), err.c_str());
+        checkStereoMedia(copy);
+        QCOMPARE(copy.media.size(), size_t(1));
+        QVERIFY(uninterpretedPath(copy.media[0].path) != spec.path);
+        QVERIFY(same(heard(copy.media[0].path)));
+
+        // A copy of a project, with the recording in it alone.
+        QVERIFY(state()->edit("Clear", [&](Project& p, Sequence& s) {
+            for (auto* tracks : {&s.videoTracks, &s.audioTracks})
+                for (Track& t : *tracks) t.clips.clear();
+            p.media.clear();
+            return true;
+        }));
+        Project base = state()->project();
+        base.footageChecked = false;
+        const QString theirs = dir_.filePath("older-theirs.montage"), from = dir_.filePath("older-base.montage");
+        QVERIFY(saveProject(old, theirs.toStdString()) && saveProject(base, from.toStdString()));
+        MergeDialog* dlg = win_->mergeProjectDialog(theirs);
+        QVERIFY(dlg);
+        if (!dlg->result().ok) QVERIFY(dlg->setBase(from));
+        QVERIFY2(dlg->result().ok, dlg->result().error.c_str());
+        QVERIFY(dlg->merge());
+        dlg->close();
+        QCOMPARE(state()->project().media.size(), size_t(1));
+        QVERIFY(same(heard(state()->project().media[0].path)));
+        QVERIFY(state()->project().footageChecked);
+        state()->newProject();
+    }
+
+    // A project saved before Montage read mirrored pictures and the times of sound as it does: what is shown and heard as it
+    // was is named when it opens, and only that; Interpret Footage offers to change it, for such files alone.
+    void olderFootageIsNamed() {
+        auto make = [&](const char* name, bool mirrored, std::vector<std::pair<double, double>> gaps) {
+            footage::Spec s;
+            s.path = dir_.filePath(name).toStdString();
+            s.times = footage::steady(90, {30, 1}), s.soundGaps = std::move(gaps);
+            if (mirrored) s.turned = true, av_display_rotation_set(s.display, 0), av_display_matrix_flip(s.display, 1, 0);
+            std::string err;
+            return footage::make(s, &err) ? s.path : std::string();
+        };
+        const std::string selfie = make("selfie.mov", true, {}), gaps = make("gaps.mkv", false, {{1, 2}}), whole = make("whole.mkv", false, {});
+        QVERIFY(!selfie.empty() && !gaps.empty() && !whole.empty());
+        state()->newProject();
+        QCOMPARE(state()->importFiles({QString::fromStdString(selfie), QString::fromStdString(gaps), QString::fromStdString(whole)}).size(), size_t(3));
+        // (as it was written then)
+        QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(state()->project()))).object();
+        QVERIFY(root.contains("footageReading"));
+        root.remove("footageReading");
+        const QString file = dir_.filePath("older-footage.montage");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+        state()->newProject();
+        QSignalSpy said(state(), &EditorState::statusMessage);
+        QString error;
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        auto messages = [&] {
+            QStringList all;
+            for (const auto& args : said) all << args[0].toString();
+            return all.join('\n');
+        };
+        QTRY_VERIFY2(messages().contains("not mirrored as their files ask: selfie.mov. Interpret Footage changes it."), qPrintable(messages()));
+        QTRY_VERIFY2(messages().contains("not at the times their files give: gaps.mkv. Interpret Footage changes it."), qPrintable(messages()));
+        std::map<std::string, Id> ids;
+        for (const MediaItem& m : state()->project().media) ids[m.name] = m.id;
+        auto reading = [&](const char* name) { return interpretationOf(*state()->project().findMedia(ids[name])); };
+        QCOMPARE(reading("selfie.mov").orientation, std::string("turned"));
+        QCOMPARE(reading("gaps.mkv").sound, std::string("joined"));
+        QVERIFY(reading("whole.mkv").empty());  // (read through, its sound is the same either way)
+        QVERIFY(!state()->isModified());
+        // What Interpret Footage offers of each.
+        for (const char* name : {"selfie.mov", "gaps.mkv", "whole.mkv"}) {
+            InterpretFootageDialog dialog(*state()->project().findMedia(ids[name]), 1, win_.get());
+            const bool turned = std::string(name) == "selfie.mov", joined = std::string(name) == "gaps.mkv";
+            QCOMPARE(dialog.orientationShown(), turned);
+            auto* orientation = dialog.findChild<QComboBox*>("interpretOrientation");
+            QCOMPARE(orientation != nullptr, turned);
+            if (turned) QCOMPARE(orientation->currentText(), QStringLiteral("Turned, not mirrored"));
+            auto* timing = dialog.findChild<QComboBox*>("interpretSoundTiming");
+            if (!joined) continue;
+            QVERIFY(timing);
+            QCOMPARE(timing->currentText(), QStringLiteral("End to end from its start"));
+            timing->setCurrentIndex(0);
+            QVERIFY(dialog.interpretation().sound.empty());
+        }
+        // Saved, it says how its footage is read, and opens without a word.
+        QVERIFY(state()->save(file, &error));
+        said.clear();
+        QVERIFY(state()->open(file, &error));
+        QTest::qWait(300);
+        QVERIFY2(!messages().contains("Interpret Footage"), qPrintable(messages()));
+        QCOMPARE(reading("selfie.mov").orientation, std::string("turned"));
+        QVERIFY(state()->project().footageToLookAt.empty());
+
+        // First opened by a tool, which saved it, while one file was away: the window still looks, and once more when that
+        // file is back.
+        Project tool;
+        std::string err;
+        QVERIFY2(projectFromJson(QJsonDocument(root).toJson().toStdString(), tool, &err), err.c_str());
+        QVERIFY(QFile::rename(QString::fromStdString(gaps), QString::fromStdString(gaps) + ".away"));
+        checkStereoMedia(tool);
+        const std::set<Id> all{ids["selfie.mov"], ids["gaps.mkv"], ids["whole.mkv"]};
+        QVERIFY(tool.footageToLookAt == all);
+        QVERIFY2(saveProject(tool, file.toStdString(), &err), err.c_str());
+        said.clear();
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        QTRY_VERIFY2(messages().contains("not mirrored as their files ask: selfie.mov."), qPrintable(messages()));
+        QTRY_VERIFY(state()->project().footageToLookAt == std::set<Id>{ids["gaps.mkv"]});
+        QVERIFY(reading("whole.mkv").empty());
+        QVERIFY2(!messages().contains("gaps.mkv. Interpret Footage"), qPrintable(messages()));
+        QVERIFY(state()->save(file, &error));
+        QVERIFY(QFile::rename(QString::fromStdString(gaps) + ".away", QString::fromStdString(gaps)));
+        said.clear();
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        QTRY_VERIFY2(messages().contains("not at the times their files give: gaps.mkv. Interpret Footage changes it."), qPrintable(messages()));
+        QVERIFY2(!messages().contains("selfie.mov. Interpret Footage"), qPrintable(messages()));
+        QVERIFY(state()->project().footageToLookAt.empty());
+        QVERIFY(!state()->isModified());
+        // (put right by its editor, and undone: no mark that was taken off comes back)
+        QVERIFY(state()->edit("Rename", [&](Project& p, Sequence& s) { p.findMedia(ids["selfie.mov"])->name = "me.mov"; s.name += "!"; return true; }));
+        state()->undo();
+        QVERIFY(state()->project().footageToLookAt.empty());
+        state()->newProject();
     }
 
     void correctTranscriptsInThePanel() {
@@ -18526,6 +20200,7 @@ private slots:
         panel->setLimits(CaptionLimits{});
         // On the timeline, its in-point dragged near the shot change snaps onto it.
         timeline()->setFocus();
+        timeline()->verticalScrollBar()->setValue(0);  // (a short timeline opens where V1 meets A1)
         QApplication::processEvents();
         const QRect r = timeline()->captionRect(track, 0);
         QVERIFY(!r.isNull());
@@ -19724,6 +21399,37 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(keymap::restore(w, layout));
         QCOMPARE(marker->shortcut(), QKeySequence(Qt::Key_Q));
         QVERIFY(!keymap::restore(w, QJsonObject{{"something", 1}}));
+        // Nightly 25 Dec: a command's other keys are kept too (only its first was, so a layout saved and read back took
+        // Backspace from Clear and Ctrl+Y from Redo): in the file, and in the settings when one of three is given away.
+        const auto redoKeys = redo->shortcuts();
+        QCOMPARE(redoKeys.size(), qsizetype(2));
+        QVERIFY(!settings.contains("keymap/Edit/Redo"));
+        QJsonObject before = layout;  // (a file from an earlier Montage says only each command's first)
+        before.remove("more");
+        keymap::resetAll(w);
+        QVERIFY(keymap::restore(w, before));
+        QCOMPARE(redo->shortcuts(), redoKeys);
+        QVERIFY(keymap::assign(w, "Sequence/Add Marker", redoKeys[1], true));
+        QCOMPARE(redo->shortcuts(), QList<QKeySequence>{redoKeys[0]});
+        const QJsonObject given = keymap::save(w);
+        before = given;
+        before.remove("more");
+        for (const QJsonObject& file : {given, before}) {
+            keymap::resetAll(w);
+            QCOMPARE(redo->shortcuts(), redoKeys);
+            QVERIFY(keymap::restore(w, file));
+            QCOMPARE(redo->shortcuts(), QList<QKeySequence>{redoKeys[0]});  // (the marker's still)
+            QCOMPARE(marker->shortcut(), redoKeys[1]);
+        }
+        settings.setValue("keymap/Edit/Redo", "Ctrl+Alt+Shift+F9; Ctrl+Alt+Shift+F10; Ctrl+Alt+Shift+F11");
+        keymap::load(w);
+        QCOMPARE(redo->shortcuts().size(), qsizetype(3));
+        QVERIFY(keymap::assign(w, "Sequence/Add Marker", redo->shortcuts()[0], true));
+        const auto left = redo->shortcuts();
+        QCOMPARE(left.size(), qsizetype(2));
+        redo->setShortcuts({});
+        keymap::load(w);
+        QCOMPARE(redo->shortcuts(), left);
         // The dialog: search, pick, set (taking the key over).
         keymap::resetAll(w);
         {
@@ -22693,6 +24399,15 @@ const auto seq = [this] { return state()->sequence(); };
             }
         }
         QCOMPARE(licenceText("MIT AND Apache-2.0"), QStringLiteral("MIT License and Apache License 2.0"));
+        // Every transcription model of the Transcribe dialog is among them, "base" once (Simple mode's is the same).
+        for (const WhisperModel& m : whisperModels()) {
+            const std::string file = "ggml-" + m.name + ".bin";
+            const auto here = [&](const CatalogModel& c) { return c.pack.files.size() == 1 && c.pack.files[0].name == file; };
+            QCOMPARE(std::count_if(catalog.begin(), catalog.end(), here), 1);
+            const CatalogModel& c = *std::find_if(catalog.begin(), catalog.end(), here);
+            QCOMPARE(c.pack.files[0].bytes, m.bytes);
+            QCOMPARE(c.group, ModelManager::tr("Speech and text"));
+        }
         const QString bash = QStandardPaths::findExecutable(QStringLiteral("bash"));
 #ifndef Q_OS_WIN
         QVERIFY(!bash.isEmpty());
@@ -22711,61 +24426,8 @@ const auto seq = [this] { return state()->sequence(); };
             }
         }
 
-        // A stand-in for the models' server: files by name, answering a range with the rest of the file (206), or
-        // not (the whole file again); the first answer for a file can be cut off part way, or held open.
-        struct Server {
-            QTcpServer tcp;
-            QHash<QByteArray, QByteArray> files;
-            QHash<QByteArray, int> cutAt, holdAt;  // (once each)
-            bool ranges = true;
-            QList<QByteArray> asked;  // "<name> <range>"
-            QList<QPointer<QTcpSocket>> held;
-        } server;
-        QVERIFY(server.tcp.listen(QHostAddress::LocalHost));
-        QObject::connect(&server.tcp, &QTcpServer::newConnection, &server.tcp, [&server] {
-            QTcpSocket* s = server.tcp.nextPendingConnection();
-            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
-            QObject::connect(s, &QTcpSocket::readyRead, s, [&server, s] {
-                const QByteArray head = s->peek(1 << 16);
-                if (!head.contains("\r\n\r\n")) return;
-                s->readAll();
-                const QList<QByteArray> lines = head.split('\n');
-                const QByteArray name = lines[0].split(' ').value(1).mid(1);
-                QByteArray range;
-                for (const QByteArray& l : lines)
-                    if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
-                server.asked << name + ' ' + range;
-                if (!server.files.contains(name)) {
-                    s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
-                    s->disconnectFromHost();
-                    return;
-                }
-                const QByteArray body = server.files[name];
-                qint64 from = 0;
-                if (server.ranges && range.startsWith("bytes=")) from = range.mid(6, range.indexOf('-') - 6).toLongLong();
-                QByteArray reply;
-                if (from > 0)
-                    reply = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-' +
-                            QByteArray::number(body.size() - 1) + '/' + QByteArray::number(body.size()) + "\r\n";
-                else
-                    reply = "HTTP/1.1 200 OK\r\n";
-                const QByteArray rest = body.mid(from);
-                reply += "Content-Length: " + QByteArray::number(rest.size()) + "\r\nConnection: close\r\n\r\n";
-                if (const int cut = server.cutAt.take(name); cut > 0) {
-                    s->write(reply + rest.left(cut));
-                    s->flush();
-                    s->disconnectFromHost();  // (cut off: fewer bytes than it said)
-                    return;
-                }
-                if (const int hold = server.holdAt.take(name); hold > 0) {
-                    s->write(reply + rest.left(hold));
-                    server.held << s;  // (left open, the rest never sent)
-                    return;
-                }
-                s->write(reply + rest);
-                s->disconnectFromHost();
-            });
-        });
+        ModelServer server;
+        QVERIFY(server.listening());
         const QByteArray base = "http://127.0.0.1:" + QByteArray::number(server.tcp.serverPort());
 
         // Models in Montage's own models folder (a test one), fetched from the stand-in.
@@ -22889,12 +24551,39 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(manager.status().contains("folder of your own"));
         QVERIFY(models[4].pack.installed());
 
-        // Stopped while downloading: what came is kept, it cannot be removed meanwhile, and it carries on later.
+        // Several models in one folder (the transcription models): Remove takes the one chosen, and leaves the rest.
+        {
+            static std::string shared;
+            shared = (folder.path() + "/shared").toStdString();
+            std::vector<CatalogModel> two = {model("one", big, big), model("two", other, other)};
+            for (CatalogModel& m : two) m.pack.sharedFolder = [] { return shared; };
+            const QByteArray speech = qgetenv("MONTAGE_WHISPER_MODELS");  // (the folder is Montage's own unless it is named)
+            qunsetenv("MONTAGE_WHISPER_MODELS");
+            auto again = qScopeGuard([&] {
+                if (!speech.isEmpty()) qputenv("MONTAGE_WHISPER_MODELS", speech);
+            });
+            ModelManager both(two);
+            QSignalSpy over(&both, &ModelManager::downloadsFinished);
+            QVERIFY(both.download({"test-one", "test-two"}));
+            QVERIFY(over.count() == 1 || over.wait(30000));
+            QVERIFY2(over.at(0).at(0).toBool(), qPrintable(both.status()));
+            QVERIFY(QFileInfo::exists(QString::fromStdString(shared) + "/one.bin") && two[1].pack.installed());
+            QVERIFY(both.remove("test-one"));
+            QVERIFY(!two[0].pack.installed() && two[1].pack.installed());
+            QCOMPARE(both.stateOf("test-two"), QStringLiteral("On this computer"));
+            for (const char* id : {"one", "two"}) server.files.remove(QByteArray(id) + ".bin");
+        }
+
+        // Stopped while downloading: what came is kept, it cannot be removed meanwhile, and it carries on later. While
+        // it goes on, how much has come, how fast and how long is left are said, and that nothing comes any more.
         server.holdAt["big.bin"] = 50000;
         finished = false;
         QVERIFY(manager.download({"test-big"}));
         QVERIFY(manager.busy());
         QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(bigPart).size(), qint64(50000), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(manager.status().contains(QRegularExpression("Downloading the big model: 50 kB of 300 kB, .*/s, about \\d+ .* left$")) ||
+                                      manager.status().endsWith("50 kB of 300 kB, waiting for the server"), qPrintable(manager.status()), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(manager.status().endsWith("50 kB of 300 kB, waiting for the server"), qPrintable(manager.status()), 30000);
         QVERIFY(!manager.remove("test-big"));
         QVERIFY(manager.status().contains("stop it first"));
         QVERIFY(!manager.download({"test-other"}));  // (one download at a time)
@@ -22923,6 +24612,115 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(server.asked, QList<QByteArray>{"big.bin bytes=50000-"});
         QVERIFY(modelFileVerified(models[0].pack.path(models[0].pack.files[0]), models[0].pack.files[0]));
         QVERIFY(manager.remove("test-big") && manager.remove("test-other"));
+    }
+
+    void modelManagerFollowsOtherDownloads() {
+        // Phase 27 review. The "base" transcription model may be in either of two folders, and downloaded by the
+        // Transcribe dialog or Simple mode while Preferences is closed: its row is as things are now when Preferences is
+        // opened again or a models folder changed, it is not downloaded a second time, and Remove takes both copies.
+        // Before, the row went by the folder it had when Preferences was first opened.
+        const EnvironmentKept kept{"MONTAGE_WHISPER_MODELS", "MONTAGE_TRANSCRIPTION_MODEL", "MONTAGE_WHISPER_MODEL_URL", "MONTAGE_TRANSCRIPTION_MODEL_URL"};
+        for (const char* n : {"MONTAGE_WHISPER_MODELS", "MONTAGE_TRANSCRIPTION_MODEL"}) qunsetenv(n);
+        for (const char* n : {"MONTAGE_WHISPER_MODEL_URL", "MONTAGE_TRANSCRIPTION_MODEL_URL"}) qputenv(n, "http://127.0.0.1:9");
+        QStandardPaths::setTestModeEnabled(true);  // (Montage's own folders, but a test's)
+        QTemporaryDir folder, own;
+        QVERIFY(prefs::set("models/folder", folder.path()));
+        const QString dialogs = QString::fromStdString(whisperModelsDirectory()) + "/ggml-base.bin";
+        const QString simple = QString::fromStdString(transcriptionModel().path(transcriptionModel().files[0]));
+        auto putBack = qScopeGuard([&] {
+            QFile::remove(dialogs);
+            prefs::restore("models/folder");
+            prefs::restore("models/speech");
+            QStandardPaths::setTestModeEnabled(false);
+        });
+        QVERIFY(simple.startsWith(folder.path() + "/") && !dialogs.startsWith(folder.path() + "/"));
+        QFile::remove(dialogs);
+        const qint64 whole = transcriptionModel().files[0].bytes;
+        auto put = [whole](const QString& path) {
+            QFile f(path);
+            return QDir().mkpath(QFileInfo(path).path()) && f.open(QIODevice::WriteOnly) && f.resize(whole);  // (sparse)
+        };
+        const QString id = QStringLiteral("transcription-base");
+        PreferencesDialog* window = PreferencesDialog::open(win_.get());
+        auto* manager = window->findChild<ModelManager*>();
+        QVERIFY(manager);
+        QCOMPARE(manager->stateOf(id), QStringLiteral("Not downloaded"));
+        window->close();
+        // Transcribe downloads it to its own folder; Preferences opened again.
+        QVERIFY(put(dialogs));
+        QCOMPARE(PreferencesDialog::open(win_.get()), window);
+        QCOMPARE(manager->stateOf(id), QStringLiteral("On this computer"));
+        QSignalSpy over(manager, &ModelManager::downloadsFinished);
+        QVERIFY(manager->download({id}));
+        QCOMPARE(over.size(), 1);  // (at once: there is nothing to fetch)
+        QVERIFY(over.at(0).at(0).toBool());
+        // In both folders: both removed.
+        QVERIFY(put(simple));
+        QVERIFY(manager->remove(id));
+        QVERIFY(!QFileInfo::exists(dialogs) && !QFileInfo::exists(simple));
+        QVERIFY(whisperModelPath("base").empty());
+        QCOMPARE(manager->stateOf(id), QStringLiteral("Not downloaded"));
+        // The speech models' folder set to one of the user's own, with the model in it: found at once, and left there.
+        const QString mine = own.path() + "/ggml-base.bin";
+        QVERIFY(put(mine) && put(simple));
+        QVERIFY(prefs::set("models/speech", own.path()));
+        QVERIFY(QFile::remove(simple));
+        emit window->changed(QStringLiteral("models/speech"));
+        QVERIFY2(manager->stateOf(id).startsWith("On this computer, in "), qPrintable(manager->stateOf(id)));
+        QVERIFY(put(simple));
+        QVERIFY(!manager->remove(id));
+        QVERIFY2(manager->status().contains("folder of your own"), qPrintable(manager->status()));
+        QVERIFY(QFileInfo::exists(mine) && !QFileInfo::exists(simple));
+        window->close();
+    }
+
+    void removeLeavesALinkedModelsFolder() {
+        // Nightly 25 Dec. A model whose folder is a link to somewhere else is in a folder of the user's own, as one named in
+        // Preferences is: Remove says where, and leaves it. It deleted everything in the folder the link led to.
+        QTemporaryDir folder, own;
+        QVERIFY(prefs::set("models/folder", folder.path()));
+        auto putBack = qScopeGuard([] { prefs::restore("models/folder"); });
+        CatalogModel m;
+        m.pack.id = "test-linked";
+        m.pack.title = "linked model";
+        m.pack.licence = "MIT";
+        m.pack.files = {{"linked.bin", "https://example.invalid/linked.bin", std::string(64, '0'), 10}};
+        m.name = QStringLiteral("linked model");
+        m.what = QStringLiteral("For testing.");
+        m.group = QStringLiteral("Testing");
+        m.runnable = true;
+        const QString dir = QString::fromStdString(m.pack.directory());
+        QVERIFY(dir.startsWith(folder.path() + "/models/"));
+        auto put = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write("0123456789") == 10;
+        };
+        QVERIFY(QDir().mkpath(own.path() + "/thesis") && QDir().mkpath(QFileInfo(dir).path()));
+        QVERIFY(put(own.path() + "/linked.bin") && put(own.path() + "/thesis/chapter-1.txt"));
+#ifdef Q_OS_WIN
+        // (a junction: a link to a folder that needs no rights of its own)
+        QCOMPARE(QProcess::execute(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                                                           QDir::toNativeSeparators(dir), QDir::toNativeSeparators(own.path())}), 0);
+        QVERIFY(QFileInfo(dir).isJunction());
+#else
+        QVERIFY(QFile::link(own.path(), dir));
+#endif
+        ModelManager manager({m});
+        QVERIFY2(manager.stateOf("test-linked").startsWith("On this computer, in "), qPrintable(manager.stateOf("test-linked")));
+        QVERIFY(!manager.remove("test-linked"));
+        QVERIFY2(manager.status().contains("folder of your own") && manager.status().contains(QDir::toNativeSeparators(QFileInfo(own.path()).canonicalFilePath())),
+                 qPrintable(manager.status()));
+        QVERIFY(QFileInfo::exists(own.path() + "/linked.bin") && QFileInfo::exists(own.path() + "/thesis/chapter-1.txt"));
+#ifndef Q_OS_WIN
+        // A folder of Montage's own goes, a link inside it too, and not what that leads to.
+        QVERIFY(QFileInfo(dir).isSymLink() && QFile::remove(dir) && QDir().mkpath(dir));
+        QVERIFY(put(dir + "/linked.bin") && QFile::link(own.path(), dir + "/more"));
+        QVERIFY(manager.remove("test-linked"));
+        QVERIFY(!QFileInfo::exists(dir));
+        QVERIFY(QFileInfo::exists(own.path() + "/thesis/chapter-1.txt"));
+#else
+        QVERIFY(QDir().rmdir(dir));  // (the junction alone, before the temporary folder is cleared)
+#endif
     }
 
     // The starter pack's menu: its music and sounds copied out (checked) and added to the project once, its titles given
@@ -24135,7 +25933,7 @@ const auto seq = [this] { return state()->sequence(); };
             doomed->handle(markerCall(12, "after quitting"), [&](QByteArray a) { never = a; });
             QVERIFY(doomed->busy());
             delete doomed;
-            QVERIFY(QThreadPool::globalInstance()->waitForDone(30000));
+            QVERIFY(longWork()->waitForDone(30000));
             QTest::qWait(50);
             QVERIFY(never.isEmpty() && !hasMarker("after quitting"));
             QVERIFY(!QFileInfo::exists(dir_.filePath(".linked.agent.montage")));
@@ -25403,6 +27201,96 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(!queue->running());
         QVERIFY(!QFileInfo::exists(dir_.path() + "/long.mp4"));
         QVERIFY(queue->remove(longJob));
+    }
+
+    void rendersLeaveTheWindowItsThreads() {
+        // 25 Dec. As many renders at once as Qt shares threads stopped the window until one of them ended, perhaps hours
+        // later: scaling a larger picture smoothly waits for one of those threads. Renders have threads of their own now,
+        // and so has other work of minutes. (Two threads shared here, so that two renders are enough.)
+        loadDemo();
+        QThreadPool* const shared = QThreadPool::globalInstance();
+        const int threads = shared->maxThreadCount();
+        shared->setMaxThreadCount(2);
+        // Should the window's thread be held up again, more threads let it go, and the test fails rather than hangs.
+        std::atomic<bool> heldUp{false}, over{false};
+        std::atomic<int> beats{0};
+        std::thread rescue([&] {
+            QElapsedTimer still;
+            still.start();
+            for (int seen = beats; !over; std::this_thread::sleep_for(std::chrono::milliseconds(50))) {
+                if (seen != beats) seen = beats, still.restart();
+                if (still.elapsed() < 15000 || heldUp) continue;
+                heldUp = true;
+                shared->setMaxThreadCount(64);
+            }
+        });
+        const auto end = qScopeGuard([&] {
+            over = true;
+            rescue.join();
+            shared->setMaxThreadCount(threads);
+        });
+        QTimer beat;
+        connect(&beat, &QTimer::timeout, this, [&] { ++beats; });
+        beat.start(50);
+        auto drawn = [&] {
+            QImage picture(1920, 1080, QImage::Format_ARGB32_Premultiplied);
+            picture.fill(Qt::darkCyan);
+            QElapsedTimer t;
+            t.start();
+            const QImage less = picture.scaled(1280, 720, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            ++beats;
+            // (and a thread is free, whether or not this Qt draws with them)
+            QSemaphore ran;
+            shared->start([&ran] { ran.release(); });
+            const bool free = ran.tryAcquire(1, 5000);
+            if (!free) {
+                heldUp = true;
+                shared->setMaxThreadCount(64);
+                ran.acquire();
+            }
+            return free && !heldUp && less.width() == 1280 && t.elapsed() < 5000;
+        };
+        QVERIFY(state()->edit("Long", [](Project&, Sequence& s) {
+            s.videoTracks[0].clips.back().duration = 300000;
+            return true;
+        }));
+        const Project project = state()->project();
+        const Id seq = state()->sequence()->id;
+        ExportSettings st = findExportPreset("H.264 - High Quality")->settings;
+        st.preset = "ultrafast";
+        QTemporaryDir store;
+        QVERIFY(store.isValid());
+        {
+            RenderQueue queue(nullptr, store.path());
+            queue.setAtOnce(3);
+            int job[3];
+            for (int i = 0; i < 3; ++i) {
+                st.path = (store.path() + QStringLiteral("/%1.mp4").arg(i)).toStdString();
+                job[i] = queue.add(QString::number(i), "H.264", project, seq, st);
+            }
+            queue.start();
+            QTRY_VERIFY_WITH_TIMEOUT(queue.job(job[0])->progress > 0 && queue.job(job[1])->progress > 0, 60000);
+            QVERIFY(drawn());
+            // (a queue set to three renders three, however few threads are shared)
+            QTRY_VERIFY_WITH_TIMEOUT(queue.job(job[2])->progress > 0, 60000);
+            QVERIFY(drawn());
+            queue.stop();
+            QTRY_VERIFY_WITH_TIMEOUT(!queue.running(), 60000);
+            queue.clearFinished();
+        }
+        // The export dialog's too.
+        {
+            shared->setMaxThreadCount(1);
+            ExportDialog d(state(), win_.get());
+            d.show();
+            const QString file = store.path() + "/dialog.mp4";
+            d.findChild<QLineEdit*>("exportPath")->setText(file);
+            d.findChild<QPushButton*>("exportButton")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(file), 60000);
+            QVERIFY(drawn());
+        }
+        QVERIFY(!heldUp);
+        state()->undo();
     }
 
     void renderQueueSideBySideAndResumed() {
@@ -29432,6 +31320,7 @@ const auto seq = [this] { return state()->sequence(); };
         // The timeline shows the track as a lane above V1: drag the caption later.
         ppf_ = measurePpf();
         const Caption before = state()->sequence()->captionTracks[0].captions[0];
+        timeline()->verticalScrollBar()->setValue(0);  // (a short timeline opens where V1 meets A1)
         const int laneY = 30 + 12;
         const int x = 176 + int((before.start + before.end) / 2 * ppf_) - timeline()->horizontalScrollBar()->value();
         drag({x, laneY}, {x + int(10 * ppf_), laneY});
@@ -31328,6 +33217,20 @@ const auto seq = [this] { return state()->sequence(); };
                 if (Id(board->model()->index(r, 0).data(MediaBinModel::IdRole).toULongLong()) == id) return board->model()->index(r, 0);
             return QModelIndex();
         };
+        // Three to a row, a scroll bar beside them too, however narrow the bin's panel is in this window (and a quarter of a
+        // thumbnail's place a whole number of pixels).
+        const int shown = board->thumbnailWidth();
+        auto* binDock = win_->findChild<QDockWidget*>("media");
+        QVERIFY(binDock);
+        const int wide = binDock->width();
+        win_->resizeDocks({binDock}, {std::max(wide, 420)}, Qt::Horizontal);
+        QApplication::processEvents();
+        const auto asWide = qScopeGuard([&] { win_->resizeDocks({binDock}, {wide}, Qt::Horizontal); });
+        const int room = board->viewport()->width() - board->verticalScrollBar()->sizeHint().width();
+        while ((3 * board->cellSize().width() > room || board->cellSize().height() % 4) && board->thumbnailWidth() > 64)
+            board->setThumbnailWidth(board->thumbnailWidth() - 1);
+        QVERIFY2(3 * board->cellSize().width() <= room, qPrintable(QStringLiteral("%1 in %2").arg(board->cellSize().width()).arg(room)));
+        const auto asShown = qScopeGuard([&] { board->setThumbnailWidth(shown); });
         // Moved about (three first, one last): saved as one undo step, in cells; the one not moved pinned where it was.
         const QSize cell = board->cellSize();
         board->moveThumbnail(indexOf(ids[0]), QPoint(2 * cell.width(), 0));
@@ -33101,7 +35004,7 @@ print("added " .. ui.name)
         QVERIFY(!source->busy());
         hold = false;
         QVERIFY(waitFor([&] { return !panel->waiting(); }, 60000));
-        QThreadPool::globalInstance()->waitForDone(30000);
+        longWork()->waitForDone(30000);
         QCoreApplication::processEvents();
         QCOMPARE(panel->cardCount(), 0);
     }
@@ -33264,7 +35167,7 @@ print("added " .. ui.name)
         auto gone = qScopeGuard([&] {
             title->hold = false;
             delete source.data();
-            QThreadPool::globalInstance()->waitForDone(60000);
+            longWork()->waitForDone(60000);
         });
         source->setLanguageModelLookup([installed] { return installed->load(); },
                                        [loads] {
@@ -33301,7 +35204,7 @@ print("added " .. ui.name)
         auto askAndFinish = [&] {
             const int steps = title->steps;
             if (!askOne() || !waitFor([&] { return title->steps > steps; }, 20000)) return false;
-            QThreadPool::globalInstance()->waitForDone(60000);
+            longWork()->waitForDone(60000);
             return true;
         };
         // Not installed: nothing loaded.
@@ -33333,6 +35236,8 @@ print("added " .. ui.name)
         SimpleMode* mode = win_->simpleMode();
         mode->analyseMedia = false;  // (the ideas come from the source below; nothing lands in the project meanwhile)
         auto back = qScopeGuard([&] {
+            // (its own source again: the one below ends with this test, and the panel asks it whenever it is shown)
+            if (mode->view()) mode->view()->ideas()->setSource(mode->view()->ideaSource()->source());
             mode->setSimple(false);
             mode->analyseMedia = true;
             appSettings().remove("simple");
@@ -34177,18 +36082,29 @@ print("added " + ui["name"])
         first.kill();
         QVERIFY(first.waitForFinished(30000));
         QCOMPARE(job().claim, killedClaim);  // (left rendering)
+        // (Its claim open in another program for the first seconds, as a virus scanner or a backup may have it: Windows
+        // renames no such file, and a node that tried once left the job for the minute.)
+        QFile claimed(farm + "/jobs/" + QString::fromStdString(id) + "/claim");
+        QVERIFY(claimed.open(QIODevice::ReadOnly));
         QProcess again;
+        again.setProcessChannelMode(QProcess::MergedChannels);
+        QByteArray againSaid;
+        connect(&again, &QProcess::readyRead, &again, [&] { againSaid += again.readAll(); });
         again.start(QStringLiteral(MONTAGE_CLI), args);
         QElapsedTimer back;
         back.start();
-        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().claim != killedClaim && job().progress > 0, 60000);
+        QTest::qWait(4000);
+        claimed.close();
+        const bool renders = QTest::qWaitFor([&] { return job().state == FarmState::Rendering && job().claim != killedClaim && job().progress > 0; }, 60000);
+        QVERIFY2(renders, (againSaid + "\nafter " + QByteArray::number(back.elapsed()) + " ms").constData());
         QVERIFY2(back.elapsed() < 45000, qPrintable(QString::number(back.elapsed())));  // (well within the minute)
         QCOMPARE(job().node, std::string("Restarted"));
         QVERIFY(cancelFarmJob(farm.toStdString(), id, &err));
         QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Cancelled, 30000);
         again.kill();
         QVERIFY(again.waitForFinished(30000));
-        const QString log = QString::fromUtf8(again.readAllStandardOutput());
+        againSaid += again.readAll();
+        const QString log = QString::fromUtf8(againSaid);
         QVERIFY2(log.contains("Gave back " + QString::fromStdString(id)), qPrintable(log));
         QVERIFY(removeFarmJob(farm.toStdString(), id));
     }
@@ -34225,6 +36141,47 @@ print("added " + ui["name"])
         QVERIFY2(said.contains("never runs as root"), qPrintable(said));
         QCOMPARE(cli({"node", served, "--name", "Night 2", "--system", "--service-user", "no-such-user-here", "--output-folder", out, "--print-service"}, &said), 2);
         QVERIFY2(said.contains("There is no user no-such-user-here"), qPrintable(said));
+#endif
+        // Nightly 25 Dec: a key file named for a node that runs as another account is read now and kept for that account
+        // in a file of the service's own (the account may not be let read the one named); a node of this user's reads it.
+        const QString namedKey = dir_.filePath("farm key.txt");
+        QFile key(namedKey);
+        QVERIFY(key.open(QIODevice::WriteOnly) && key.write("sEcReT+K/y%2f\n") > 0);
+        key.close();
+        const QString keyless = "montage-farm://farm.example:7451";
+#if defined(Q_OS_WIN)
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
+#else
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--system", "--service-user", "nobody", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
+#endif
+        QVERIFY2(!said.contains("farm key.txt") && !said.contains("sEcReT") && said.contains("(readable by its owner only)"), qPrintable(said));
+        // Review of 7f80b0d: one saved with a byte order mark, as some editors do, was refused as not text; a file with
+        // nothing but the mark holds no key.
+        const QString markedKey = dir_.filePath("marked key.txt"), onlyMark = dir_.filePath("only a mark.txt");
+        for (const auto& [name, text] : {std::pair<QString, QByteArray>{markedKey, "\xEF\xBB\xBFsEcReT+K/y%2f\n"}, {onlyMark, "\xEF\xBB\xBF\n"}}) {
+            QFile f(name);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+        }
+        QStringList marked{"node", keyless, "--name", "Night 2", "--key-file", markedKey, "--output-folder", out, "--print-service"};
+#if !defined(Q_OS_WIN)
+        marked << "--system" << "--service-user" << "nobody";
+#endif
+        QVERIFY2(cli(marked, &said) == 0, qPrintable(said));
+        marked[marked.indexOf(markedKey)] = onlyMark;
+        QVERIFY(cli(marked, &said) != 0);
+        QVERIFY2(said.contains("Cannot read the farm's key"), qPrintable(said));
+#if !defined(Q_OS_WIN)
+        // (a key that is not text would be another one there: refused)
+        const QString rawKey = dir_.filePath("raw key.bin");
+        QFile raw(rawKey);
+        QVERIFY(raw.open(QIODevice::WriteOnly) && raw.write("k\xff\xfey\n") > 0);
+        raw.close();
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--system", "--service-user", "nobody", "--key-file", rawKey, "--output-folder", out, "--print-service"}, &said), 2);
+        QVERIFY2(said.contains("not text"), qPrintable(said));
+#endif
+#if !defined(Q_OS_WIN)
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
+        QVERIFY2(said.contains("farm key.txt") && said.contains("--key-file") && !said.contains("sEcReT"), qPrintable(said));
 #endif
         // Installed with no folder to write in: refused before anything is installed.
         QCOMPARE(cli({"node", served, "--name", "Night 2", "--install-service"}, &said), 2);
@@ -35985,6 +37942,596 @@ print("added " + ui["name"])
 #endif
     }
 
+    // Every ready-made workspace fits a 1280 by 720 laptop screen (with room for the system's bars), and there the
+    // timeline still shows the first video and sound tracks and the Program monitor a picture worth watching.
+    void workspacesFitALaptop() {
+        const QSize was = win_->size();
+        const QString workspace = win_->currentWorkspace();
+        const auto back = qScopeGuard([&] {
+            win_->resize(was);
+            win_->applyWorkspace(workspace);
+        });
+        for (const QString& name : MainWindow::builtInWorkspaces()) {
+            win_->resize(1280, 680);
+            QVERIFY(win_->applyWorkspace(name));
+            QCoreApplication::sendPostedEvents();
+            QCoreApplication::processEvents();
+            const QSize least = win_->minimumSizeHint();
+            QVERIFY2(least.width() <= 1180 && least.height() <= 660,
+                     qPrintable(QStringLiteral("%1 needs %2 x %3").arg(name).arg(least.width()).arg(least.height())));
+            QVERIFY2(win_->width() <= 1280 && win_->height() <= 680, qPrintable(name));
+            auto* timeline = win_->findChild<TimelineWidget*>();
+            QVERIFY(timeline);
+            QVERIFY2(timeline->viewport()->height() >= 100, qPrintable(QStringLiteral("%1: a timeline %2 tall").arg(name).arg(timeline->viewport()->height())));
+            QVERIFY2(timeline->viewport()->width() >= 420, qPrintable(QStringLiteral("%1: a timeline %2 wide").arg(name).arg(timeline->viewport()->width())));
+            const auto* program = win_->findChild<QDockWidget*>(QStringLiteral("program"))->findChild<MonitorPanel*>();
+            QVERIFY(program);
+            QVERIFY2(program->viewer()->height() >= 170, qPrintable(QStringLiteral("%1: a picture %2 tall").arg(name).arg(program->viewer()->height())));
+        }
+    }
+
+    // The first start, with nothing saved, shows the default layout as Window › Workspaces › Editing lays it out: in shares
+    // of the window as it opens. And a layout saved before a panel existed is put back without that panel.
+    void firstStartHasTheDefaultLayout() {
+        const QVariant stateWas = appSettings().value("window/state"), geometryWas = appSettings().value("window/geometry");
+        const QVariant workspaceWas = appSettings().value("window/workspace");
+        const auto back = qScopeGuard([&] {
+            for (const auto& [key, was] : {std::pair{"window/state", stateWas}, {"window/geometry", geometryWas}, {"window/workspace", workspaceWas}}) {
+                if (was.isValid()) appSettings().setValue(key, was);
+                else appSettings().remove(key);
+            }
+            win_->activateWindow();
+        });
+        for (const char* key : {"window/state", "window/geometry", "window/workspace"}) appSettings().remove(key);
+        auto w = std::make_unique<MainWindow>();
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        QApplication::processEvents();
+        auto sizes = [&] {
+            QMap<QString, QSize> all;
+            for (QDockWidget* d : w->findChildren<QDockWidget*>())
+                if (d->isVisible() && !d->visibleRegion().isEmpty()) all[d->objectName()] = d->size();
+            return all;
+        };
+        const auto first = sizes();
+        QVERIFY(first.size() >= 4);
+        QVERIFY(w->applyWorkspace(QStringLiteral("Editing")));
+        QApplication::processEvents();
+        const auto again = sizes();
+        QCOMPARE(first.keys(), again.keys());
+        for (const QString& name : first.keys()) {
+            const QSize a = first[name], b = again[name];
+            QVERIFY2(std::abs(a.width() - b.width()) <= 8 && std::abs(a.height() - b.height()) <= 8,
+                     qPrintable(QStringLiteral("%1: %2 x %3 at the first start, %4 x %5 laid out again").arg(name).arg(a.width()).arg(a.height()).arg(b.width()).arg(b.height())));
+        }
+        // (Saved by a version whose windows had no Grade panel: its dock is unknown to the state.)
+        auto* grade = w->findChild<QDockWidget*>(QStringLiteral("grade"));
+        QVERIFY(grade);
+        grade->setObjectName(QStringLiteral("notThereYet"));
+        QVERIFY(w->saveWorkspace(QStringLiteral("Older")));
+        grade->setObjectName(QStringLiteral("grade"));
+        QVERIFY(w->applyWorkspace(QStringLiteral("Colour")));
+        QVERIFY(!grade->isHidden());
+        QVERIFY(w->applyWorkspace(QStringLiteral("Older")));
+        QVERIFY(grade->isHidden());
+        QVERIFY(w->deleteWorkspace(QStringLiteral("Older")));
+        w->close();
+    }
+
+    // How playback keeps up (app/PlaybackMeter.h): frames counted in time, late and never shown, and the resolution that
+    // follows them, each second of it worked out here without a clock.
+    void playbackMeterAndAutomaticScale() {
+        PlaybackMeter meter;
+        meter.start(10);
+        meter.arrived(10, 10);  // (the frame it starts from is not counted)
+        QCOMPARE(meter.due(), 0);
+        QVERIFY(!meter.advanced(10, 11));
+        meter.arrived(11, 11);
+        QVERIFY(!meter.advanced(11, 12));
+        QVERIFY(meter.advanced(12, 13));  // 12 had not come
+        meter.arrived(12, 13);            // late
+        meter.arrived(13, 13);
+        QVERIFY(!meter.advanced(13, 16));  // 14 and 15 never drawn
+        meter.arrived(16, 16);
+        meter.arrived(16, 16);  // (drawn again, after an edit)
+        QCOMPARE(meter.due(), 6);
+        QCOMPARE(meter.onTime(), 3);
+        QCOMPARE(meter.late(), 1);
+        QCOMPARE(meter.skipped(), 2);
+        meter.advanced(16, 0);  // a loop's jump back
+        QCOMPARE(meter.due(), 7);
+        QCOMPARE(meter.skipped(), 2);  // (0 is due now: not missed yet)
+
+        // Seconds of playback at 25 frames a second where a whole picture takes `whole` milliseconds and `fixed` more
+        // whatever its size.
+        auto play = [](AutomaticScale& scale, double seconds, double whole, double fixed) {
+            for (int i = 0; i < int(seconds * 25); ++i) {
+                const double cost = whole * scale.scale() * scale.scale() + fixed;
+                scale.frame(cost > 40, cost, 40);
+            }
+        };
+        AutomaticScale scale;
+        scale.start();
+        QCOMPARE(scale.scale(), 0.5);
+        play(scale, 0.4, 2000, 0);
+        QCOMPARE(scale.scale(), 0.5);  // (files are being opened: not judged)
+        play(scale, 3, 2000, 0);       // 500 ms, then 125, then 31
+        QCOMPARE(scale.scale(), 0.125);
+        play(scale, 20, 2000, 0);
+        QCOMPARE(scale.scale(), 0.125);  // (31 of 40 ms: nothing to spare)
+        play(scale, 30, 20, 0);          // an easy stretch: back up to the whole picture, and no further
+        QCOMPARE(scale.scale(), 1.0);
+        // No finer than the monitor's own pixels.
+        AutomaticScale small;
+        small.setMost(0.5);
+        small.start();
+        play(small, 60, 4, 0);
+        QCOMPARE(small.scale(), 0.5);
+        small.setMost(0.25);
+        QCOMPARE(small.scale(), 0.25);
+        // Late for another reason than the size: lower is tried once, found no use, and it goes back.
+        AutomaticScale fixed;
+        fixed.start();
+        play(fixed, 1.2, 4, 90);
+        QCOMPARE(fixed.scale(), 0.25);
+        play(fixed, 2, 4, 90);
+        QCOMPARE(fixed.scale(), 0.5);
+        play(fixed, 30, 4, 90);
+        QCOMPARE(fixed.scale(), 0.5);
+        // Frames that take seconds each: nothing is judged until one has been drawn at the new resolution.
+        AutomaticScale slow;
+        slow.start();
+        for (int i = 0; i < 26; ++i) slow.frame(true, 3000, 40);
+        QCOMPARE(slow.scale(), 0.25);
+        for (int i = 0; i < 100; ++i) slow.frame(true, -1, 40);
+        QCOMPARE(slow.scale(), 0.25);
+        for (int i = 0; i < 13; ++i) slow.frame(true, 750, 40);
+        QCOMPARE(slow.scale(), 0.125);
+        // Frames missed while drawing is quick (the computer busy with something else) change nothing.
+        AutomaticScale busy;
+        busy.start();
+        for (int i = 0; i < 250; ++i) busy.frame(i % 2, 5, 40);
+        QCOMPARE(busy.scale(), 0.5);
+    }
+
+    // Automatic goes no finer than the widest view of it, asked for each frame; shuttling draws at half or less.
+    void automaticResolutionFollowsItsViewers() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {10, 1};
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 10 * 600)).ok);
+        PlaybackController player;
+        player.setProject(p, s.id);
+        player.setAutomaticScale(true);
+        player.setPreviewScale(0.5);
+        int width = 75;
+        QObject monitor;
+        player.shownBy(&monitor, [&] { return width; });
+        player.play();
+        QCOMPARE(player.playingScale(), 0.25);  // (80 pixels wide: enough for 75)
+        {
+            // A second window, larger, opened while it plays.
+            QObject window;
+            player.shownBy(&window, [] { return 150; });
+            QTRY_COMPARE_WITH_TIMEOUT(player.playingScale(), 0.5, 120000);
+        }
+        // Closed, and it is the monitor's again; both off screen, neither counts.
+        QTRY_COMPARE_WITH_TIMEOUT(player.playingScale(), 0.25, 30000);
+        player.pause();
+        width = 320;
+        player.setSpeed(2);
+        QVERIFY(player.playingScale() <= 0.5);
+        player.setSpeed(-4);
+        QVERIFY(player.playingScale() <= 0.5);
+        player.pause();
+    }
+
+    // The Program monitor's resolution "Automatic", the default: a picture too heavy to draw in its time is drawn
+    // smaller while it plays, whole when paused; the figures say how many frames were late, and are shown on request.
+    void automaticResolutionFollowsPlayback() {
+        state()->newProject();
+        QVERIFY(state()->edit("Light", [&](Project& p, Sequence& s) {
+            s.width = 1280, s.height = 720, s.fps = {25, 1};
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25 * 60)).ok;
+        }));
+        MonitorPanel* panel = nullptr;
+        for (auto* m : win_->findChildren<MonitorPanel*>())
+            if (m->mode() == MonitorPanel::Mode::Program) panel = m;
+        QVERIFY(panel);
+        PlaybackController* program = panel->controller();
+        auto* resolution = panel->findChild<QComboBox*>("playbackResolution");
+        QVERIFY(resolution);
+        const auto back = qScopeGuard([&] {
+            program->pause();
+            resolution->setCurrentIndex(0);
+        });
+        QCOMPARE(resolution->currentIndex(), 0);
+        QVERIFY(program->automaticScale());
+        auto* figures = win_->findChild<QAction*>("showPlaybackFigures");
+        QVERIFY(figures && !figures->isChecked() && !panel->figuresShown());
+        // From pressing play to the first new picture: well under a second (the best of a few tries, on a busy computer).
+        double first = 1e9;
+        for (int i = 0; i < 5 && first >= 1000; ++i) {
+            program->play();
+            QTRY_VERIFY_WITH_TIMEOUT(program->figures().firstPicture >= 0, 30000);
+            first = std::min(first, double(program->figures().firstPicture));
+            program->pause();
+        }
+        QVERIFY2(first < 1000, qPrintable(QString::number(first)));
+
+        QVERIFY(state()->edit("Heavy", [&](Project& p, Sequence& s) {
+            s.width = 3840, s.height = 2160, s.fps = {60, 1};
+            Clip c = makeGeneratorClip(p, "color", 60 * 60);
+            for (int i = 0; i < 24; ++i) c.effects.push_back(makeEffect(p, "gaussian_blur"));
+            for (Effect& e : c.effects) e.params["radius"] = 40.0;
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok;
+        }));
+        state()->setPlayhead(0);
+        QSignalSpy changed(program, &PlaybackController::playingScaleChanged);
+        QElapsedTimer pressed;
+        pressed.start();
+        program->play();
+        QTRY_VERIFY_WITH_TIMEOUT(program->figures().firstPicture >= 0, 60000);
+        QVERIFY(program->figures().firstPicture <= double(pressed.elapsed()));
+        QTRY_VERIFY_WITH_TIMEOUT(changed.count() >= 1, 120000);
+        QVERIFY2(program->playingScale() < 0.5, qPrintable(QString("%1, %2 ms, %3").arg(program->playingScale()).arg(program->figures().drawing).arg(panel->figuresText())));
+        const PlaybackFigures f = program->figures();
+        QVERIFY(f.due > 0 && f.late + f.skipped > 0);
+        QVERIFY2(f.due - (f.onTime + f.late + f.skipped) <= 1 && f.due >= f.onTime + f.late + f.skipped,
+                 qPrintable(QString("%1: %2 %3 %4").arg(f.due).arg(f.onTime).arg(f.late).arg(f.skipped)));
+        QVERIFY(f.drawing > 0);
+        // The pictures that come are that size.
+        QSize seen;
+        QObject listener;
+        connect(program, &PlaybackController::frameRendered, &listener, [&](const QImage& img, FrameTime) { seen = img.size(); });
+        QTRY_VERIFY_WITH_TIMEOUT(!seen.isEmpty() && seen.width() < 3840 / 2, 60000);
+        figures->trigger();
+        QVERIFY(panel->figuresShown());
+        QVERIFY2(panel->figuresText().contains(QStringLiteral("resolution 1/")), qPrintable(panel->figuresText()));
+        program->pause();
+        QTRY_COMPARE_WITH_TIMEOUT(seen, QSize(3840, 2160), 120000);  // (paused: whole)
+        const QImage with = panel->viewer()->grab().toImage();
+        figures->trigger();
+        QVERIFY(!panel->figuresShown());
+        QVERIFY(panel->viewer()->grab().toImage() != with);
+        // A resolution chosen by hand stays, and is remembered.
+        resolution->setCurrentIndex(resolution->findData(1.0));
+        QVERIFY(!program->automaticScale());
+        QCOMPARE(program->previewScale(), 1.0);
+        QCOMPARE(program->playingScale(), 1.0);
+        QCOMPARE(appSettings().value("program/resolution").toDouble(), 1.0);
+        resolution->setCurrentIndex(0);
+        QVERIFY(program->automaticScale());
+        QCOMPARE(program->previewScale(), 0.5);  // (rendered previews stay as they are)
+        state()->newProject();
+    }
+
+    // The Grade panel, under the Colour workspace's timeline: its wheels, sliders and curves grade the shot at the
+    // playhead. Looking changes nothing; a drag is one undo step.
+    void gradePanelGradesTheShotAtThePlayhead() {
+        loadDemo();
+        const QString workspace = win_->currentWorkspace();
+        const auto back = qScopeGuard([&] { win_->applyWorkspace(workspace); });
+        state()->setSelection({});
+        const Project untouched = state()->project();
+        const QString last = state()->undoText();
+        QVERIFY(win_->applyWorkspace(QStringLiteral("Colour")));
+        QApplication::processEvents();
+        auto* panel = win_->findChild<GradePanel*>();
+        QVERIFY(panel && panel->isVisible());
+        auto* title = panel->findChild<QLabel*>("gradeShot");
+        QVERIFY(title);
+        // From shot to shot: the panel names the one shown, and nothing is added to it.
+        std::set<Id> shots;
+        for (FrameTime t = 0; t < state()->sequence()->duration(); t += 10) {
+            state()->setPlayhead(t);
+            const Clip* shot = trimShot(*state()->sequence(), t);
+            QCOMPARE(panel->targets().empty(), shot == nullptr);
+            if (!shot) continue;
+            QCOMPARE(panel->targets()[0].clip, shot->id);
+            QCOMPARE(title->toolTip(), QString::fromStdString(shot->name));
+            shots.insert(shot->id);
+        }
+        QVERIFY(shots.size() >= 2);
+        {
+            Project now = state()->project();
+            now.active()->playhead = untouched.active()->playhead;
+            QVERIFY(now == untouched);
+        }
+        QCOMPARE(state()->undoText(), last);
+
+        const Id red = *shots.begin(), blue = *shots.rbegin();
+        auto clip = [&](Id id) { return edit::clipById(*state()->sequence(), id); };
+        auto effect = [&](Id id, const char* type, int node = 0) -> const Effect* {
+            for (const Effect& e : clip(id)->effects)
+                if (e.type == type && e.node == node) return &e;
+            return nullptr;
+        };
+        state()->setPlayhead(clip(red)->start + 5);
+        auto mouse = [](QWidget* w, QEvent::Type type, QPointF pos, Qt::MouseButtons held) {
+            QMouseEvent ev(type, pos, w->mapToGlobal(pos), Qt::LeftButton, held, Qt::NoModifier);
+            QApplication::sendEvent(w, &ev);
+            QApplication::processEvents();
+        };
+        {
+            // A press on an end of the level curve, and a double click on a slider that is at rest, ask for nothing: no
+            // effect is added, and nothing is there to undo.
+            auto* curve = panel->findChild<CurveEditor*>("gradeCurve");
+            auto* slider = panel->findChild<QSlider*>("gradeSlider_exposure");
+            QVERIFY(curve && slider);
+            mouse(curve, QEvent::MouseButtonPress, curve->toWidget({0, 0}), Qt::LeftButton);
+            mouse(curve, QEvent::MouseButtonRelease, curve->toWidget({0, 0}), Qt::NoButton);
+            mouse(slider, QEvent::MouseButtonDblClick, QPointF(slider->rect().center()), Qt::LeftButton);
+            mouse(slider, QEvent::MouseButtonRelease, QPointF(slider->rect().center()), Qt::NoButton);
+            QVERIFY(clip(red)->effects == edit::clipById(*untouched.active(), red)->effects);
+            QCOMPARE(state()->undoText(), last);
+        }
+        // The Gain wheel dragged towards red, with a rest longer than edits usually join over: one Color Correct, one step.
+        QVERIFY(!effect(red, "color_correct"));
+        auto* wheel = panel->findChild<ColorWheel*>("gradeWheel_gain");
+        QVERIFY(wheel && wheel->isVisible());
+        const QPointF centre(wheel->width() / 2.0, (4 + std::min(wheel->width(), wheel->height() - 18) - 4) / 2.0);
+        mouse(wheel, QEvent::MouseButtonPress, centre, Qt::LeftButton);
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(10, 0), Qt::LeftButton);
+        QTest::qWait(1600);
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(25, 0), Qt::LeftButton);
+        mouse(wheel, QEvent::MouseButtonRelease, centre + QPointF(25, 0), Qt::NoButton);
+        const Effect* cc = effect(red, "color_correct");
+        QVERIFY(cc);
+        QVERIFY2(cc->p("gain_r", 5) > 1.05 && cc->p("gain_g", 5) < 1 && cc->p("gain_b", 5) < 1,
+                 qPrintable(QString("%1 %2 %3").arg(cc->p("gain_r", 5)).arg(cc->p("gain_g", 5)).arg(cc->p("gain_b", 5))));
+        QVERIFY(std::fabs(cc->p("gain_r", 5) + cc->p("gain_g", 5) + cc->p("gain_b", 5) - 3) < 1e-6);
+        QVERIFY(!effect(blue, "color_correct"));
+        state()->undo();
+        QVERIFY(!effect(red, "color_correct"));
+        QVERIFY(std::hypot(wheel->puck().x(), wheel->puck().y()) < 1e-6);
+        state()->redo();
+
+        // Its box and slider show the same value; a double click on the slider puts it back.
+        auto* box = panel->findChild<QDoubleSpinBox*>("grade_exposure");
+        auto* slider = panel->findChild<QSlider*>("gradeSlider_exposure");
+        QVERIFY(box && slider);
+        box->setValue(1.5);
+        QCOMPARE(effect(red, "color_correct")->p("exposure", 5), 1.5);
+        QCOMPARE(slider->value(), 650);
+        slider->setValue(400);
+        QCOMPARE(box->value(), -1.0);
+        mouse(slider, QEvent::MouseButtonDblClick, QPointF(slider->rect().center()), Qt::LeftButton);
+        mouse(slider, QEvent::MouseButtonRelease, QPointF(slider->rect().center()), Qt::NoButton);
+        QCOMPARE(effect(red, "color_correct")->p("exposure", 5), 0.0);
+        box->setValue(1.5);
+
+        // The red curve pulled up: only that one, shown again when its button is pressed.
+        panel->findChild<QToolButton*>("gradeCurve_red")->click();
+        auto* curve = panel->findChild<CurveEditor*>("gradeCurve");
+        QVERIFY(curve && curve->isVisible());
+        mouse(curve, QEvent::MouseButtonPress, curve->toWidget({0.5, 0.5}), Qt::LeftButton);
+        mouse(curve, QEvent::MouseMove, curve->toWidget({0.5, 0.7}), Qt::LeftButton);
+        mouse(curve, QEvent::MouseButtonRelease, curve->toWidget({0.5, 0.7}), Qt::NoButton);
+        QVERIFY(effect(red, "curves"));
+        const std::string shaped = effect(red, "curves")->s("red");
+        QVERIFY2(shaped.find("0.7") != std::string::npos, shaped.c_str());
+        QCOMPARE(effect(red, "curves")->s("master"), std::string("0,0 1,1"));
+        panel->findChild<QToolButton*>("gradeCurve_master")->click();
+        QCOMPARE(curve->points(), QStringLiteral("0,0 1,1"));
+        panel->findChild<QToolButton*>("gradeCurve_red")->click();
+        QCOMPARE(curve->points().toStdString(), shaped);
+        QVERIFY(panel->findChild<QToolButton*>("gradeCurve_red")->font().underline());
+
+        // Bypassed and back, as a step of its own; Reset puts the controls back and keeps the effects.
+        auto* bypass = panel->findChild<QToolButton*>("gradeBypass");
+        bypass->click();
+        QVERIFY(!effect(red, "color_correct")->enabled && !effect(red, "curves")->enabled && bypass->isChecked());
+        bypass->click();
+        QVERIFY(effect(red, "color_correct")->enabled && effect(red, "curves")->enabled && !bypass->isChecked());
+        // Curves that were off before a bypass are off after it.
+        auto switchCurves = [&](bool on) {
+            return state()->edit("Curves", [&](Project&, Sequence& s) {
+                for (Effect& e : edit::clipById(s, red)->effects)
+                    if (e.type == "curves") e.enabled = on;
+                return true;
+            });
+        };
+        QVERIFY(switchCurves(false));
+        bypass->click();
+        QVERIFY(!effect(red, "color_correct")->enabled && !effect(red, "curves")->enabled);
+        bypass->click();
+        QVERIFY(effect(red, "color_correct")->enabled && !effect(red, "curves")->enabled);
+        QVERIFY(switchCurves(true));
+        panel->findChild<QToolButton*>("gradeReset")->click();
+        QCOMPARE(effect(red, "color_correct")->p("exposure", 5), 0.0);
+        QCOMPARE(effect(red, "color_correct")->p("gain_r", 5), 1.0);
+        QCOMPARE(effect(red, "curves")->s("red"), std::string("0,0 1,1"));
+        QCOMPARE(box->value(), 0.0);
+        state()->undo();
+        QCOMPARE(box->value(), 1.5);
+
+        // With Keyframe down a change is one at the playhead; a control with keyframes shows its value there.
+        panel->findChild<QToolButton*>("gradeKeyframe")->click();
+        auto* saturation = panel->findChild<QDoubleSpinBox*>("grade_saturation");
+        saturation->setValue(0.5);
+        state()->setPlayhead(clip(red)->start + 15);
+        saturation->setValue(1.5);
+        QCOMPARE(effect(red, "color_correct")->params.at("saturation").keys.size(), size_t(2));
+        state()->setPlayhead(clip(red)->start + 10);
+        QCOMPARE(saturation->value(), 1.0);
+        panel->findChild<QToolButton*>("gradeKeyframe")->click();
+
+        // Several clips picked: each gets it, the one at the playhead shown.
+        state()->setSelection({blue, red}, false);
+        QCOMPARE(panel->targets().size(), size_t(2));
+        QCOMPARE(panel->targets()[0].clip, red);
+        panel->findChild<QDoubleSpinBox*>("grade_tint")->setValue(20);
+        QCOMPARE(effect(red, "color_correct")->p("tint", 10), 20.0);
+        QVERIFY(effect(blue, "color_correct"));
+        QCOMPARE(effect(blue, "color_correct")->p("tint", 0), 20.0);
+
+        // Both halves of a graded clip that was cut: each changes, though their effects came from one.
+        const FrameTime cut = clip(blue)->start + 10;
+        QVERIFY(state()->edit("Cut", [&](Project& p, Sequence& s) { return edit::razorAll(p, s, cut).ok; }));
+        state()->setPlayhead(cut);
+        const Id half = trimShot(*state()->sequence(), cut)->id;
+        QVERIFY(half != blue && effect(half, "color_correct"));
+        state()->setSelection({blue, half}, false);
+        QCOMPARE(panel->targets().size(), size_t(2));
+        panel->findChild<QDoubleSpinBox*>("grade_tint")->setValue(-30);
+        QCOMPARE(effect(blue, "color_correct")->p("tint", 0), -30.0);
+        QCOMPARE(effect(half, "color_correct")->p("tint", 0), -30.0);
+
+        state()->setPlayhead(clip(red)->start + 10);
+
+        // A grade in nodes: the corrector picked in the Nodes panel.
+        int added = 0;
+        state()->setSelection({red}, false);
+        QVERIFY(state()->edit("Nodes", [&](Project& p, Sequence& s) {
+            return edit::convertToNodes(s, red).ok && edit::addGradeNode(p, s, red, edit::NodeHow::Serial, 0, &added).ok;
+        }));
+        state()->selectGradeNode(added);
+        QCOMPARE(panel->targets()[0].node, added);
+        QVERIFY(title->toolTip().contains(QStringLiteral("Node %1").arg(added)));
+        QCOMPARE(box->value(), 0.0);
+        box->setValue(-1);
+        QVERIFY(effect(red, "color_correct", added));
+        QCOMPARE(effect(red, "color_correct", added)->p("exposure", 10), -1.0);
+
+        // Deleted while its wheel is dragged: the rest of the drag grades nothing, not the shot now there, and after it the
+        // panel works on.
+        state()->setSelection({}, false);
+        state()->setPlayhead(clip(red)->start + 5);
+        const FrameTime there = state()->playhead();
+        mouse(wheel, QEvent::MouseButtonPress, centre, Qt::LeftButton);
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(10, 0), Qt::LeftButton);
+        QVERIFY(state()->edit("Delete", [&](Project&, Sequence& s) {
+            for (Track& track : s.videoTracks) std::erase_if(track.clips, [&](const Clip& c) { return c.id == red; });
+            for (Track& track : s.videoTracks)
+                for (Clip& c : track.clips)
+                    if (c.id == blue) c.start = there - 2;  // (the next shot is there at once)
+            return true;
+        }));
+        const Project deleted = state()->project();
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(25, 0), Qt::LeftButton);
+        mouse(wheel, QEvent::MouseButtonRelease, centre + QPointF(25, 0), Qt::NoButton);
+        QVERIFY(state()->project() == deleted);
+        QVERIFY(!panel->targets().empty() && panel->targets()[0].clip == blue);
+        QCOMPARE(title->toolTip(), QString::fromStdString(clip(blue)->name));
+        QVERIFY(wheel->isEnabled() && box->isEnabled());
+        box->setValue(0.75);
+        QCOMPARE(effect(blue, "color_correct")->p("exposure", 2), 0.75);
+
+        // Docked narrow its parts go under each other, all within its width.
+        GradePanel narrow(state());
+        narrow.resize(420, narrow.heightForWidth(420));
+        narrow.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&narrow));
+        QVERIFY(narrow.width() <= 440);
+        auto* w = narrow.findChild<ColorWheel*>("gradeWheel_lift");
+        auto* c = narrow.findChild<CurveEditor*>("gradeCurve");
+        QVERIFY(w->mapTo(&narrow, QPoint()).y() + w->height() < c->mapTo(&narrow, QPoint()).y());
+        QVERIFY(narrow.rect().contains(QRect(c->mapTo(&narrow, QPoint()), c->size())));
+    }
+
+    // A row of controls in a narrow panel: those with no room go behind "»", work there, and come back in their order.
+    void controlsWithoutRoomGoBehindTheMoreButton() {
+        QWidget window;
+        auto* bar = new OverflowBar(&window);
+        std::vector<QToolButton*> buttons;
+        int clicks = 0;
+        for (int i = 0; i < 6; ++i) {
+            auto* b = new QToolButton;
+            b->setText(QStringLiteral("Control %1").arg(i));
+            b->setCheckable(i == 5);
+            connect(b, &QToolButton::clicked, this, [&clicks] { ++clicks; });
+            bar->add(b, i);  // the last gives way first
+            buttons.push_back(b);
+        }
+        const int all = bar->sizeHint().width(), one = buttons[0]->sizeHint().width();
+        QVERIFY(bar->minimumSizeHint().width() < one * 2);
+        bar->resize(all, bar->sizeHint().height());
+        window.resize(all + 20, 60);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(!bar->overflowing() && bar->moreButton()->isHidden());
+        for (int i = 1; i < 6; ++i) QVERIFY(buttons[size_t(i)]->x() > buttons[size_t(i - 1)]->x());
+
+        bar->resize(all / 2, bar->height());
+        QVERIFY(bar->overflowing() && bar->moreButton()->isVisible());
+        QVERIFY(!bar->isAside(buttons[0]) && bar->isAside(buttons[5]) && bar->isAside(buttons[4]));
+        for (QToolButton* b : buttons)
+            if (!bar->isAside(b)) QVERIFY(b->geometry().right() < bar->moreButton()->x() && b->isVisible());
+        QVERIFY(bar->moreButton()->geometry().right() < bar->width());
+        QVERIFY(!bar->moreButton()->accessibleName().isEmpty());
+        // Opened, they are there to use; one its owner hides or turns off meanwhile stays so.
+        bar->openMore();
+        QWidget* more = buttons[5]->window();
+        QVERIFY(buttons[5]->isVisible() && more != &window);
+        for (QToolButton* b : buttons)
+            if (bar->isAside(b)) QVERIFY(more->contentsRect().contains(QRect(b->mapTo(more, QPoint(0, 0)), b->size())));
+        buttons[5]->click();
+        QCOMPARE(clicks, 1);
+        QVERIFY(buttons[5]->isChecked());
+        buttons[4]->hide();
+        // Pressed again with the panel open, "»" closes it: that press is not given to the button as well, to open it anew.
+        const QPoint on = bar->moreButton()->mapToGlobal(bar->moreButton()->rect().center());
+        QMouseEvent again(QEvent::MouseButtonPress, more->mapFromGlobal(on), on, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(more, &again);
+        QVERIFY(more->testAttribute(Qt::WA_NoMouseReplay));
+        more->hide();
+        bar->resize(all, bar->height());
+        QVERIFY(!bar->overflowing() && bar->moreButton()->isHidden());
+        QVERIFY(buttons[4]->isHidden() && buttons[5]->isVisible() && buttons[5]->isChecked());
+        QVERIFY(buttons[5]->window() == &window && buttons[5]->x() > buttons[3]->x());
+        buttons[4]->show();
+        QCoreApplication::sendPostedEvents();
+        QVERIFY(buttons[4]->x() > buttons[3]->x() && buttons[5]->x() > buttons[4]->x());
+        // In a language written right to left the row runs the other way.
+        bar->setLayoutDirection(Qt::RightToLeft);
+        QCoreApplication::sendPostedEvents();
+        QVERIFY(buttons[1]->x() < buttons[0]->x());
+    }
+
+    // An empty check box, and a number box's arrows, stand out from the panel they are on.
+    void controlsStandOutOnThePanel() {
+        const bool was = theme::highContrast();
+        const auto back = qScopeGuard([&] {
+            theme::setHighContrast(was);
+            theme::apply(*qApp);
+        });
+        // The strongest contrast with the ground anywhere in part of a control's picture.
+        auto strongest = [](const QImage& shot, const QRect& part, const QColor& ground) {
+            double best = 1;
+            for (int y = part.top(); y <= part.bottom(); ++y)
+                for (int x = part.left(); x <= part.right(); ++x)
+                    if (shot.rect().contains(x, y)) best = std::max(best, theme::contrastRatio(shot.pixelColor(x, y), ground));
+            return best;
+        };
+        for (bool high : {false, true}) {
+            theme::setHighContrast(high);
+            theme::apply(*qApp);
+            QWidget panel;
+            QPalette p = panel.palette();
+            p.setColor(QPalette::Window, theme::kPanel);
+            panel.setPalette(p);
+            panel.resize(300, 120);
+            auto* check = new QCheckBox(&panel);
+            auto* radio = new QRadioButton(&panel);
+            auto* spin = new QSpinBox(&panel);
+            check->setGeometry(10, 10, 20, 20);
+            radio->setGeometry(40, 10, 20, 20);
+            spin->setGeometry(10, 50, 100, 26);
+            spin->setValue(5);
+            panel.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&panel));
+            const QImage shot = panel.grab().toImage();
+            QVERIFY2(strongest(shot, check->geometry(), theme::kPanel) >= 3, "an empty check box");
+            QVERIFY2(strongest(shot, radio->geometry(), theme::kPanel) >= 3, "an empty radio button");
+            const QColor inside = shot.pixelColor(60, 63);
+            QVERIFY2(strongest(shot, QRect(94, 52, 13, 10), inside) >= 3, "a number box's up arrow");
+            check->setChecked(true);
+            const QImage ticked = panel.grab().toImage();
+            QVERIFY(strongest(ticked, check->geometry(), theme::kAccent) >= 3);  // the tick on its ground
+        }
+    }
+
     void workspaces() {
         auto dock = [this](const char* name) { return win_->findChild<QDockWidget*>(name); };
         // On screen: shown and in front (Qt moves the panels behind a tab out of sight rather than hiding them).
@@ -36136,6 +38683,20 @@ print("added " + ui["name"])
                 QCOMPARE(here, there);
             }
         }
+        // Nightly 25 Dec: rows taken out and put in, over and over: the places of those gone are used again (what the
+        // panel held grew with every edit until the table was next made whole).
+        const size_t held = panel->rowsHeld();
+        const QList<QStringList> shown = read(*panel);
+        for (int i = 0; i < 40; ++i) {
+            state()->undo();
+            QCOMPARE(panel->rowCount(), int(shown.size()) - 3);
+            state()->redo();
+        }
+        QCOMPARE(panel->rowsHeld(), held);
+        QList<QStringList> again = read(*panel), was = shown;
+        std::sort(again.begin(), again.end());
+        std::sort(was.begin(), was.end());
+        QCOMPARE(again, was);
         // Taken out again, step by step.
         while (state()->history().canUndo() && panel->rowCount() > 3) state()->undo();
         QCOMPARE(panel->rowCount(), 3);
@@ -36317,6 +38878,82 @@ print("added " + ui["name"])
             QVERIFY(!appSettings().contains("playback/gpuStarting"));
         }
         if (gpuAction->isChecked() != was) gpuAction->trigger();
+    }
+
+    void gpuGettingReadyWhileTheWindowOpens() {
+        // Where the GPU's shaders take seconds to build (Direct3D, once for each version), the window opens meanwhile and
+        // says so, its frames drawn on the CPU; the GPU takes over when they are built. Turned off meanwhile, it stays off;
+        // a window closed meanwhile stops the building, and leaves no mark that would keep the GPU off the next time.
+        const QString key = QStringLiteral("playback/gpuRendering"), mark = QStringLiteral("playback/gpuStarting");
+        if (!prefs::fixedBy(key).isEmpty() || crash::safeStart().on) QSKIP("GPU rendering is not this test's to change here");
+        const QVariant was = appSettings().value(key);
+        std::atomic<int> begun{0}, stopped{0};
+        std::atomic<bool> built{false};
+        auto standIn = [&](const std::atomic<bool>& stop) {
+            ++begun;
+            while (!built && !stop) QThread::msleep(5);
+            if (stop) ++stopped;
+            return !stop;
+        };
+        auto back = qScopeGuard([&] {
+            built = true;
+            gpu::setPrepareForTesting({});
+            if (was.isValid()) appSettings().setValue(key, was);
+            else appSettings().remove(key);
+            appSettings().remove(mark);
+            win_->activateWindow();
+        });
+        QVERIFY(prefs::set(key, true));
+        auto open = [&] {
+            built = false;
+            gpu::setPrepareForTesting(standIn);
+            auto w = std::make_unique<MainWindow>();
+            w->show();
+            return w;
+        };
+        auto action = [](MainWindow& w) { return w.findChild<QAction*>(QStringLiteral("gpuRendering")); };
+        auto player = [](MainWindow& w) { return w.findChild<PlaybackController*>(QStringLiteral("programPlayback")); };
+        std::string why;
+        const bool device = gpu::initialize(&why);  // (whether there is one to start in the end)
+        {
+            auto w = open();
+            QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+            QVERIFY(w->preparingGpu());
+            QVERIFY(appSettings().contains(mark));
+            QVERIFY(action(*w)->isChecked());
+            QVERIFY2(action(*w)->toolTip().contains("ready"), qPrintable(action(*w)->toolTip()));
+            QVERIFY(!player(*w)->gpuRendering());
+            built = true;
+            QTRY_VERIFY(!w->preparingGpu());
+            QCOMPARE(action(*w)->isChecked(), device);
+            QCOMPARE(player(*w)->gpuRendering(), device);
+            QVERIFY(!action(*w)->toolTip().contains("ready"));
+        }
+        {
+            auto w = open();
+            action(*w)->trigger();  // (off, before it is ready)
+            QVERIFY(!prefs::toggle(key));
+            built = true;
+            QTRY_VERIFY(!w->preparingGpu());
+            QVERIFY(!action(*w)->isChecked() && !player(*w)->gpuRendering());
+            QVERIFY(!appSettings().contains(mark));
+            // Turned on where they have yet to be built: built then.
+            built = false;
+            gpu::setPrepareForTesting(standIn);
+            action(*w)->trigger();
+            QVERIFY(w->preparingGpu() && prefs::toggle(key));
+            built = true;
+            QTRY_VERIFY(!w->preparingGpu());
+            QCOMPARE(action(*w)->isChecked(), device);
+            QVERIFY(prefs::set(key, true));
+        }
+        {
+            auto w = open();
+            QTRY_COMPARE(begun.load(), 4);
+            w.reset();
+            QCOMPARE(stopped.load(), 1);
+            QVERIFY(!appSettings().contains(mark));
+        }
     }
 
     void gpuKeptOffUnderALockTurnedOnAgain() {
@@ -37694,6 +40331,146 @@ print("added " + ui["name"])
                                                missing.join('\n')));
     }
 
+    void everyTextAskedForIsInTheTranslations() {
+        // What the interface asks to have translated is in the translation files under the name it is asked by. A name
+        // from a table given to tr() as a variable, or listed for lupdate under another name than its class's, is in
+        // none of them: it stays English in every language, and neither the test language nor lupdate shows it.
+        struct Recorder : QTranslator {
+            mutable std::mutex m;
+            mutable std::set<std::pair<QString, QString>> asked;
+            bool isEmpty() const override { return false; }
+            QString translate(const char* context, const char* source, const char*, int) const override {
+                const std::lock_guard<std::mutex> lock(m);
+                asked.insert({QString::fromUtf8(context), QString::fromUtf8(source)});
+                return {};  // (the language below answers)
+            }
+        } recorder;
+        QCOMPARE(language::install("de"), QString("de"));
+        qApp->installTranslator(&recorder);
+        std::unique_ptr<MainWindow> w;
+        auto back = qScopeGuard([&] {
+            w.reset();
+            qApp->removeTranslator(&recorder);
+            language::uninstall();
+        });
+        w = std::make_unique<MainWindow>();
+        w->resize(1280, 680);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        const QString path = dir_.filePath("asked.montage");
+        Project demo = demoProject();
+        QImage card(320, 180, QImage::Format_RGB32);
+        card.fill(Qt::darkGreen);
+        MediaItem still;
+        still.id = demo.newId();
+        still.kind = MediaKind::Image;
+        still.name = "Card";
+        still.path = dir_.filePath("asked.png").toStdString();
+        still.width = 320;
+        still.height = 180;
+        still.hasVideo = true;
+        QVERIFY(card.save(QString::fromStdString(still.path)));
+        demo.media.push_back(still);
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(w->openProject(path));
+        EditorState* st = w->state();
+        QVERIFY(st->sequence() && !st->project().media.empty());
+        // Every panel, with nothing selected and with each clip; then every workspace.
+        for (auto* d : w->findChildren<QDockWidget*>()) d->show();
+        std::vector<Id> clips{0};
+        for (const auto* tracks : {&st->sequence()->videoTracks, &st->sequence()->audioTracks})
+            for (const Track& t : *tracks)
+                for (const Clip& c : t.clips) clips.push_back(c.id);
+        for (const Id id : clips) {
+            st->setSelection(id ? std::vector<Id>{id} : std::vector<Id>{});
+            if (const Clip* c = id ? edit::clipById(*st->sequence(), id) : nullptr) st->setPlayhead(c->start + 1);
+            QTest::qWait(60);
+        }
+        for (const QString& name : MainWindow::builtInWorkspaces()) {
+            w->applyWorkspace(name);
+            QTest::qWait(60);
+        }
+        const std::vector<std::function<QDialog*()>> dialogs{
+            [&] { return new ExportDialog(st, w.get()); },
+            [&] { return new ConformCheckDialog(st, w.get()); },
+            [&] { return new QualityCheckDialog(st, w.get()); },
+            [&] { return new ProjectManagerDialog(st, w.get()); },
+            [&] { return new SequenceSettingsDialog(w.get()); },
+            [&] { return new TranscribeDialog(1, w.get()); },
+            [&] { return new AudioDescriptionDialog(st, w.get()); },
+            [&] { return new GraphicsTemplatesDialog(st, w.get()); },
+            [&] { return new PreferencesDialog(w.get()); },
+            [&] { return new keymap::Dialog(w.get()); },
+            [&] { return new InterpretFootageDialog(st->project().media.front(), 1, w.get()); },
+            [&] { return new SmartBinDialog(st->project(), SmartBin{}, w.get()); },
+        };
+        for (const auto& make : dialogs) {
+            const std::unique_ptr<QDialog> d(make());
+            d->show();
+            QCoreApplication::processEvents();
+        }
+        // An album, a mode of the faders and a clip's label are shown in the language, and kept in English.
+        auto* albums = w->findChild<QComboBox*>("galleryAlbum");
+        QVERIFY(albums && albums->count() > 0);
+        QCOMPARE(albums->itemData(0).toString(), QString::fromStdString(kDefaultAlbum));
+        QCOMPARE(albums->itemText(0), language::engine(kDefaultAlbum));
+        QVERIFY(language::engine("Read") != QString("Read") && std::string(automationModeName(AutomationMode::Read)) == "Read");
+
+        // (a German file at hand holds what every language's does: everyTranslatableTextIsFound)
+        QFile f(QStringLiteral(MONTAGE_SOURCE_DIR "/translations/montage_de.ts"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        std::set<std::pair<QString, QString>> held;
+        QXmlStreamReader x(&f);
+        QString context;
+        while (!x.atEnd()) {
+            x.readNext();
+            if (!x.isStartElement()) continue;
+            if (x.name() == QLatin1String("name")) context = x.readElementText();
+            else if (x.name() == QLatin1String("source")) held.insert({context, x.readElementText()});
+        }
+        // (a name with a number that reads the same in German is asked for by its pattern too: "ProRes %1" for "ProRes 422")
+        static const QRegularExpression word(QStringLiteral("[A-Za-z]{2}")), number(QStringLiteral("\\d+"));
+        const auto pattern = [](QString text) {
+            const QRegularExpressionMatch n = number.match(text);
+            return n.hasMatch() ? text.replace(n.capturedStart(), n.capturedLength(), QLatin1String("%1")) : QString();
+        };
+        std::set<QString> patterns;
+        for (const auto& [c, text] : held)
+            if (c == QLatin1String("Engine")) patterns.insert(pattern(text));
+        QStringList missing;
+        int checked = 0;
+        const std::lock_guard<std::mutex> lock(recorder.m);
+        for (const auto& [c, text] : recorder.asked) {
+            const bool engine = c == QLatin1String("Engine");
+            if (!engine && !c.startsWith(QLatin1String("montage::"))) continue;
+            // (names and numbers with no word in them read the same in every language)
+            if (!text.contains(word)) continue;
+            ++checked;
+            if (held.count({c, text})) continue;
+            // (the engine's texts with a number in them are listed by their pattern: "Band %1 Q")
+            if (engine && (held.count({c, pattern(text)}) || patterns.count(text))) continue;
+            missing << c + QStringLiteral(": ") + text;
+        }
+        QVERIFY(checked > 2000);
+        QVERIFY2(missing.isEmpty(), qPrintable(QStringLiteral("%1 asked for and in no translation:\n").arg(missing.size()) + missing.join('\n')));
+        // Texts listed for lupdate by hand are listed under a name the interface asks by: its class's, in full.
+        static const QRegularExpression listed(QStringLiteral("QT_TRANSLATE_NOOP\\(\"([^\"]+)\""));
+        const QStringList others{"Engine", "QObject", "Accessibility", "AutoMix"};
+        QStringList misnamed;
+        QDirIterator it(QStringLiteral(MONTAGE_SOURCE_DIR "/src"), {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            QFile s(it.next());
+            QVERIFY(s.open(QIODevice::ReadOnly));
+            const QString code = QString::fromUtf8(s.readAll());
+            for (auto m = listed.globalMatch(code); m.hasNext();) {
+                const QString name = m.next().captured(1);
+                if (!name.startsWith(QLatin1String("montage::")) && !others.contains(name)) misnamed << QFileInfo(s.fileName()).fileName() + ": " + name;
+            }
+        }
+        misnamed.removeDuplicates();
+        QVERIFY2(misnamed.isEmpty(), qPrintable(misnamed.join('\n')));
+    }
+
     void rightToLeftMirrorsPanelsNotTheTimeline() {
         // Arabic: the window's panels and docks mirror; the timeline, its rulers, the keyframes and the monitors still
         // run left to right.
@@ -38681,6 +41458,72 @@ print("added " + ui["name"])
         }
     }
 
+    void menuAcceleratorsInEveryLanguage() {
+        // Alt+letter opens one entry of a menu: in no language do two entries of a menu share a letter more often than
+        // in English. The menu bar as the English window has it, each entry's text looked up in the translation files.
+        QHash<QString, QStringList> menus;  // the menu's path -> its entries' texts, "&File"
+        std::function<void(const QString&, const QList<QAction*>&)> walk = [&](const QString& path, const QList<QAction*>& actions) {
+            for (QAction* a : actions) {
+                if (a->isSeparator() || a->text().isEmpty()) continue;
+                menus[path] << a->text();
+                if (a->menu()) walk(path + QStringLiteral(" > ") + QString(a->text()).remove(QLatin1Char('&')), a->menu()->actions());
+            }
+        };
+        walk(QStringLiteral("Menu bar"), win_->menuBar()->actions());
+        QVERIFY(menus.size() > 20);
+        auto letter = [](const QString& text) {
+            for (qsizetype i = 0; i + 1 < text.size(); ++i) {
+                if (text[i] != QLatin1Char('&')) continue;
+                if (text[i + 1] != QLatin1Char('&')) return text[i + 1].toLower();
+                ++i;
+            }
+            return QChar();
+        };
+        auto shared = [&](const QStringList& texts) {
+            QSet<QChar> seen;
+            int n = 0;
+            for (const QString& t : texts)
+                if (const QChar c = letter(t); !c.isNull()) {
+                    if (seen.contains(c)) ++n;
+                    seen.insert(c);
+                }
+            return n;
+        };
+        const QDir translations(QStringLiteral(MONTAGE_SOURCE_DIR "/translations"));
+        const QStringList files = translations.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(files.size() >= 7);
+        QStringList worse;
+        for (const QString& name : files) {
+            QHash<QString, QString> words;  // (the main window's own texts first)
+            QFile file(translations.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QXmlStreamReader r(&file);
+            QString context, source;
+            while (!r.atEnd()) {
+                r.readNext();
+                if (!r.isStartElement()) continue;
+                if (r.name() == QLatin1String("name")) context = r.readElementText();
+                else if (r.name() == QLatin1String("source")) source = r.readElementText();
+                else if (r.name() == QLatin1String("translation")) {
+                    const QString text = r.readElementText(QXmlStreamReader::IncludeChildElements);
+                    if (!text.isEmpty() && (context == QLatin1String("montage::MainWindow") || !words.contains(source))) words.insert(source, text);
+                }
+            }
+            QVERIFY(!r.hasError());
+            int translated = 0;
+            for (auto m = menus.cbegin(); m != menus.cend(); ++m) {
+                QStringList here;
+                for (const QString& t : m.value()) {
+                    translated += words.contains(t);
+                    here << words.value(t, t);
+                }
+                if (shared(here) > shared(m.value())) worse << name + QStringLiteral(", ") + m.key() + QStringLiteral(": ") + here.join(QStringLiteral(" | "));
+            }
+            QVERIFY2(translated > 400, qPrintable(QStringLiteral("%1: %2").arg(name).arg(translated)));
+        }
+        QVERIFY2(worse.isEmpty(), qPrintable(worse.join('\n')));
+    }
+
     void remoteGradingBothWays() {
         loadDemo();
         std::string why;
@@ -39008,6 +41851,37 @@ print("added " + ui["name"])
         QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, third", 10000);
         QVERIFY(mine("Client's blue") && mine("Red")->effects.back().params.at("exposure").value == 0.1);
 
+        // Nightly 25 Dec: the colourist's project is read and merged on another thread than the window's (a long one's
+        // takes seconds, and it froze Montage each time one came), and an edit made here meanwhile is kept as well.
+        {
+            std::atomic<int> merging{0};
+            std::atomic<bool> besideTheWindow{false};
+            QSemaphore goOn;
+            RemoteGradeController::mergingForTest = [&] {
+                besideTheWindow = QThread::currentThread() != QCoreApplication::instance()->thread();
+                ++merging;
+                if (besideTheWindow) goOn.tryAcquire(1, 20000);
+            };
+            const auto tidy = qScopeGuard([&] {
+                goOn.release(1000);
+                if (QTest::currentTestFailed()) controller->stop();  // (waits for the one being merged)
+                RemoteGradeController::mergingForTest = {};
+            });
+            theirs.name = "Colourist's, meanwhile";
+            host.publish(theirs);
+            QTRY_VERIFY_WITH_TIMEOUT(merging > 0, 10000);
+            QVERIFY(besideTheWindow);
+            QVERIFY(state()->project().name == "Colourist's, third");
+            QVERIFY(state()->edit("Client's edit meanwhile", [&](Project&, Sequence& s) {
+                s.markers.push_back(Marker{24, 0, "Client mark meanwhile"});
+                return true;
+            }));
+            goOn.release();
+            QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, meanwhile", 10000);
+            QVERIFY2(markerNames().contains("Client mark meanwhile") && markerNames().contains("Colourist mark"), qPrintable(markerNames().join(", ")));
+            QVERIFY(mine("Client's blue") && mine("Red")->effects.back().params.at("exposure").value == 0.1);
+        }
+
         // The colourist changes Red's exposure too: the client's value shows, and the panel says the colourist changed it.
         clipIn(*ts, "Red")->effects.back().params["exposure"] = 0.9;
         theirs.name = "Colourist's, exposure";
@@ -39064,9 +41938,147 @@ print("added " + ui["name"])
         QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.5);
         QVERIFY(!markerNames().contains("Client mark"));
         panel->close();
+
+        // Review of 0543ef1: stopping while a change was being read threw it away, and one that had come meanwhile with it,
+        // though both were counted as received. The project left is the last the colourist sent, with the client's edits.
+        {
+            QVERIFY(state()->edit("Client's edit before stopping", [&](Project&, Sequence& s) {
+                s.markers.push_back(Marker{26, 0, "Client mark before stopping"});
+                return true;
+            }));
+            std::atomic<int> reading{0};
+            QSemaphore goOn;
+            RemoteGradeController::mergingForTest = [&] {
+                ++reading;
+                if (QThread::currentThread() != QCoreApplication::instance()->thread()) goOn.tryAcquire(1, 20000);
+            };
+            const auto tidy = qScopeGuard([&] {
+                goOn.release(1000);
+                controller->stop();
+                RemoteGradeController::mergingForTest = {};
+            });
+            theirs.name = "Colourist's, being read";
+            host.publish(theirs);
+            QTRY_VERIFY_WITH_TIMEOUT(reading > 0, 10000);
+            controller->runTool({{"action", "status"}}, st, isError);
+            const double received = st.value("revision").toDouble();
+            theirs.name = "Colourist's, the very last";
+            host.publish(theirs);
+            QTRY_VERIFY_WITH_TIMEOUT((controller->runTool({{"action", "status"}}, st, isError), st.value("revision").toDouble() > received), 10000);
+            QVERIFY(state()->project().name == "Colourist's, last");
+            goOn.release();
+            controller->stop();
+            QCOMPARE(controller->mode(), RemoteGradeController::Mode::Off);
+            QCOMPARE(QString::fromStdString(state()->project().name), QStringLiteral("Colourist's, the very last"));
+            QVERIFY2(markerNames().contains("Client mark before stopping"), qPrintable(markerNames().join(", ")));
+        }
         controller->runTool({{"action", "stop"}}, st, isError);
         host.stop();
         state()->newProject();
+    }
+
+    // Following a colourist whose Montage is older than the way this one reads mirrored pictures: their own files show as
+    // they do there, the client's as they do here, and the project saved from it opens showing the same.
+    void remoteGradingWithAnOlderColourist() {
+        std::string why;
+        if (!remote::gradingAvailable(&why)) QSKIP(why.c_str());
+        auto* controller = win_->findChild<RemoteGradeController*>("remoteGradeController");
+        QVERIFY(controller);
+        QVERIFY(QDir(dir_.path()).mkpath("older-colourist"));
+        auto make = [&](const char* name, bool mirrored) {
+            footage::Spec s;
+            s.path = dir_.filePath(name).toStdString();
+            s.times = footage::steady(60, {30, 1}), s.sound.clear();
+            if (mirrored) s.turned = true, av_display_rotation_set(s.display, 0), av_display_matrix_flip(s.display, 1, 0);
+            std::string err;
+            return footage::make(s, &err) ? s.path : std::string();
+        };
+        const std::string own = make("client-own.mov", true), added = make("client-added.mov", true), shot = make("older-colourist/their-shot.mov", true);
+        QVERIFY(!own.empty() && !added.empty() && !shot.empty());
+        state()->newProject();
+        QCOMPARE(state()->importFiles({QString::fromStdString(own)}).size(), size_t(1));
+        QVERIFY(state()->save(dir_.filePath("older-colourist.montage")));
+        Project theirs = state()->project();
+        theirs.name = "Older colourist's";
+        theirs.footageChecked = false;  // (as their Montage writes it)
+        const Id ownId = theirs.media[0].id;
+        theirs.media[0].path = dir_.filePath("older-colourist/their-copy.mov").toStdString();
+        MediaItem only;
+        std::string err;
+        QVERIFY2(probeMedia(shot, only, &err), err.c_str());
+        only.id = theirs.newId();
+        const Id onlyId = only.id;
+        theirs.media.push_back(only);
+
+        int port = 0;
+        for (int tries = 0; tries < 50 && !port; ++tries) {
+            const quint16 p = quint16(20000 + QRandomGenerator::global()->bounded(10000));
+            QUdpSocket a, b;
+            if (a.bind(QHostAddress::LocalHost, p) && b.bind(QHostAddress::LocalHost, p + 1)) port = p;
+        }
+        QVERIFY(port > 0);
+        const QString address = QStringLiteral("srt://127.0.0.1:%1").arg(port);
+        remote::GradeSettings hs;
+        hs.address = address.toStdString();
+        hs.passphrase = output::generatePassphrase();
+        remote::GradeHost host;
+        QVERIFY(host.start(hs));
+        host.publish(theirs);
+        QJsonObject st;
+        bool isError = false;
+        const auto tidy = qScopeGuard([&] {
+            controller->stop(false);
+            host.stop();
+            state()->newProject();
+        });
+        controller->runTool({{"action", "join"}, {"address", address}, {"passphrase", QString::fromStdString(hs.passphrase)}, {"name", "Client"}},
+                            st, isError);
+        QVERIFY2(!isError, qPrintable(QJsonDocument(st).toJson()));
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Older colourist's", 15000);
+        auto paths = [&] {
+            std::map<Id, std::string> all;
+            for (const MediaItem& m : state()->project().media) all[m.id] = m.path;
+            return all;
+        };
+        Interpretation turned;
+        turned.orientation = "turned";
+        const std::string asThere = interpretedPath(shot, turned);
+        QCOMPARE(paths().at(ownId), own);
+        QCOMPARE(paths().at(onlyId), asThere);
+        QVERIFY(state()->project().footageToLookAt == std::set<Id>{onlyId});
+        QVERIFY(QByteArray::fromStdString(projectToJson(state()->project())).contains("footageReading"));
+
+        // The client adds a clip of its own, and the colourist's next change, sent as before, alters none of it. What their
+        // files ask is found once: not again at every change (told here by another file in its place).
+        const std::vector<Id> mine = state()->importFiles({QString::fromStdString(added)});
+        QCOMPARE(mine.size(), size_t(1));
+        // (A file open for its frames is not removed on Windows: those kept to be read again are let go, and a thumbnail or
+        // the monitor may hold one a moment longer.)
+        bool removed = false;
+        QTRY_VERIFY_WITH_TIMEOUT(removed || (MediaPool::instance().clear(), removed = QFile::remove(QString::fromStdString(shot))), 10000);
+        QCOMPARE(make("older-colourist/their-shot.mov", false), shot);
+        theirs.name = "Older colourist's, later";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Older colourist's, later", 15000);
+        auto addedId = [&]() -> Id {
+            for (const auto& [id, file] : paths())
+                if (file == added) return id;
+            return 0;
+        };
+        QVERIFY(addedId() != 0);
+        QCOMPARE(paths().size(), size_t(3));
+        QCOMPARE(paths().at(ownId), own);
+        QCOMPARE(paths().at(onlyId), asThere);
+        // Saved and opened again: as it was followed.
+        controller->stop();
+        QCOMPARE(controller->mode(), RemoteGradeController::Mode::Off);
+        const std::map<Id, std::string> followed = paths();
+        const QString file = dir_.filePath("followed-older-colourist.montage");
+        QString error;
+        QVERIFY2(state()->save(file, &error), qPrintable(error));
+        state()->newProject();
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        QVERIFY(paths() == followed);
     }
 
     void remoteReviewRoundTrip() {
@@ -39620,11 +42632,12 @@ print("added " + ui["name"])
         QVERIFY(videoAt && backend->findData(QStringLiteral("ST 2110")) >= 0);
         backend->setCurrentIndex(backend->findData(QStringLiteral("ST 2110")));
         QVERIFY(videoAt->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputCaptions")->isEnabled());
-        QVERIFY(dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
+        QVERIFY(dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg) && dlg->findChild<QLineEdit*>("outputNmosAllowed")->isVisibleTo(dlg));
         QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Redundant")->isVisibleTo(dlg));
         QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Narrow")->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputSt2110KernelBypass")->isVisibleTo(dlg));
         backend->setCurrentIndex(backend->findData(QStringLiteral("DeckLink")));
-        QVERIFY(!videoAt->isVisibleTo(dlg) && !dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
+        QVERIFY(!videoAt->isVisibleTo(dlg) && !dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg) &&
+                !dlg->findChild<QLineEdit*>("outputNmosAllowed")->isVisibleTo(dlg));
         dlg->close();
         r = call({{"action", "start"}, {"interface", "ST 2110"}, {"device", "127.0.0.1"}, {"mode", "720p50"},
                   {"st2110", QJsonObject{{"video", "127.0.0.1:15004"}, {"audio", "127.0.0.1:15006"}, {"data", "127.0.0.1:15008"}}},
@@ -39713,6 +42726,35 @@ print("added " + ui["name"])
         QVERIFY(r.value("isError").toBool());
         call({{"action", "stop"}});
         QVERIFY(!controller->running() && !controller->nmosNode());
+        // The controllers allowed beside the local network's: typed one after another, kept, and given to the Node; an
+        // agent's settings leave them as they are, and what is no page's address is said in the status.
+        ReferenceOutputController::saveSt2110(savedIp);
+        call({{"action", "start"}, {"st2110", QJsonObject{{"video", "127.0.0.1:15004"}, {"audio", "127.0.0.1:15006"}, {"data", "127.0.0.1:15008"}}}});
+        QVERIFY(controller->running());
+        call({{"action", "stop"}});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);  // (the dialog closed above)
+        action->trigger();
+        dlg = win_->findChild<QDialog*>("referenceOutputDialog");
+        QVERIFY(dlg);
+        backend = dlg->findChild<QComboBox*>("outputBackend");
+        backend->setCurrentIndex(backend->findData(QStringLiteral("ST 2110")));
+        auto* allowed = dlg->findChild<QLineEdit*>("outputNmosAllowed");
+        allowed->setText(QStringLiteral(" https://controller.example:8443, http://203.0.113.80 "));
+        dlg->findChild<QPushButton*>("outputStart")->click();
+        const QStringList pages{"https://controller.example:8443", "http://203.0.113.80"};
+        QCOMPARE(ReferenceOutputController::loadNmos().allowedControllers, pages);
+        QVERIFY(controller->running() && controller->nmosNode());
+        r = call({{"action", "start"}, {"nmos", QJsonObject{{"enabled", true}, {"allowed_controllers", "https://elsewhere.example"}}}});
+        QCOMPARE(ReferenceOutputController::loadNmos().allowedControllers, pages);
+        QVERIFY(controller->nmosNode());
+        dlg->findChild<QPushButton*>("outputStart")->click();
+        QVERIFY(!controller->running());
+        allowed->setText(QStringLiteral("controller.example"));
+        dlg->findChild<QPushButton*>("outputStart")->click();
+        QVERIFY(controller->running() && !controller->nmosNode());
+        QVERIFY2(controller->status().contains("controller.example"), qPrintable(controller->status()));
+        dlg->close();
+        call({{"action", "stop"}});
         ReferenceOutputController::saveNmos(savedNmos, savedNmosOn);
         ReferenceOutputController::saveSt2110(savedIp);
         st2110::setOutputOptions(savedIp);
@@ -39732,6 +42774,39 @@ print("added " + ui["name"])
     }
 
     // ---- Phase 10 #14: screen readers and the keyboard
+
+    // A control's picture is drawn, never a character of a font: a Linux desktop may have no font with it, and shows an
+    // empty box in its place.
+    void controlsArePicturedWithoutAFont() {
+        loadDemo();
+        const Id clip = clipNamed(*state()->sequence(), "Blue")->id;
+        state()->setSelection({clip});
+        QStringList written, blank;
+        int seen = 0;
+        for (const QString& workspace : MainWindow::builtInWorkspaces()) {
+            QVERIFY(win_->applyWorkspace(workspace));
+            QCoreApplication::processEvents();
+            for (const auto* b : win_->findChildren<QAbstractButton*>()) {
+                for (const uint c : b->text().toUcs4())  // (a minus sign is in every font)
+                    if (((c >= 0x2190 && c < 0x2c00) || c >= 0x1f000) && c != 0x2212) written << b->text() + " (" + b->toolTip() + ")";
+                if (!qobject_cast<const QToolButton*>(b) || !b->isVisible() || !b->text().isEmpty() || b->icon().isNull()) continue;
+                ++seen;
+                const QImage drawn = b->icon().pixmap(b->iconSize()).toImage().convertToFormat(QImage::Format_ARGB32);
+                bool any = false;
+                for (int y = 0; y < drawn.height(); ++y)
+                    for (int x = 0; x < drawn.width(); ++x) any |= qAlpha(drawn.pixel(x, y)) > 128;
+                if (!any) blank << b->toolTip();
+            }
+        }
+        written.removeDuplicates();
+        QVERIFY2(written.isEmpty(), qPrintable(written.join("; ")));
+        QVERIFY2(blank.isEmpty(), qPrintable(blank.join("; ")));
+        QVERIFY2(seen > 20, qPrintable(QString::number(seen)));
+        for (const char* view : {"iconViewButton", "listViewButton"}) {
+            const auto* b = win_->findChild<QToolButton*>(view);
+            QVERIFY2(b && !b->icon().isNull(), view);
+        }
+    }
 
     void everyControlNamed() {
         // In each workspace, every control the keyboard can reach has a name and a role for a screen reader (with a clip
@@ -40249,6 +43324,343 @@ print("added " + ui["name"])
         state()->newProject();
     }
 
+    void newerSessionIsKeptWhenRecovered() {
+        // Review of 3a4dea7: the unsaved work a newer Montage left when it crashed was opened here without what this build
+        // does not know, and then deleted, so nothing had the rest any more. It stays as it was for the newer one, and
+        // does not keep this build's own crashed session from being offered.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto crash = [&](const QString& name) {
+            loadDemo();
+            RecoveryManager rm(state(), dir.path());
+            rm.beginSession();
+            const Id red = clipNamed(*state()->sequence(), "Red")->id;
+            state()->edit("Rename", [&](Project& p, Sequence& s) {
+                p.name = edit::clipById(s, red)->name = name.toStdString();
+                return true;
+            });
+            rm.saveNow();
+            rm.abandonSession();
+            state()->newProject();
+        };
+        crash(QStringLiteral("Ours"));
+        RecoveryManager rm(state(), dir.path());
+        std::vector<RecoveryManager::Session> found = rm.crashedSessions();
+        QCOMPARE(found.size(), size_t(1));
+        QVERIFY(!found[0].newer);
+        const QString ours = found[0].dir;
+        crash(QStringLiteral("Theirs"));
+        found = rm.crashedSessions();
+        QCOMPARE(found.size(), size_t(2));
+        const QString theirs = found[found[0].dir == ours ? 1 : 0].dir, file = theirs + QStringLiteral("/recovery.montage"),
+                      info = theirs + QStringLiteral("/session.json");
+        auto json = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        };
+        auto write = [](const QString& path, const QJsonObject& o) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0;
+        };
+        QJsonObject root = json(file), said = json(info);
+        root[QStringLiteral("level")] = kProjectLevel + 1;
+        root[QStringLiteral("futureLibrary")] = QJsonArray{1, 2};
+        said[QStringLiteral("saved")] = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODate);  // (the newest)
+        // Review of the same: audio plugins it had in use turned them off here at every start for as long as it stayed.
+        said[QStringLiteral("pluginsUsed")] = true;
+        QJsonObject plain = json(ours + QStringLiteral("/session.json"));
+        plain[QStringLiteral("pluginsUsed")] = false;
+        QVERIFY(write(file, root) && write(info, said) && write(ours + QStringLiteral("/session.json"), plain));
+        plugins::Registry& registry = plugins::Registry::instance();
+        const bool enabled = registry.enabled();
+        const auto asBefore = qScopeGuard([&] { registry.setEnabled(enabled); });
+        registry.setEnabled(true);
+        QFile was(file);
+        QVERIFY(was.open(QIODevice::ReadOnly));
+        const QByteArray before = was.readAll();
+        was.close();
+        auto unchanged = [&] {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) && f.readAll() == before;
+        };
+
+        found = rm.crashedSessions();
+        QCOMPARE(found.size(), size_t(2));
+        QCOMPARE(found[0].dir, theirs);
+        QVERIFY(found[0].newer && !found[1].newer);
+        QString why;
+        QVERIFY2(rm.recover(found[0], &why), qPrintable(why));
+        QVERIFY(state()->fromNewerMontage() && state()->readOnly());
+        QVERIFY(clipNamed(*state()->sequence(), "Theirs"));
+        QVERIFY(unchanged());
+        state()->newProject();
+
+        // The window offers this build's own first, then the newer one's, as a copy that leaves it where it is.
+        QString asked, button;
+        auto offer = [&](QMessageBox::ButtonRole role) {
+            asked.clear();
+            QTimer::singleShot(0, this, [&, role] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked = box->text() + '\n' + box->informativeText();
+                for (QAbstractButton* b : box->buttons())
+                    if (box->buttonRole(b) == role) {
+                        button = b->text();
+                        return b->click();
+                    }
+                box->reject();
+            });
+            win_->offerRecovery(rm.crashedSessions());
+        };
+        offer(QMessageBox::AcceptRole);
+        QVERIFY2(!asked.contains(QStringLiteral("newer version")), qPrintable(asked));
+        QVERIFY(clipNamed(*state()->sequence(), "Ours") && !state()->readOnly());
+        QVERIFY(!QFileInfo::exists(ours) && unchanged());
+        state()->newProject();
+        offer(QMessageBox::AcceptRole);
+        QVERIFY2(asked.contains(QStringLiteral("newer version")), qPrintable(asked));
+        QVERIFY2(button.contains(QStringLiteral("Copy")), qPrintable(button));
+        QVERIFY(clipNamed(*state()->sequence(), "Theirs") && state()->readOnly());
+        QVERIFY2(win_->statusBar()->currentMessage().contains(QStringLiteral("Save As")), qPrintable(win_->statusBar()->currentMessage()));
+        QVERIFY(unchanged());
+        state()->newProject();
+        // Left for later it stays too; only Discard, which says so, deletes it.
+        offer(QMessageBox::RejectRole);
+        QVERIFY(!asked.isEmpty() && unchanged());
+        QVERIFY(registry.enabled());
+        offer(QMessageBox::DestructiveRole);
+        QVERIFY(!QFileInfo::exists(theirs));
+        QVERIFY(rm.crashedSessions().empty());
+    }
+
+    void farmServerKeyKeptBesideNoRegistryName() {
+        // Nightly 25 Dec: with the settings in the Windows registry, whose name (\HKEY_CURRENT_USER...) was taken for a
+        // file's, a farm server's key went into a folder of that name on whichever drive Montage was started from, and
+        // was not found again from another. It is kept in the user's configuration folder, and one in the old place, on
+        // any drive, is moved there.
+        QTemporaryDir dir;
+        const QString registry = QStringLiteral("\\HKEY_CURRENT_USER\\Software\\Montage\\Montage"), config = dir.filePath("config");
+        const QString file = RenderQueuePanel::farmServerKeyFile(registry, config);
+        QCOMPARE(file, config + "/render-farm-server.key");
+        // (settings in a file: beside it, as before)
+        QCOMPARE(RenderQueuePanel::farmServerKeyFile(dir.filePath("Montage.conf"), config), dir.filePath("render-farm-server.key"));
+        const QStringList drives{dir.filePath("c"), dir.filePath("d"), dir.filePath("none")};
+        QVERIFY(RenderQueuePanel::keptFarmServerKey(registry, config, drives).isEmpty());
+        QVERIFY(!QFileInfo::exists(file));
+        const QString old = QStringLiteral("/HKEY_CURRENT_USER/Software/Montage/render-farm-server.key");
+        auto keep = [&](const QString& drive, const QByteArray& key, int age) {
+            QVERIFY(QDir().mkpath(QFileInfo(drive + old).path()));
+            QFile f(drive + old);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(key + '\n');
+            f.close();
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-age), QFileDevice::FileModificationTime));
+        };
+        keep(drives[0], "an-older-key", 5000);
+        keep(drives[1], "the-key", 10);
+        QCOMPARE(RenderQueuePanel::keptFarmServerKey(registry, config, drives), QByteArray("the-key"));
+        QFile now(file);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll().trimmed(), QByteArray("the-key"));
+#ifdef Q_OS_UNIX
+        QVERIFY(!(now.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+#endif
+        // Nothing is left of the old places, and it is found from now on without looking on any drive.
+        for (int i = 0; i < 2; ++i) QVERIFY(QDir(drives[i]).isEmpty());
+        QCOMPARE(RenderQueuePanel::keptFarmServerKey(registry, config, {}), QByteArray("the-key"));
+    }
+
+    void newerProjectIsNotUsedInSilence() {
+        // Nightly 25 Dec: a project a newer Montage saved was rendered, merged and imported without what this build does
+        // not know of it, and nothing said so. Every way of using one now refuses, or says what is left out first.
+        const QString path = dir_.filePath(QStringLiteral("tomorrow.montage"));
+        Project p = makeDefaultProject();
+        p.active()->width = 160;
+        p.active()->height = 90;
+        p.active()->name = "Tomorrow";
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 5));
+        QVERIFY(saveProject(p, path.toStdString()));
+        auto rewrite = [](const QString& file, int level) {
+            QFile f(file);
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            root[QStringLiteral("level")] = level;
+            if (level > kProjectLevel) root[QStringLiteral("futureLibrary")] = QJsonArray{1, 2};
+            else root.remove(QStringLiteral("futureLibrary"));
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(root).toJson()) > 0;
+        };
+        QVERIFY(rewrite(path, kProjectLevel + 1));
+
+        // The command line: refused, naming what would be left out and the option that goes on, which does and warns.
+        const QString out = dir_.filePath(QStringLiteral("tomorrow.mp4"));
+        auto cli = [](const QStringList& args, QString* said) {
+            QProcess proc;
+            proc.start(QStringLiteral(MONTAGE_CLI), args);
+            if (!proc.waitForFinished(120000)) return -1;
+            *said = QString::fromUtf8(proc.readAllStandardError()) + QString::fromUtf8(proc.readAllStandardOutput());
+            return proc.exitCode();
+        };
+        QString said;
+        QCOMPARE(cli({"render", path, "-o", out}, &said), 1);
+        QVERIFY2(said.contains("newer version of Montage") && said.contains("futureLibrary") && said.contains("--from-newer"), qPrintable(said));
+        QVERIFY(!QFileInfo::exists(out));
+        QCOMPARE(cli({"merge", path, path, path, "-o", dir_.filePath("merged-tomorrow.montage")}, &said), 1);
+        QVERIFY(!QFileInfo::exists(dir_.filePath("merged-tomorrow.montage")));
+        QVERIFY2(cli({"render", path, "-o", out, "--from-newer"}, &said) == 0, qPrintable(said));
+        QVERIFY2(said.contains("warning") && said.contains("futureLibrary"), qPrintable(said));
+        QVERIFY(QFileInfo(out).size() > 0);
+        QVERIFY(cli({"info", path}, &said) == 0 && said.contains("Tomorrow") && said.contains("warning"));
+
+        // An agent's tools: refused unless the call says to go on.
+        McpServer server;
+        auto call = [&](const QString& tool, const QJsonObject& args) {
+            const auto lines = server.handle(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                                                       {"params", QJsonObject{{"name", tool}, {"arguments", args}}}})
+                                                 .toJson(QJsonDocument::Compact)
+                                                 .toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonObject r = call("montage_project_info", {{"project", path}});
+        QVERIFY(r.value("isError").toBool());
+        QVERIFY(r.value("content").toArray().last().toObject().value("text").toString().contains("from_newer"));
+        QVERIFY(!call("montage_project_info", {{"project", path}, {"from_newer", true}}).value("isError").toBool());
+        const QString mine = dir_.filePath(QStringLiteral("mine-today.montage"));
+        QVERIFY(saveProject(p, mine.toStdString()));
+        QVERIFY(call("montage_import_from_project", {{"project", mine}, {"from", path}}).value("isError").toBool());
+        QVERIFY(call("montage_merge_project", {{"project", mine}, {"theirs", path}, {"base", mine}}).value("isError").toBool());
+
+        // Import from Project refuses it unless its window has said so.
+        state()->newProject();
+        QString why;
+        QVERIFY(win_->importSequencesFrom(path, {}, &why).empty() && why.contains("newer version of Montage"));
+        QCOMPARE(win_->importSequencesFrom(path, {}, &why, true).size(), size_t(1));
+        state()->newProject();
+        // Merge Project says it in its summary.
+        MergeDialog merge(state(), win_.get());
+        merge.setBase(mine);
+        merge.setTheirs(path);
+        QVERIFY2(merge.summary().contains("futureLibrary"), qPrintable(merge.summary()));
+
+        // Open in the editor, exporting asks once whether to go on without it; Cancel exports nothing.
+        QVERIFY(win_->goOnWithNewer());
+        QVERIFY(win_->openProject(path));
+        QVERIFY(state()->fromNewerMontage());
+        // Review of 3a4dea7: another project that could not be opened (someone else took its lock as it was being taken
+        // over) made this one, still open, count as this version's own, and it went out without the question.
+        {
+            const QString theirs = dir_.filePath(QStringLiteral("someone-elses.montage"));
+            QVERIFY(saveProject(p, theirs.toStdString()));
+            const QString t = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+            QFile lock(QString::fromStdString(lockPathFor(theirs.toStdString())));
+            QVERIFY(lock.open(QIODevice::WriteOnly));
+            lock.write(QJsonDocument(QJsonObject{{"user", "sam"}, {"host", "edit-bay-2"}, {"app", "Montage"}, {"pid", 4242.0}, {"since", t}, {"heartbeat", t}}).toJson());
+            lock.close();
+            const QStringList losses = state()->newerLosses();
+            QVERIFY(!losses.isEmpty());
+            QVERIFY(!state()->open(theirs, &why, EditorState::Access::Edit) && why.contains("sam"));
+            QVERIFY(state()->fromNewerMontage());
+            QCOMPARE(state()->newerLosses(), losses);
+            QVERIFY(lock.remove());
+        }
+        int asked = 0;
+        bool agree = false;
+        auto answer = [&] {
+            QTimer::singleShot(0, this, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                ++asked;
+                QVERIFY(box->informativeText().contains("futureLibrary"));
+                for (QAbstractButton* b : box->buttons())
+                    if (box->buttonRole(b) == (agree ? QMessageBox::AcceptRole : QMessageBox::RejectRole)) return b->click();
+            });
+        };
+        answer();
+        QVERIFY(!win_->goOnWithNewer());
+        agree = true;
+        answer();
+        QVERIFY(win_->goOnWithNewer());
+        QCOMPARE(asked, 2);
+        QVERIFY(win_->goOnWithNewer());
+
+        // Review of 3a4dea7: a DAW session, the lists and Simple mode's one-button export went out without the question.
+        // Cancel, and no file is asked for.
+        {
+            QStringList files;
+            auto cancelled = [&](const std::function<void()>& go) {
+                state()->newProject();
+                if (!win_->openProject(path)) return false;
+                state()->setSelection({state()->sequence()->videoTracks[0].clips[0].id}, false);
+                bool said = false;
+                QTimer watch;
+                connect(&watch, &QTimer::timeout, this, [&] {
+                    QWidget* w = QApplication::activeModalWidget();
+                    if (auto* d = qobject_cast<QFileDialog*>(w)) {
+                        files << d->windowTitle();
+                        d->reject();
+                    } else if (auto* box = qobject_cast<QMessageBox*>(w)) {
+                        said |= box->objectName() == QStringLiteral("newerProjectBox");
+                        box->reject();
+                    } else if (auto* any = qobject_cast<QDialog*>(w)) {
+                        any->reject();
+                    }
+                });
+                watch.start(50);
+                go();
+                return said;
+            };
+            // (each agreed to is asked about once: another library in the file makes it another question)
+            int n = 0;
+            auto anew = [&] {
+                QFile f(path);
+                if (!f.open(QIODevice::ReadOnly)) return false;
+                QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+                f.close();
+                root[QStringLiteral("anotherLibrary%1").arg(++n)] = 1;
+                return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(root).toJson()) > 0;
+            };
+            QVERIFY(anew());
+            for (const char* name : {"exportDawSession", "exportAle", "exportFdl", "exportFilmLists", "exportPaperwork_cue_sheet", "exportMarkers",
+                                     "exportCdl", "exportLut", "loudnessReport", "projectManager", "saveCopyForEditor"}) {
+                auto* a = win_->findChild<QAction*>(QString::fromLatin1(name));
+                QVERIFY2(a, name);
+                QVERIFY2(cancelled([a] { a->trigger(); }), name);
+                QVERIFY2(files.isEmpty(), name);
+            }
+            // Review of 2754dae: nor did the panels and dialogs with exports of their own ask.
+            VfxShotsDialog* shots = win_->showVfxShots();
+            const auto hidden = qScopeGuard([shots] { shots->close(); });
+            for (const char* name : {"adrExport", "exportLinedScript", "vfxExportList", "vfxWriteScripts"}) {
+                auto* b = win_->findChild<QAbstractButton*>(QString::fromLatin1(name));
+                QVERIFY2(b, name);
+                QVERIFY2(cancelled([b] { b->click(); }), name);
+                QVERIFY2(files.isEmpty(), name);
+            }
+            win_->simpleMode()->setSimple(true);
+            auto* button = win_->findChild<SimpleExportButton*>();
+            const auto full = qScopeGuard([&] { win_->simpleMode()->setSimple(false); });
+            QVERIFY(button);
+            bool exported = true;
+            QVERIFY(cancelled([&] { exported = button->exportShape(ExportShape::Widescreen); }));
+            QVERIFY(!exported && files.isEmpty());
+        }
+
+        // Saved again by whoever is editing it, with this version: read again, it is no longer a newer one's, and can be
+        // taken to edit; and the other way round it cannot (before, what it was when opened stood).
+        QVERIFY(rewrite(path, kProjectLevel));
+        QFile touched(path);
+        QVERIFY(touched.open(QIODevice::ReadWrite) && touched.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
+        touched.close();
+        state()->checkSharedState();
+        QVERIFY(!state()->fromNewerMontage() && state()->newerLosses().isEmpty() && state()->readOnly());
+        QVERIFY(state()->canTakeEdit());
+        QVERIFY(rewrite(path, kProjectLevel + 1));
+        QVERIFY(!state()->takeEdit(&why));
+        QVERIFY2(why.contains("newer version of Montage"), qPrintable(why));
+        QVERIFY(state()->readOnly() && !state()->holdsLock() && state()->fromNewerMontage());
+        state()->newProject();
+    }
+
     void randomEditsUndoExactly() {
         // A project with every kind of track and clip is edited at random, the same way for each seed: editor commands
         // from the menus (on a random selection, playhead and target tracks), edits made straight through the edit
@@ -40601,6 +44013,7 @@ print("added " + ui["name"])
             QCOMPARE(index->rowCount(), rows);
             QVERIFY(step(what) < 30000);
             QCOMPARE(tally[Kind::ProjectCopies], int64_t(1));
+            QVERIFY(tally[Kind::RecoveryCopies] <= 1);  // (when the step took a second and more)
             QCOMPARE(tally[Kind::ProjectCompares], int64_t(1));
             QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
             const int64_t moved = rowsMoved(was);
@@ -40612,15 +44025,31 @@ print("added " + ui["name"])
         }
         QCOMPARE(state()->sequence()->videoTracks[0].clips.back().start, lastStart - 20);  // (the ripple moved what came after)
 
-        // Saved: the file written once, and once more as the version kept of it.
+        // Saved: the project copied once and handed to another thread, the window going on at once; the file written
+        // once, and once more as the version kept of it.
+        // (the trims' recovery copy first, and no other until the save is done: one of its own is written when a save
+        // takes more than two seconds, aSaveHeldUpLeavesARecoveryCopy)
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        rm->saveNow();
+        rm->setLiveSaveDelay(10 * 60 * 1000);
+        auto copiesAgain = qScopeGuard([rm] { rm->setLiveSaveDelay(1000); });
         tally.restart();
         clock.restart();
+        state()->writer()->hold(true);
         keymap::find(win_.get(), "File/Save")->trigger();
+        settle();
+        QVERIFY(state()->saving() && state()->isModified());
+        QCOMPARE(tally[Kind::BytesWritten], int64_t(0));
+        QVERIFY(step("save asked for") < 30000);
+        state()->writer()->hold(false);
+        state()->finishSaving();
         QVERIFY(!state()->isModified());
         QVERIFY(step("save") < 60000);
         const qint64 saved = QFileInfo(path).size();
         QVERIFY2(tally[Kind::BytesWritten] >= saved && tally[Kind::BytesWritten] <= 2 * saved + 4096, qPrintable(QString::number(tally[Kind::BytesWritten])));
-        QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+        QCOMPARE(tally[Kind::ProjectCopies], int64_t(1));
+        rm->setLiveSaveDelay(1000);
 
         // Both undone with the index out of sight: the states trade places with the project, neither copied nor
         // compared, and the index is left as it was until it is shown again, then changed in place.
@@ -40650,6 +44079,62 @@ print("added " + ui["name"])
                  qPrintable(QStringLiteral("%1 of %2").arg(tally[Kind::ClipListRowsChanged]).arg(moved)));
         index->setHidden(indexHidden);
         timeline()->zoomToFit();
+    }
+
+    void defaultButtonGivesEveryKeyBack() {
+        // Review of 301259e: Default gave a command with two keys (Redo; Delete, which Backspace does too) only the first
+        // back, and stored that, so the other did nothing from then on.
+        QWidget* w = win_.get();
+        const QKeySequence own(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F12);
+        const auto tidy = qScopeGuard([w] { keymap::resetAll(w); });
+        for (const char* id : {"Edit/Redo", "Edit/Delete (Lift)"}) {
+            keymap::resetAll(w);
+            QAction* a = keymap::find(w, id);
+            QAction* marker = keymap::find(w, "Sequence/Add Marker");
+            QVERIFY2(a && marker, id);
+            const QList<QKeySequence> keys = a->shortcuts();
+            QCOMPARE(keys.size(), qsizetype(2));
+            const QString stored = QStringLiteral("keymap/") + QString::fromLatin1(id);
+            keymap::Dialog dlg(w);
+            auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
+            auto* edit = dlg.findChild<QKeySequenceEdit*>(QStringLiteral("keymapEdit"));
+            auto* take = dlg.findChild<QPushButton*>(QStringLiteral("keymapTakeOver"));
+            auto* back = dlg.findChild<QPushButton*>(QStringLiteral("keymapDefault"));
+            QVERIFY(tree && edit && take && back);
+            QVERIFY(dlg.select(id));
+            QVERIFY(dlg.setSelectedKey(own));
+            QVERIFY(appSettings().contains(stored) && tree->currentItem()->font(1).bold());
+            for (int times = 0; times < 2; ++times) {  // (changed, then as it is)
+                back->click();
+                QCOMPARE(a->shortcuts(), keys);
+                QVERIFY(!appSettings().contains(stored) && !tree->currentItem()->font(1).bold());
+            }
+            // The second given to another command meanwhile: that one keeps it.
+            QVERIFY(keymap::assign(w, "Sequence/Add Marker", keys[1], true));
+            QVERIFY(dlg.setSelectedKey(own));
+            back->click();
+            QCOMPARE(a->shortcuts(), QList<QKeySequence>{keys[0]});
+            QCOMPARE(marker->shortcut(), keys[1]);
+            // The first given to another: Default is refused, and Take It Over gives both back.
+            keymap::resetAll(w);
+            QVERIFY(keymap::assign(w, "Sequence/Add Marker", keys[0], true));
+            QVERIFY(dlg.setSelectedKey(own));
+            back->click();
+            QCOMPARE(a->shortcuts(), QList<QKeySequence>{own});
+            QVERIFY(take->isEnabled());
+            take->click();
+            QCOMPARE(a->shortcuts(), keys);
+            QVERIFY(marker->shortcut().isEmpty() && !appSettings().contains(stored));
+            // (another key typed after Default was refused is given alone)
+            keymap::resetAll(w);
+            QVERIFY(keymap::assign(w, "Sequence/Add Marker", keys[0], true));
+            QVERIFY(dlg.setSelectedKey(own));
+            back->click();
+            edit->setKeySequence(QKeySequence(Qt::Key_Q));
+            QVERIFY(take->isEnabled());
+            take->click();
+            QCOMPARE(a->shortcuts(), QList<QKeySequence>{QKeySequence(Qt::Key_Q)});
+        }
     }
 
     void shortcutConflictsShown() {
@@ -40734,6 +44219,175 @@ print("added " + ui["name"])
         auto* againTree = again.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
         QVERIFY2(againTree->currentItem()->text(3).startsWith(QStringLiteral("Conflicts with ")), qPrintable(againTree->currentItem()->text(3)));
         keymap::resetAll(w);
+    }
+
+    // Puts every setting of the Export dialog back as it was, once the test that calls this is over.
+    static std::shared_ptr<void> keepExportSettings() {
+        QMap<QString, QVariant> kept;
+        QSettings st = appSettings();
+        for (const QString& k : st.allKeys())
+            if (k.startsWith(QLatin1String("export/"))) kept[k] = st.value(k);
+        return std::shared_ptr<void>(nullptr, [kept](void*) {
+            QSettings now = appSettings();
+            for (const QString& k : now.allKeys())
+                if (k.startsWith(QLatin1String("export/"))) now.remove(k);
+            for (auto it = kept.begin(); it != kept.end(); ++it) now.setValue(it.key(), it.value());
+        });
+    }
+
+    void exportLeadsWithWhatMostNeed() {
+        // The Export dialog starts with a few plain choices, the file, how long it is and how large it is likely to be;
+        // everything else is in groups beneath, closed until wanted and open again the next time.
+        loadDemo();
+        const auto putBack = keepExportSettings();
+        appSettings().remove("export");
+        auto closed = [](const ExportDialog& d) {
+            QStringList out;
+            for (const char* g : {"Format", "Colour", "Sound", "Captions", "BurnIns", "Broadcast", "Pictures", "Credentials"}) {
+                auto* heading = d.findChild<QToolButton*>(QStringLiteral("exportGroup%1Heading").arg(QLatin1String(g)));
+                if (heading && !heading->isChecked()) out << QLatin1String(g);
+            }
+            return out;
+        };
+        auto choice = [](const ExportDialog& d) {
+            for (auto* b : d.findChild<QWidget*>("exportChoices")->findChildren<QRadioButton*>())
+                if (b->isChecked()) return b->objectName().section(QLatin1Char('-'), 1);
+            return QString();
+        };
+        {
+            ExportDialog d(state(), win_.get());
+            d.show();
+            // A file to share, the first time, and every group closed (there is no stereo group for a flat sequence).
+            auto* preset = d.findChild<QComboBox*>("exportPreset");
+            QCOMPARE(choice(d), QStringLiteral("share"));
+            QCOMPARE(preset->currentData().toString(), QStringLiteral("H.264 - YouTube / Vimeo"));
+            QCOMPARE(closed(d).size(), 8);
+            QVERIFY(!d.findChild<QWidget*>("exportGroupStereo"));
+            QVERIFY(!d.findChild<QRadioButton*>("exportChoice-hdr"));  // (its colour is not HDR)
+            for (const char* seen : {"exportPath", "exportLength", "exportFileSize", "exportButton"})
+                QVERIFY2(d.findChild<QWidget*>(seen) && d.findChild<QWidget*>(seen)->isVisible(), seen);
+            QVERIFY(!preset->isVisible());
+            QVERIFY2(d.findChild<QLabel*>("exportLength")->text().contains(QStringLiteral("0:0")), qPrintable(d.findChild<QLabel*>("exportLength")->text()));
+            auto* size = d.findChild<QLabel*>("exportFileSize");
+            QVERIFY2(size->text().startsWith(QStringLiteral("About ")) && size->text().contains(QStringLiteral(" to ")), qPrintable(size->text()));
+            // Each choice is a preset and the file's name with it; the size follows, exact where the rate is fixed.
+            for (const auto& [key, name, ext] : {std::tuple{"smaller", "H.265 / HEVC", "mp4"}, std::tuple{"prores", "ProRes 422 HQ", "mov"},
+                                                 std::tuple{"dnxhr", "DNxHR HQX (10-bit)", "mov"}, std::tuple{"sound", "Audio - WAV 24-bit", "wav"}}) {
+                auto* b = d.findChild<QRadioButton*>(QStringLiteral("exportChoice-%1").arg(QLatin1String(key)));
+                QVERIFY2(b, key);
+                b->click();
+                QCOMPARE(preset->currentData().toString(), QLatin1String(name));
+                QVERIFY(d.findChild<QLineEdit*>("exportPath")->text().endsWith(QLatin1String(ext)));
+                QCOMPARE(choice(d), QLatin1String(key));
+                const bool fixed = QByteArray(key) == "dnxhr" || QByteArray(key) == "sound";
+                QTRY_VERIFY2(size->text().contains(QStringLiteral(" to ")) != fixed, qPrintable(size->text()));
+            }
+            // A preset chosen by hand says which choice it is, and one that is none of them is named as something else.
+            preset->setCurrentIndex(preset->findData(QStringLiteral("ProRes 422 HQ")));
+            QCOMPARE(choice(d), QStringLiteral("prores"));
+            preset->setCurrentIndex(preset->findData(QStringLiteral("H.264 - High Quality")));
+            QCOMPARE(choice(d), QStringLiteral("other"));
+            QVERIFY(d.findChild<QRadioButton*>("exportChoice-other")->text().contains(QStringLiteral("H.264")));
+            // Something else opens the group with every preset, on the list; the keyboard opens and closes a group too.
+            d.findChild<QRadioButton*>("exportChoice-other")->click();
+            QTRY_VERIFY(preset->isVisible());
+            QCOMPARE(closed(d).size(), 7);
+            auto* sound = d.findChild<QToolButton*>("exportGroupSoundHeading");
+            sound->setFocus();
+            QTest::keyClick(sound, Qt::Key_Space);
+            QVERIFY(sound->isChecked() && d.findChild<QComboBox*>("exportLoudness")->isVisible());
+            // What a closed group is set to stands beside its heading.
+            d.findChild<QCheckBox*>("burnTimecode")->setChecked(true);
+            QTRY_VERIFY(d.findChild<QWidget*>("exportGroupBurnIns")->findChild<QLabel*>()->isVisible());
+        }
+        {
+            // The groups left open are open the next time, those left closed closed.
+            ExportDialog d(state(), win_.get());
+            const QStringList shut = closed(d);
+            QVERIFY(!shut.contains("Format") && !shut.contains("Sound") && shut.size() == 6);
+        }
+        {
+            // Nothing the dialog had is gone, and each is reached by opening its group.
+            ExportDialog d(state(), win_.get());
+            d.show();
+            for (auto* h : d.findChildren<QToolButton*>())
+                if (h->objectName().startsWith(QLatin1String("exportGroup")) && !h->isChecked()) h->click();
+            for (const char* name :
+                 {"burnClipName", "burnCorner", "burnFootage", "burnFrameLines", "burnInkNumber", "burnKeyNumber", "burnText", "burnTimecode", "exportAdaptiveHdr",
+                  "exportAllCaptions", "exportAllowAiTraining", "exportAncCaptions", "exportAncTeletext", "exportAs11Metadata",
+                  "exportAudioStreams", "exportBottomFieldFirst", "exportButton", "exportCea608", "exportChapters", "exportColor", "exportCredentialIdentity",
+                  "exportCredentials", "exportDescribed", "exportExactYcbcr", "exportExrCompression", "exportFilmGrain", "exportFilmGrainProfile", "exportHdr10Plus",
+                  "exportHrd", "exportHrdBuffer", "exportHrdRate", "exportInterlaced", "exportJpegXsRate", "exportJxlDepth", "exportJxlPremultiplied",
+                  "exportJxlQuality", "exportLoudness", "exportLoudnessReport", "exportMxfDelivery", "exportPath", "exportPngBits", "exportPngCompression",
+                  "exportPreset", "exportProResBits", "exportQuality", "exportRate", "exportRatePitch", "exportRedactCredentials", "exportRegionBox",
+                  "exportRegionFaces", "exportRegionMasks", "exportRegionStrength", "exportRegions", "exportSegmentedFields", "exportSmartRender",
+                  "exportStartTimecode", "exportStems", "exportSummary", "exportTeletextPage", "exportToneMapping", "watermark", "watermarkCorner"}) {
+                auto* w = d.findChild<QWidget*>(QLatin1String(name));
+                // (what an optional library codes, only in a build that has it, as before)
+                const QByteArray n(name);
+                const bool built = n.startsWith("exportJxl") ? jxlAvailable() : n == "exportJpegXsRate" ? jpegXsAvailable() : n == "exportExrCompression" ? exrAvailable() : true;
+                QVERIFY2(w && w->isVisible() == built, name);
+            }
+        }
+        // A preset saved under a name it no longer has comes back as it is called now, and with its choice.
+        appSettings().remove("export");
+        appSettings().setValue("export/preset", QStringLiteral("Apple ProRes 422 HQ"));
+        {
+            ExportDialog d(state(), win_.get());
+            QCOMPARE(d.findChild<QComboBox*>("exportPreset")->currentData().toString(), QStringLiteral("ProRes 422 HQ"));
+            QCOMPARE(choice(d), QStringLiteral("prores"));
+        }
+        // An HDR sequence: a file to share is tone mapped to what every screen shows, and one in HDR is offered.
+        appSettings().remove("export");
+        state()->edit("HDR", [](Project&, Sequence& s) {
+            s.colorSpace = "rec2100pq";
+            return true;
+        });
+        {
+            ExportDialog d(state(), win_.get());
+            auto* colour = d.findChild<QComboBox*>("exportColor");
+            d.findChild<QRadioButton*>("exportChoice-share")->click();
+            QCOMPARE(colour->currentData().toString(), QStringLiteral("rec709"));
+            auto* hdr = d.findChild<QRadioButton*>("exportChoice-hdr");
+            QVERIFY(hdr);
+            hdr->click();
+            QCOMPARE(colour->currentIndex(), 0);  // (as the sequence)
+            QCOMPARE(d.findChild<QComboBox*>("exportPreset")->currentData().toString(), QStringLiteral("H.265 / HEVC 10-bit"));
+            QCOMPARE(choice(d), QStringLiteral("hdr"));
+        }
+        state()->newProject();
+    }
+
+    void exportSaysHowFarItIs() {
+        // While it exports, the dialog says the time left, how large the file is so far and what it will come to; the
+        // size said before is close for a codec with a fixed rate.
+        loadDemo();
+        const auto putBack = keepExportSettings();
+        const QString file = dir_.filePath("said.mov");
+        ExportDialog d(state(), win_.get());
+        d.show();
+        d.findChild<QRadioButton*>("exportChoice-dnxhr")->click();
+        d.findChild<QLineEdit*>("exportPath")->setText(file);
+        const Sequence& seq = *state()->sequence();
+        ExportSettings s = findExportPreset("DNxHR HQX (10-bit)")->settings;
+        const ExportSize size = estimateExportSize(seq, s);
+        QVERIFY(size.exact && size.bytes > 0);
+        QStringList said;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, this, [&] {
+            for (auto* l : d.findChildren<QLabel*>())
+                if (l->isVisible() && l->text().startsWith(QStringLiteral("Frame "))) said << l->text();
+        });
+        watch.start(20);
+        d.findChild<QPushButton*>("exportButton")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(file) && d.findChild<QPushButton*>("exportButton")->text() == QStringLiteral("Export"), 120000);
+        watch.stop();
+        const double wrote = double(QFileInfo(file).size());
+        QVERIFY2(std::abs(wrote / size.bytes - 1) < 0.02, qPrintable(QStringLiteral("%1 said, %2 written").arg(size.bytes).arg(wrote)));
+        const QStringList sizes = said.filter(QStringLiteral(" so far"));
+        QVERIFY2(!sizes.isEmpty(), qPrintable(said.join(QLatin1Char('\n'))));
+        QVERIFY2(sizes.last().contains(QStringLiteral(" in all")), qPrintable(sizes.last()));
+        QFile::remove(file);
     }
 
     void everyControlReachableAndNamed() {

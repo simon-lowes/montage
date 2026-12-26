@@ -158,7 +158,14 @@ public:
     bool setImageSequenceRate(Id media, double fps);
     // Interpret Footage (core/Interpretation.h) on each of `media`; one undo step. False (with a message) if none changed.
     // `pulldowns`, when given, is each item's pulldown value (Interpretation::pulldown) in place of `how`'s.
-    bool interpretFootage(const std::vector<Id>& media, const Interpretation& how, bool keepHighlights = false,
+    // What `kept` names of how each item is read stays as each has it, whatever `how` says.
+    struct InterpretationKept {
+        bool highlights = false;   // camera RAW's
+        bool orientation = true;   // whether it is mirrored
+        bool soundTiming = true;   // where its sound is placed
+    };
+    bool interpretFootage(const std::vector<Id>& media, const Interpretation& how) { return interpretFootage(media, how, InterpretationKept()); }
+    bool interpretFootage(const std::vector<Id>& media, const Interpretation& how, InterpretationKept kept,
                           const std::map<Id, std::string>* pulldowns = nullptr);
     // The Interpret Footage dialog for `media`, applied when accepted.
     void interpretFootageDialog(const std::vector<Id>& media);

@@ -1,6 +1,7 @@
 // Montage — project file (.montage, JSON) reading and writing.
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "Model.h"
@@ -31,10 +32,16 @@ std::string gradeGraphToJsonString(const GradeGraph& g);
 bool gradeGraphFromJsonString(const std::string& json, GradeGraph& out);
 bool compositeGraphFromJsonString(const std::string& json, CompositeGraph& out);
 bool effectFromJsonString(const std::string& json, Effect& out);
-bool projectFromJson(const std::string& json, Project& out, std::string* error = nullptr,
-                     const std::string& projectPath = {});
+// A project a newer Montage saved (core/ProjectCompat.h) holds things this build would leave out, and what it then renders,
+// merges or brings in is not what was made. Refuse (what everything that reads a project does unless it says otherwise)
+// fails, with an error that says so; Read reads what this build knows of it, and is for a caller that tells the person.
+enum class NewerProject { Refuse, Read };
+bool projectFromJson(const std::string& json, Project& out, std::string* error = nullptr, const std::string& projectPath = {},
+                     NewerProject newer = NewerProject::Refuse);
 
-bool saveProject(const Project& p, const std::string& path, std::string* error = nullptr);
-bool loadProject(const std::string& path, Project& out, std::string* error = nullptr);
+// Written beside the file and put in its place once it is all on the disk: a full disk, or a crash part-way, leaves the
+// file as it was. `replace` is asked just before that, when given: false leaves the file as it was too (and no error).
+bool saveProject(const Project& p, const std::string& path, std::string* error = nullptr, const std::function<bool()>& replace = {});
+bool loadProject(const std::string& path, Project& out, std::string* error = nullptr, NewerProject newer = NewerProject::Refuse);
 
 }  // namespace montage

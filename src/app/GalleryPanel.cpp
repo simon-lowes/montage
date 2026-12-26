@@ -1,4 +1,5 @@
 #include "GalleryPanel.h"
+#include "FlowLayout.h"
 #include "Language.h"
 
 #include <QComboBox>
@@ -22,6 +23,12 @@
 #include "media/Jxl.h"
 
 namespace montage {
+
+namespace {
+// An album's name as shown: the first one's in the interface's language (it is "Stills" on disk and to scripts, so a
+// project's gallery and the shared albums are the same in every language).
+QString albumTitle(const std::string& name) { return name == kDefaultAlbum ? language::engine(name) : QString::fromStdString(name); }
+}  // namespace
 
 GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent), state_(state) {
     auto* v = new QVBoxLayout(this);
@@ -61,7 +68,7 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     v->addWidget(list_, 1);
 
-    auto* buttons = new QHBoxLayout;
+    auto* buttons = new FlowLayout;
     auto* grabButton = new QPushButton(tr("Grab Still"), this);
     grabButton->setObjectName(QStringLiteral("grabStill"));
     grabButton->setToolTip(tr("Keep the Program monitor's picture with the grade of the clip it shows"));
@@ -107,7 +114,7 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
         auto offer = [&](const std::string& name, bool shared) {
             const QString n = QString::fromStdString(name);
             if (n == album() && shared == albumShared()) return;
-            copyTo->addAction(shared ? tr("%1 (shared)").arg(n) : n, this, [this, n, shared] { copySelected(n, shared); });
+            copyTo->addAction(shared ? tr("%1 (shared)").arg(albumTitle(name)) : albumTitle(name), this, [this, n, shared] { copySelected(n, shared); });
         };
         for (const std::string& a : galleryAlbums(projectFolder().toStdString())) offer(a, false);
         for (const std::string& a : sharedAlbums()) offer(a, true);
@@ -196,13 +203,13 @@ void GalleryPanel::refresh() {
         const QSignalBlocker b(albums_);
         albums_->clear();
         for (const std::string& a : galleryAlbums(projectFolder().toStdString())) {
-            albums_->addItem(QString::fromStdString(a), QString::fromStdString(a));
+            albums_->addItem(albumTitle(a), QString::fromStdString(a));
             albums_->setItemData(albums_->count() - 1, false, kAlbumShared);
         }
         const std::vector<std::string> shared = sharedAlbums();
         if (!shared.empty()) albums_->insertSeparator(albums_->count());
         for (const std::string& a : shared) {
-            albums_->addItem(tr("%1 (shared)").arg(QString::fromStdString(a)), QString::fromStdString(a));
+            albums_->addItem(tr("%1 (shared)").arg(albumTitle(a)), QString::fromStdString(a));
             albums_->setItemData(albums_->count() - 1, true, kAlbumShared);
             albums_->setItemData(albums_->count() - 1, tr("A shared album: every project's Gallery lists it"), Qt::ToolTipRole);
         }

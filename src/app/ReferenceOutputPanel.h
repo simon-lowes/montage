@@ -86,6 +86,7 @@ private:
     bool keepStreams_ = false;  // (restarting for the sequence: the streams a controller switched off stay off)
     bool routed_ = false;       // a controller changed where (or whether) the streams go since the last start by hand
     nmos::NodeOptions nmosStarted_;
+    QString nmosError_;  // why the streams that go out are not offered ("" when they are, or were not to be)
 };
 
 class ReferenceOutputPanel : public QDialog {
@@ -128,6 +129,7 @@ private:
     QLineEdit* st2110MetaTo_;
     QCheckBox* nmos_;
     QLineEdit* nmosRegistry_;
+    QLineEdit* nmosAllowed_;
     QPushButton* saveSdp_;
     QFormLayout* form_;
     st2110::SenderOptions chosenSt2110() const;

@@ -100,7 +100,7 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
 // `height` and `fps` get the analysed picture's size and the media's rate. None are found or kept where `leaveOut`
 // says, or within half the features' spacing of it (a feature that moves there ends; one found after it leaves is a
 // new track).
-std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, double to, int maxWidth, int maxFeatures,
+std::vector<FeatureTrack> trackFeatures(const FramesOf& media, double from, double to, int maxWidth, int maxFeatures,
                                         int& width, int& height, double& fps, const SolveProgress& progress = {},
                                         const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr,
                                         const SolveLeaveOut& leaveOut = {});
@@ -111,7 +111,7 @@ std::vector<FeatureTrack> maskFeatureTracks(const std::vector<FeatureTrack>& tra
                                             const std::function<bool(int frame, Point2 at)>& covered);
 
 // Both: the camera of the media at `path` between `from` and `to`.
-bool solveMediaCamera(const std::string& path, double from, double to, const CameraSolveOptions& options, CameraSolve& out,
+bool solveMediaCamera(const FramesOf& media, double from, double to, const CameraSolveOptions& options, CameraSolve& out,
                       const SolveProgress& progress = {}, const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
 
 // Stands the scene on its ground: the plane most points lie on (RANSAC) among those level enough for a floor (seen by

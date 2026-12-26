@@ -23,9 +23,12 @@
 #include <memory>
 
 #include "EditorState.h"
+#include "Language.h"
 #include "ModelPacks.h"
+#include "WorkThreads.h"
 #include "core/Captions.h"
 #include "core/EditOps.h"
+#include "media/ImageSequence.h"
 #include "media/TextToSpeech.h"
 #include "media/VoiceClone.h"
 
@@ -63,7 +66,7 @@ bool clipVoice(const Project& p, const Sequence& s, Id clip, ClonedVoice& voice,
         if (error) *error = QString::fromStdString(err);
         return false;
     }
-    voice.from = (c->name.empty() ? m->name : c->name) + " (" + QFileInfo(QString::fromStdString(m->path)).fileName().toStdString() + ")";
+    voice.from = (c->name.empty() ? m->name : c->name) + " (" + mediaFileName(m->path) + ")";
     return true;
 }
 
@@ -144,7 +147,7 @@ std::vector<Id> generateSpeech(EditorState* state, const std::vector<SpeechLine>
     QFutureWatcher<std::string> watcher;
     QEventLoop wait;
     QObject::connect(&watcher, &QFutureWatcher<std::string>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([lines, paths, voice, speed, fps, done, cancel, cloned, note]() -> std::string {
+    watcher.setFuture(QtConcurrent::run(longWork(), [lines, paths, voice, speed, fps, done, cancel, cloned, note]() -> std::string {
         for (size_t i = 0; i < lines.size(); ++i) {
             if (*cancel) return "Cancelled";
             std::vector<float> audio;
@@ -248,7 +251,7 @@ SpeechDialog::SpeechDialog(EditorState* state, QWidget* parent) : QDialog(parent
     form->addRow(tr("Voice:"), voice_);
     language_ = new QComboBox(this);
     language_->setObjectName(QStringLiteral("speechLanguage"));
-    for (const CloneLanguage& l : voiceCloneLanguages()) language_->addItem(QString::fromUtf8(l.name), QString::fromUtf8(l.code));
+    for (const CloneLanguage& l : voiceCloneLanguages()) language_->addItem(language::engine(l.name), QString::fromUtf8(l.code));
     form->addRow(tr("Language:"), language_);
     sample_ = new QLabel(this);
     sample_->setObjectName(QStringLiteral("speechSample"));

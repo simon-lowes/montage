@@ -44,7 +44,7 @@ struct FdlCanvas {
 
 struct FdlContext {
     std::string label, creator;
-    std::string clipName, clipFile;  // its clip_id, when it names one ("" = none)
+    std::string clipName, clipFile;  // its clip_id, when it names one ("" = none); numbered frames as "shot.####.exr"
     std::vector<FdlCanvas> canvases;
 };
 

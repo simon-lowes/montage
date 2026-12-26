@@ -35,6 +35,13 @@ public:
     QString farmFolder() const { return farm_; }
     void setFarmFolder(const QString& folder);
     static QString farmServerKeyFile();
+    // The same for settings kept at `settings` (QSettings::fileName) and this user's configuration folder: in it when
+    // the settings are in the Windows registry, whose name is not a file's; else beside them.
+    static QString farmServerKeyFile(const QString& settings, const QString& config);
+    // The key kept there. Earlier versions took the registry's name for a file's, so the key went into a folder of that
+    // name on the drive Montage was started from: one found under any of `drives` (the last written, if several) is moved
+    // to where it belongs, and those files removed.
+    static QByteArray keptFarmServerKey(const QString& settings, const QString& config, const QStringList& drives);
     // The local job `id` (waiting, failed or cancelled) sent to the farm and taken off the queue; false with the error
     // shown. To a farm server it is sent on a worker (true once on its way): it leaves the queue once the server has
     // it, and a failure is shown then.

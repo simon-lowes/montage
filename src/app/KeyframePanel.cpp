@@ -567,7 +567,7 @@ void KeyframePanel::paintEvent(QPaintEvent*) {
     }
     if (rows_.empty()) {
         p.drawText(rect().adjusted(8, 0, -8, 0), Qt::AlignCenter | Qt::TextWordWrap,
-                   tr("No keyframes on %1 yet. Animate a parameter with ◷ in the Inspector, or drag its line on the timeline.")
+                   tr("No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.")
                        .arg(QString::fromStdString(c->name)));
         return;
     }

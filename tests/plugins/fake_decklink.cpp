@@ -121,10 +121,12 @@ struct Log {
     // the input
     const ModeInfo* signal = &kModes[3];
     bool signalTen = true;
+    int lose = 0;  // frames still to come without it
     std::string inMode, inFormat;
     bool inDetect = false;
     int formatChanges = 0, delivered = 0, noSignal = 0;
     int inChannels = 0;
+    int modeLists = 0;  // times the card was asked for its input's modes
 } g;
 
 std::string tcText(int h, int m, int s, int f) {
@@ -576,6 +578,10 @@ public:
         return m ? S_OK : E_INVALIDARG;
     }
     HRESULT STDMETHODCALLTYPE GetDisplayModeIterator(IDeckLinkDisplayModeIterator** it) override {
+        {
+            std::lock_guard l(g.m);
+            ++g.modeLists;
+        }
         *it = new ModeIterator;
         return S_OK;
     }
@@ -677,15 +683,17 @@ private:
             const int channels = channels_;
             const bool detect = detect_;
             const ModeInfo* signal;
-            bool signalTen;
+            bool signalTen, lost;
             {
                 std::lock_guard l(g.m);
                 signal = g.signal;
                 signalTen = g.signalTen;
+                lost = g.lose > 0;
+                if (lost) --g.lose;
             }
-            const bool matches = signal == mode;
+            const bool matches = signal == mode && !lost;
             const bool depthMatches = (format == bmdFormat10BitYUV) == signalTen;
-            if ((!matches || !depthMatches) && detect && !told_) {
+            if (signal && !lost && (!matches || !depthMatches) && detect && !told_) {
                 told_ = true;
                 lock.unlock();
                 {
@@ -705,6 +713,7 @@ private:
             Frame* f = nullptr;
             if (!matches) {
                 f = new Frame(mode->width, mode->height, rowBytesOf(format, mode->width), format, bmdFrameHasNoInputSource);
+                ++n;  // (the card's clock runs on)
                 std::lock_guard l(g.m);
                 ++g.noSignal;
             } else {
@@ -871,6 +880,7 @@ public:
     HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
 } factory;
 
+const wchar_t kClasses[] = L"Software\\Classes\\CLSID";
 const wchar_t kKey[] = L"Software\\Classes\\CLSID\\{BA6C6F44-6DA5-4DCE-94AA-EE2D1372A676}";
 
 }  // namespace
@@ -886,7 +896,8 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, LPVOID* out) {
 
 STDAPI DllCanUnloadNow() { return S_FALSE; }
 
-// Registers the stand-in's class for this user (on), or takes it away (off): 0 when done.
+// Registers the stand-in's class for this user (on), or takes it away (off): 0 when done. Its key is volatile, never
+// written to disk: a test that crashes before taking it away hides a real card's driver only until the user signs out.
 FAKE_EXPORT int fake_decklink_register(int on) {
     if (!on) return RegDeleteTreeW(HKEY_CURRENT_USER, kKey) == ERROR_SUCCESS ? 0 : 1;
     HMODULE self = nullptr;
@@ -896,8 +907,13 @@ FAKE_EXPORT int fake_decklink_register(int on) {
         !GetModuleFileNameW(self, path, MAX_PATH))
         return 1;
     HKEY key = nullptr;
+    // (the classes' own key kept as it is, or made to last: other programs' go in it)
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kClasses, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) return 1;
+    RegCloseKey(key);
+    key = nullptr;
+    RegDeleteTreeW(HKEY_CURRENT_USER, kKey);  // (one an earlier version left, which lasts)
     const std::wstring server = std::wstring(kKey) + L"\\InprocServer32";
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, server.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) return 1;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, server.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS) return 1;
     const wchar_t both[] = L"Both";
     const bool ok = RegSetValueExW(key, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(path), DWORD((wcslen(path) + 1) * sizeof(wchar_t))) == ERROR_SUCCESS &&
                     RegSetValueExW(key, L"ThreadingModel", 0, REG_SZ, reinterpret_cast<const BYTE*>(both), DWORD(sizeof both)) == ERROR_SUCCESS;
@@ -911,14 +927,20 @@ FAKE_EXPORT IDeckLinkIterator* CreateDeckLinkIteratorInstance_0004() { return ne
 
 #endif
 
-// The input's signal: a mode by its name here ("PAL"), at 10 bits or 8. 0 when it is one of the card's.
+// The input's signal: a mode by its name here ("PAL"), at 10 bits or 8, or none (""). 0 when it is one of the card's.
 FAKE_EXPORT int fake_decklink_signal(const char* mode, int tenBit) {
     const ModeInfo* m = modeNamed(mode);
-    if (!m) return 1;
+    if (!m && *mode) return 1;
     std::lock_guard l(g.m);
     g.signal = m;
     g.signalTen = tenBit != 0;
     return 0;
+}
+
+// The signal lost for the next `frames` frames, then as it was.
+FAKE_EXPORT void fake_decklink_lose(int frames) {
+    std::lock_guard l(g.m);
+    g.lose = frames;
 }
 
 // Forgets what was kept.
@@ -936,7 +958,7 @@ FAKE_EXPORT void fake_decklink_reset() {
     g.maxLuminance = -1;
     g.shownAt.clear();
     g.audioChannels = 0, g.audioFrames = 0, g.a0 = g.a1 = 0;
-    g.inDetect = false, g.formatChanges = g.delivered = g.noSignal = g.inChannels = 0;
+    g.lose = 0, g.inDetect = false, g.formatChanges = g.delivered = g.noSignal = g.inChannels = g.modeLists = 0;
     g.signal = signal, g.signalTen = ten;
 }
 
@@ -959,11 +981,11 @@ FAKE_EXPORT int fake_decklink_info(char* out, int size) {
     std::snprintf(text, sizeof text,
                   "mode=%s enables=%d format=%s shown=%d late=%d flushed=%d rowbytes=%ld first=%s middle=%s tc=%s tclast=%s drop=%d "
                   "eotf=%lld space=%lld maxlum=%g ch=%d aframes=%lld a0=%g a1=%g span=%.3f gapmin=%.1f gapmax=%.1f "
-                  "inmode=%s informat=%s detect=%d changes=%d delivered=%d nosignal=%d inch=%d",
+                  "inmode=%s informat=%s detect=%d changes=%d delivered=%d nosignal=%d inch=%d modelists=%d",
                   g.outMode.c_str(), g.outEnables, g.outFormat.c_str(), g.shown, g.late, g.flushed, g.rowBytes, bytes(g.first).c_str(), bytes(g.middle).c_str(),
                   g.tcFirst.c_str(), g.tcLast.c_str(), g.tcDrop ? 1 : 0, (long long)g.eotf, (long long)g.space, g.maxLuminance, g.audioChannels,
                   (long long)g.audioFrames, g.a0, g.a1, g.shownAt.empty() ? 0.0 : g.shownAt.back(), gapMin, gapMax, g.inMode.c_str(), g.inFormat.c_str(),
-                  g.inDetect ? 1 : 0, g.formatChanges, g.delivered, g.noSignal, g.inChannels);
+                  g.inDetect ? 1 : 0, g.formatChanges, g.delivered, g.noSignal, g.inChannels, g.modeLists);
     const int n = int(std::strlen(text));
     if (out && size > 0) {
         std::strncpy(out, text, size_t(size - 1));

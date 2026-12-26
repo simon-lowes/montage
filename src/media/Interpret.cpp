@@ -50,8 +50,17 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
         media = m->subclipOf;  // a subclip is read as its media is
         m = p.findMedia(media);
     }
-    if (!m || m->path.empty() || (m->kind != MediaKind::Video && m->kind != MediaKind::Image) || !m->hasVideo)
+    if (m && !m->path.empty() && m->kind == MediaKind::Audio) {
+        // (a recording: only when its sound is heard)
+        Interpretation only = interpretationOf(*m);
+        only.sound = i.sound;
+        if (i.sound == interpretationOf(*m).sound) return Result::fail(i == only ? "" : "Interpret Footage is for videos and stills");
+        i = only;
+    } else if (!m || m->path.empty() || (m->kind != MediaKind::Video && m->kind != MediaKind::Image) || !m->hasVideo) {
         return Result::fail("Interpret Footage is for videos and stills");
+    }
+    if (!validOrientation(i.orientation)) return Result::fail("Orientation is as the file asks, or turned");
+    if (!validSoundTiming(i.sound)) return Result::fail("Sound is at the times the file gives, or joined");
     if (i.fps.valid() && (i.fps.toDouble() < 1 || i.fps.toDouble() > 1000)) return Result::fail("The frame rate must be 1 to 1000");
     if (i.par != 0 && (i.par < 0.1 || i.par > 10)) return Result::fail("The pixel aspect must be 0.1 to 10");
     if (!validAlphaMode(i.alpha)) return Result::fail("Alpha is straight, premultiplied, ignore or invert");
@@ -68,6 +77,7 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     if (!validStereoLayout(i.stereo)) return Result::fail("Stereo 3D is none, sbs, sbs_half, tb, tb_half or mv");
     i.eye = 0;  // which eye is read is the renderer's choice, never the media's
     i.gainMap = interpretationOf(*m).gainMap;  // (its colour's interpretation, not the footage's)
+    if (!m->hasAudio) i.sound.clear();
     const bool still = m->kind == MediaKind::Image;
     if (still) i.fps = Rational{0, 1}, i.fields.clear(), i.keepPitch = false, i.stereo.clear(), i.swapEyes = false;
     // An image sequence's rate is part of its own path.
@@ -95,11 +105,19 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     if (path == m->path) return changed ? Result{} : Result::fail("");
     MediaItem probe;
     std::string err;
-    if (!probeMedia(path, probe, &err)) return Result::fail(err.empty() ? "It cannot be read that way" : err);
+    HeaderFacts header;
+    if (!probeMedia(path, probe, &err, &header)) return Result::fail(err.empty() ? "It cannot be read that way" : err);
     // New media seconds per old one, so everything keeps to the same frame.
     // (Pulldown removed plays four frames for each five over the same time.)
     auto pace = [](const MediaItem& x, const Interpretation& in) { return x.fps.toDouble() * (in.pulldown.empty() ? 1.0 : 1.25); };
-    const double ratio = !still && m->fps.valid() && probe.fps.valid() ? pace(*m, interpretationOf(*m)) / pace(probe, i) : 1.0;
+    // (By the file's own rate where no pulldown is involved: a varying rate read before Montage told them apart was an
+    // average, and is not a change of speed.)
+    const Interpretation before = interpretationOf(*m);
+    if (!still && before.pulldown == i.pulldown && before.timeScale() == i.timeScale()) keepReading(probe, *m, header);  // (played as before)
+    if (before.orientation != i.orientation || before.sound != i.sound) p.footageToLookAt.erase(media);  // (its editor has)
+    const double ratio = still || !m->fps.valid() || !probe.fps.valid()     ? 1.0
+                         : before.pulldown.empty() && i.pulldown.empty() ? before.timeScale() / i.timeScale()
+                                                                         : pace(*m, before) / pace(probe, i);
     m->path = path;
     m->proxyPath.clear();
     m->width = probe.width;
@@ -107,6 +125,7 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     m->stereo = probe.stereo;
     if (!still) {
         m->fps = probe.fps;
+        m->slowestFps = probe.slowestFps, m->fastestFps = probe.fastestFps, m->frameLead = probe.frameLead;
         m->duration = probe.duration;
         for (double* tc : {&m->timecode, &m->ltcTimecode, &m->fileTimecode})
             if (*tc >= 0) *tc *= ratio;
@@ -156,6 +175,7 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
         sub.stereo = m->stereo;
         if (!still) {
             sub.fps = m->fps;
+            sub.slowestFps = m->slowestFps, sub.fastestFps = m->fastestFps, sub.frameLead = m->frameLead;
             sub.duration = sub.subclipOut - sub.subclipIn;
             if (m->timecode >= 0) sub.timecode = m->timecode + sub.subclipIn;
             sub.ltcTimecode = m->ltcTimecode >= 0 ? m->ltcTimecode + sub.subclipIn : -1;

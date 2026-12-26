@@ -38,6 +38,11 @@ void CurveEditor::setPoints(const QString& points) {
     update();
 }
 
+void CurveEditor::setLineColour(const QColor& c) {
+    line_ = c;
+    update();
+}
+
 QString CurveEditor::points() const {
     QStringList out;
     for (const QPointF& p : pts_) out << QStringLiteral("%1,%2").arg(p.x(), 0, 'g', 4).arg(p.y(), 0, 'g', 4);
@@ -116,7 +121,7 @@ void CurveEditor::paintEvent(QPaintEvent*) {
         if (i == 0) path.moveTo(w);
         else path.lineTo(w);
     }
-    p.setPen(QPen(theme::kAccent, 2));
+    p.setPen(QPen(line_.isValid() ? line_ : theme::kAccent, 2));
     p.drawPath(path);
     p.setPen(QPen(Qt::black, 1));
     p.setBrush(Qt::white);

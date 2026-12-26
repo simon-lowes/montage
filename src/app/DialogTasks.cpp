@@ -20,6 +20,7 @@
 #include "DialogTasks.h"
 #include "EditorState.h"
 #include "InspectorWidget.h"
+#include "Language.h"
 #include "core/CaptionTools.h"
 #include "core/Adr.h"
 #include "core/EditOps.h"
@@ -166,7 +167,9 @@ QJsonObject applyDuck(EditorState* state, const QJsonObject& input, const QJsonO
 // --- Detect Scene Cuts ---
 
 bool runSceneCuts(TaskRun& t) {
-    const std::vector<double> cuts = detectSceneCuts(t.input.value("path").toString().toStdString(), 0.5, t.progress, t.cancel, &t.error);
+    FramesOf media(t.input.value("path").toString().toStdString());
+    media.fps = t.input.value("fps").toDouble(), media.lead = t.input.value("lead").toDouble();
+    const std::vector<double> cuts = detectSceneCuts(media, 0.5, t.progress, t.cancel, &t.error);
     if (t.cancelled() || !t.error.empty()) return false;
     QJsonArray a;
     for (double c : cuts) a.append(c);
@@ -830,7 +833,7 @@ QJsonObject applyTranslateCaptions(EditorState* state, const QJsonObject& input,
     if (!trackFrom(result, t)) return {{"changed", false}, {"failed", true}};
     const Id id = addCaptionTrack(state, input, input.value("transcript").toBool() ? CaptionText::tr("Translate Transcript") : CaptionText::tr("Translate Captions"), t, false);
     if (!id) return {{"changed", false}, {"failed", true}};
-    return {{"changed", true}, {"track", QString::number(id)}, {"message", CaptionText::tr("Translated into %1").arg(QString::fromStdString(translationLanguageName(t.language)))}};
+    return {{"changed", true}, {"track", QString::number(id)}, {"message", CaptionText::tr("Translated into %1").arg(language::engine(translationLanguageName(t.language)))}};
 }
 
 SdhDraftOptions sdhOptionsFrom(const QJsonObject& j) {

@@ -22,8 +22,9 @@ namespace montage::crash {
 QString reportsFolder();
 
 // Installs the handlers that write a report and count the crash: on Linux and macOS for the signals of a crash
-// (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, on a stack of their own), on Windows for an exception nothing handled
-// (and SIGABRT); everywhere std::terminate. What a report says of the version and the system is made here, as is its
+// (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT), on Windows for an exception nothing handled (and SIGABRT); everywhere
+// std::terminate. They run on a stack of their own on every thread, so one that ran out of its own is reported too
+// (core/ThreadStacks.h). What a report says of the version and the system is made here, as is its
 // folder (named now, when the handlers can no longer ask). Once Montage's name and version are set; again does nothing.
 void install();
 bool installed();

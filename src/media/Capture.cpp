@@ -13,6 +13,7 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <utility>
 #include <vector>
 
 #include <QFile>
@@ -856,7 +857,7 @@ std::vector<std::string> captureDeviceKinds() {
     if (omt::vmxAvailable()) out.push_back("omt");
 #endif
     out.push_back("st2110");
-    if (!output::deckLinkInputs().empty()) out.push_back("decklink");
+    if (output::anyDeckLinkInput()) out.push_back("decklink");
 #ifdef MONTAGE_WITH_AVDEVICE
     avdevice_register_all();
     for (const char* name : {"v4l2", "alsa", "pulse", "avfoundation", "dshow", "lavfi"})
@@ -930,8 +931,9 @@ SwsContext* rgbScaler(SwsContext* sws, int* kept, const AVFrame* f, int w, int h
 // An HDR picture's R'G'B' code values at w by h.
 bool lightOf(SwsContext* sws, const AVFrame* f, int w, int h, Image& out) {
     std::vector<uint16_t> deep(size_t(w) * size_t(h) * 4);
-    uint8_t* dst[1] = {reinterpret_cast<uint8_t*>(deep.data())};
-    const int stride[1] = {w * 8};
+    // (four of each, here and below: the scaler reads them all, whatever the format uses)
+    uint8_t* dst[4] = {reinterpret_cast<uint8_t*>(deep.data())};
+    const int stride[4] = {w * 8};
     if (sws_scale(sws, f->data, f->linesize, 0, f->height, dst, stride) <= 0) return false;
     out = Image(w, h, Image::Uninitialized{});
     for (int y = 0; y < h; ++y) {
@@ -1022,8 +1024,8 @@ void LiveFeed::picture(const AVFrame* f) {
             img = sdrView(std::move(light), hdr);
         } else {
             img = QImage(w, h, QImage::Format_RGB32);
-            uint8_t* dst[1] = {img.bits()};
-            const int stride[1] = {int(img.bytesPerLine())};
+            uint8_t* dst[4] = {img.bits()};
+            const int stride[4] = {int(img.bytesPerLine())};
             sws_scale(sws_, f->data, f->linesize, 0, f->height, dst, stride);
         }
     }
@@ -1088,8 +1090,8 @@ LiveFeed::Full LiveFeed::full(int maxWidth, int maxHeight, int64_t after) const 
             }
         } else if (fullSws_) {
             out.picture = QImage(w, h, QImage::Format_RGB32);
-            uint8_t* dst[1] = {out.picture.bits()};
-            const int stride[1] = {int(out.picture.bytesPerLine())};
+            uint8_t* dst[4] = {out.picture.bits()};
+            const int stride[4] = {int(out.picture.bytesPerLine())};
             ok = sws_scale(fullSws_, f->data, f->linesize, 0, f->height, dst, stride) > 0;
         }
     }
@@ -1314,8 +1316,10 @@ void Recorder::run() {
         AVFrame* sound = nullptr;
         bool sameInput = true;
         AVRational tb{1, 1};
+        bool afterLoss = false;
     };
     std::deque<Held> heldSound;
+    bool afterLoss = false;  // the feed's next sound comes after a loss (st2110::InputFrame::afterLoss): placed at its time
     std::function<bool(AVFrame*, bool, AVRational)> placeSound;  // (putSound, for putPicture)
 
     auto write = [&](AVCodecContext* enc, AVStream* st, AVFrame* f) -> bool {
@@ -1492,6 +1496,8 @@ void Recorder::run() {
             const int64_t at = r.sound->pts + int64_t(std::llround((r.zero - t0) * 48000));  // (its first sample's place here)
             const int n = r.sound->nb_samples;
             if (r.sound->ch_layout.nb_channels != aenc->ch_layout.nb_channels || r.sound->format != aenc->sample_fmt || at + n <= nextSample) continue;
+            // (only two seconds are kept: further on than that, its times are of another clock, one a feed started again)
+            if (at - nextSample > 2 * 48000) continue;
             // (a gap in what was kept, silence there before: silence here too)
             if (at > nextSample && !silence(at - nextSample)) return false;
             const int skip = int(nextSample - at);
@@ -1906,10 +1912,13 @@ void Recorder::run() {
                 bool ok = carrySound();
                 std::deque<Held> held;
                 held.swap(heldSound);
+                const bool own = afterLoss;  // (this picture's own sound's, which comes after these)
                 for (Held& h : held) {
+                    afterLoss = h.afterLoss;
                     if (ok) ok = placeSound(h.sound, h.sameInput, h.tb);
                     av_frame_free(&h.sound);
                 }
+                afterLoss = own;
                 if (!ok) return false;
             }
             if (cs.onCue)
@@ -2059,7 +2068,7 @@ void Recorder::run() {
     auto putSound = [&](AVFrame* f, bool sameInput, AVRational tb) -> bool {
         if (!headerWritten && switched) {
             if (heldSound.size() < 256)
-                if (AVFrame* keep = av_frame_clone(f)) heldSound.push_back({keep, sameInput, tb});
+                if (AVFrame* keep = av_frame_clone(f)) heldSound.push_back({keep, sameInput, tb, sameInput && std::exchange(afterLoss, false)});
             return true;
         }
         if (!headerWritten || !aenc) return true;
@@ -2119,7 +2128,17 @@ void Recorder::run() {
         // its times, and sound without times is moved once, at its start)
         if (!sameInput && (!std::isnan(t) || !audioStarted)) expected -= int64_t(std::llround(std::clamp(cs.soundLatency, 0.0, 2.0) * 48000));
         const int64_t diff = expected - nextSample;
-        if (!audioStarted || (std::llabs(diff) > 4800 && std::llabs(diff) < 96000)) {
+        const bool lossBefore = sameInput && std::exchange(afterLoss, false);
+        if (lossBefore && audioStarted && !std::isnan(t) && std::llabs(diff) < 96000) {
+            // (exactly there, as at the start: a gap of a frame or two is no jitter, and left be it would put all the
+            // sound after it that much early. What was still to be dropped of sound that came early is worked out anew:
+            // it was counted with no gap in what followed.)
+            if (diff > 0 && !silence(std::min<int64_t>(diff, endSample - nextSample))) {
+                av_frame_unref(sound);
+                return false;
+            }
+            skipSamples = std::max<int64_t>(0, -diff);
+        } else if (!audioStarted || (std::llabs(diff) > 4800 && std::llabs(diff) < 96000)) {
             // (exactly at the start; after it, gaps and overlaps of more than a tenth of a second, so jitter is left be;
             // past two seconds a jump in the clock, which the pictures take up)
             if (diff > 0 && !silence(std::min<int64_t>(diff, std::min<int64_t>(48000 * 10, endSample - nextSample)))) {
@@ -2376,12 +2395,54 @@ void Recorder::run() {
     };
 #endif
 
+    // A signal's format as a person reads it: "1920x1080i, 25 frames a second", its colour where it is not plain SDR.
+    auto described = [](const st2110::VideoFormat& v) {
+        char b[96];
+        std::snprintf(b, sizeof b, "%dx%d%s, %.4g frames a second", v.width, v.height, v.interlaced ? "i" : "p",
+                      v.fps.den > 0 ? double(v.fps.num) / double(v.fps.den) : 0.0);
+        std::string s = b;
+        if (v.tcs != "SDR") s += ", " + v.tcs;
+        else if (v.colorimetry != "BT709") s += ", " + v.colorimetry;
+        return s;
+    };
+
     // An ST 2110 frame: its picture, with the colour its SDP gave and the time code its ancillary data carried, then its
     // sound (the samples of its own time span).
     auto decodeSt2110 = [&](Item& item, bool soundOnly) -> bool {
         Input& in = inputs[item.input];
         const st2110::InputFrame& f = *item.st2110;
         const int64_t pts = f.ptpNs / 100;
+        if (f.afterLoss) afterLoss = true;  // (until a frame with sound: this one may have none)
+        // A card's signal that is no longer what it was when the file (or the watching) began: its size, frame rate,
+        // fields or colour. One file holds one format, so the recording ends whole at the last picture before, and says
+        // so; a feed only watched is watched on as it is now.
+        if (f.video && !soundOnly && in.videoStream >= 0) {
+            const st2110::VideoFormat was = in.st2110Video, &now = *f.video;
+            if (was.width != now.width || was.height != now.height || was.fps != now.fps || was.interlaced != now.interlaced ||
+                was.colorimetry != now.colorimetry || was.tcs != now.tcs) {
+                in.st2110Video = now;
+                in.rate = {now.fps.num, now.fps.den};
+                if (headerWritten && (!watchOnly || cs.onPicture)) {
+                    warning = "The feed's format changed (from " + described(was) + ", to " + described(now) +
+                              "), so the recording ended there. Record again to go on in the new format";
+                    timedOut = true;
+                    return true;
+                }
+                // (the card was started again, and its clock with it: the sound kept by the old one's times, and the time
+                // code that ran by them, belong to nothing that comes now. Kept, a file begun next would have started
+                // with silence as long as the clock went back, and all its sound that late.)
+                for (Placed& r : recentSound) av_frame_free(&r.sound);
+                recentSound.clear();
+                recentSamples = 0;
+                for (Held& h : heldSound) av_frame_free(&h.sound);
+                heldSound.clear();
+                tcSeen.clear();
+                if (headerWritten) {
+                    endFile();
+                    setFile({});
+                }
+            }
+        }
         // (a feed decoded smaller for a tile while it is only watched: at its own size again while a viewer shows it
         // whole, as the Source monitor does a feed taken live; from the next codestream on)
         if (watchOnly && in.st2110Proxy > 0 && in.st2110) in.st2110->setJpegXsProxy(cs.live && cs.live->wholeWanted() ? 0 : in.st2110Proxy);

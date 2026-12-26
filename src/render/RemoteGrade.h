@@ -15,12 +15,18 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "core/Model.h"
 #include "render/RemoteReview.h"
+
+namespace montage {
+struct ProjectOrigin;
+}
 
 namespace montage::remote {
 
@@ -104,7 +110,12 @@ public:
     void stop();
     bool running() const;
     // The colourist's project, when it has changed since the last call (its revision in `revision`).
-    bool takeProject(Project& out, uint64_t* revision = nullptr, std::string* error = nullptr);
+    // One from a newer Montage (core/ProjectCompat.h) is refused, unless `origin` is given: then it is read as far as this
+    // build knows it, and `origin` says so, for the caller to tell the person.
+    bool takeProject(Project& out, uint64_t* revision = nullptr, std::string* error = nullptr, ProjectOrigin* origin = nullptr);
+    // Whether takeProject has one to give. (takeProject reads the whole project, so it may be called on another thread
+    // than the rest, one call at a time.)
+    bool hasProject() const;
     // The colourist's view, and how long ago it came (ms); false before the first.
     bool view(ViewState& out, int64_t* ageMs = nullptr) const;
     void sendNote(const output::RemoteMarker& m);
@@ -119,6 +130,8 @@ public:
     Status status() const;
     // (Testing: changes its copy of the project as a lost patch would, so the next check finds drift.)
     void damageForTest();
+    // (Testing: its copy of the project as a newer Montage's would be, of level `level` and with something unknown here.)
+    void newerForTest(int level);
 
 private:
     struct Impl;
@@ -152,8 +165,22 @@ bool mergeClientProject(const std::string& base, Project mine, const std::string
                         std::string* error = nullptr);
 
 // The client's own media in place of the colourist's: each media item it also has (by id, of the same kind, size and
-// length) keeps its files; the colourist's network-share paths are not kept.
-void keepLocalMedia(const Project& local, Project& received);
+// length) keeps its files, and whether they are still to be looked at (Project::footageToLookAt); the colourist's
+// network-share paths are not kept. Gives the ids of the items that kept the client's files.
+std::set<Id> keepLocalMedia(const Project& local, Project& received);
+// A colourist's media item as an older Montage read it, found once in a session: such a colourist's project comes as it
+// was written there at every change.
+struct FootageAsSent {
+    std::string path, stereo, colorSpace;
+    int width = 0, height = 0;
+    bool toLookAt = false;
+};
+using FootageSeen = std::map<std::string, FootageAsSent>;
+// A project from a colourist whose Montage is older than the way this one reads footage (Project::footageChecked and the
+// two beside it): the colourist's own files are read as they are there (media/Decoder.h checkStereoMedia), `seen`
+// keeping what was found, and the client's own (`kept`, of keepLocalMedia, which comes first) stay as the client has
+// them; the project is then one of this Montage's, saved and rendered as it is seen here.
+void readFootageAsSent(Project& received, const std::set<Id>& kept, FootageSeen& seen);
 // Whether frame `t` of `s` shows a picture from media the client lacks (`missing`), which then comes from the stream.
 bool needsStream(const Project& p, const Sequence& s, FrameTime t, const std::function<bool(Id media)>& missing);
 

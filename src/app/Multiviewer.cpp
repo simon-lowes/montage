@@ -868,6 +868,7 @@ QString Multiviewer::statusText() const {
 bool Multiviewer::addInteractive() {
     QDialog d(this);
     d.setWindowTitle(tr("Add Input"));
+    d.setObjectName(QStringLiteral("addInputDialog"));
     auto* form = new QFormLayout(&d);
     auto* kind = new QComboBox(&d);
     kind->addItem(tr("Network stream (SRT, RIST, UDP...)"), QString());

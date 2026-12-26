@@ -6,8 +6,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFile>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -16,9 +14,6 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -27,83 +22,17 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrent>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 
 #include "AnalysisTasks.h"
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "ModelPacks.h"
 #include "media/Diarizer.h"
 
 namespace montage {
-
-// ---- Model download ---------------------------------------------------------
-
-ModelDownload::ModelDownload(QObject* parent) : QObject(parent), net_(new QNetworkAccessManager(this)) {}
-
-ModelDownload::~ModelDownload() {
-    if (reply_) {
-        reply_->disconnect(this);
-        reply_->abort();
-        reply_->deleteLater();
-    }
-    if (file_ && file_->isOpen()) {
-        file_->close();
-        file_->remove();
-    }
-}
-
-void ModelDownload::start(const std::string& model) {
-    if (reply_) return;
-    const QString dir = QString::fromStdString(whisperModelsDirectory());
-    target_ = dir + "/ggml-" + QString::fromStdString(model) + ".bin";
-    delete file_;
-    file_ = new QFile(target_ + ".part", this);
-    if (!QDir().mkpath(dir) || !file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        const QString err = tr("Cannot write to %1").arg(QDir::toNativeSeparators(dir));
-        QMetaObject::invokeMethod(this, [this, err] { done(false, err); }, Qt::QueuedConnection);
-        return;
-    }
-    QNetworkRequest req(QUrl(QString::fromStdString(whisperModelUrl(model))));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Montage/" MONTAGE_VERSION));
-    reply_ = net_->get(req);
-    connect(reply_, &QNetworkReply::readyRead, this, [this] {
-        if (reply_ && file_) file_->write(reply_->readAll());
-    });
-    connect(reply_, &QNetworkReply::downloadProgress, this, &ModelDownload::progress);
-    connect(reply_, &QNetworkReply::finished, this, [this] {
-        QNetworkReply* r = reply_;
-        reply_ = nullptr;
-        r->deleteLater();
-        file_->write(r->readAll());
-        file_->close();
-        const QString part = file_->fileName();
-        const bool aborted = r->error() == QNetworkReply::OperationCanceledError;
-        const QVariant status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-        QString err;
-        if (aborted) {
-            // Cancelled: no message.
-        } else if (r->error() != QNetworkReply::NoError) {
-            err = tr("The download failed: %1").arg(r->errorString());
-        } else if (status.isValid() && status.toInt() >= 400) {
-            err = tr("The download failed (HTTP %1)").arg(status.toInt());
-        } else if (!isWhisperModelFile(part.toStdString())) {
-            err = tr("The downloaded file is not a speech model");
-        } else {
-            QFile::remove(target_);
-            if (!QFile::rename(part, target_)) err = tr("Cannot save %1").arg(QDir::toNativeSeparators(target_));
-        }
-        if (aborted || !err.isEmpty()) QFile::remove(part);
-        done(!aborted && err.isEmpty(), err);
-    });
-}
-
-void ModelDownload::abort() {
-    if (reply_) reply_->abort();
-}
-
-void ModelDownload::done(bool ok, const QString& error) { emit finished(ok, error); }
 
 // ---- Options dialog ---------------------------------------------------------
 
@@ -295,34 +224,46 @@ void startTranscription(EditorState* state, const std::vector<Id>& media, const 
         runTranscription(state, jobs, options, parent);
         return;
     }
-    // Fetch the model first, then carry on.
+    // Fetch the model first, then carry on: the same file the model manager keeps (app/ModelManager.h), from what either
+    // has fetched of it already.
     const WhisperModel* model = modelNamed(options.model);
-    const QString label = model ? QString::fromStdString(model->label) : QString::fromStdString(options.model);
+    const std::vector<ModelPack> packs = whisperModelPacks();
+    const auto pack = std::find_if(packs.begin(), packs.end(), [&](const ModelPack& p) { return p.id == "whisper-" + options.model; });
+    if (!model || pack == packs.end()) {
+        QMessageBox::warning(parent, QObject::tr("Transcribe"),
+                             QObject::tr("The speech model %1 was not found").arg(QDir::toNativeSeparators(QString::fromStdString(options.model))));
+        return;
+    }
+    const QString label = QString::fromStdString(model->label);
     auto* dlg = new QProgressDialog(QObject::tr("Downloading the speech model…"), QObject::tr("Cancel"), 0, 1000, parent);
     dlg->setWindowTitle(QObject::tr("Transcribe"));
     dlg->setWindowModality(Qt::WindowModal);
     dlg->setMinimumDuration(0);
     dlg->setAutoClose(false);
     dlg->setAutoReset(false);
-    auto* download = new ModelDownload(dlg);
-    QObject::connect(download, &ModelDownload::progress, dlg, [dlg, label](qint64 got, qint64 total) {
+    auto* download = new ModelPackDownload(*pack, dlg);
+    auto* meter = new DownloadMeter(dlg);
+    QObject::connect(download, &ModelPackDownload::progress, dlg, [dlg, meter, download](qint64 got, qint64 total) {
         if (total > 0) dlg->setValue(int(1000 * got / total));
-        dlg->setLabelText(QObject::tr("Downloading the %1 speech model: %2 of %3")
-                              .arg(label, megabytes(got), total > 0 ? megabytes(total) : QObject::tr("?")));
+        meter->note(got, total, download->received());
     });
-    QObject::connect(dlg, &QProgressDialog::canceled, download, &ModelDownload::abort);
+    QObject::connect(download, &ModelPackDownload::checking, meter, &DownloadMeter::checking);
+    QObject::connect(meter, &DownloadMeter::said, dlg, [dlg, label](const QString& text) {
+        dlg->setLabelText(QObject::tr("Downloading the %1 speech model: %2").arg(label, text));
+    });
+    QObject::connect(dlg, &QProgressDialog::canceled, download, &ModelPackDownload::abort);
     QPointer<EditorState> st(state);
-    QObject::connect(download, &ModelDownload::finished, dlg,
+    QObject::connect(download, &ModelPackDownload::finished, dlg,
                      [st, dlg, jobs, options, parent](bool ok, const QString& error) {
                          closeProgress(dlg, parent);
                          if (!st) return;
                          if (ok) runTranscription(st, jobs, options, parent);
                          else if (!error.isEmpty()) QMessageBox::warning(parent, QObject::tr("Transcribe"), error);
                      });
-    download->start(options.model);
+    download->start();
 }
 
-void exportTranscript(const MediaItem& media, QWidget* parent) {
+void exportTranscript(const EditorState* state, const MediaItem& media, QWidget* parent) {
     if (!media.transcript) return;
     QSettings settings = appSettings();
     const QString dir = settings.value("transcribe/exportDir", QFileInfo(QString::fromStdString(media.path)).absolutePath())
@@ -330,8 +271,8 @@ void exportTranscript(const MediaItem& media, QWidget* parent) {
     const QString srt = QObject::tr("SubRip captions (*.srt)"), vtt = QObject::tr("WebVTT captions (*.vtt)"),
                   txt = QObject::tr("Plain text (*.txt)"), json = QObject::tr("Transcript with word timings (*.json)");
     QString filter = srt;
-    QString path = QFileDialog::getSaveFileName(
-        parent, QObject::tr("Export Transcript"),
+    QString path = exportFileName(
+        state, parent, QObject::tr("Export Transcript"),
         dir + "/" + QFileInfo(QString::fromStdString(media.name)).completeBaseName() + ".srt",
         QStringList{srt, vtt, txt, json}.join(";;"), &filter);
     if (path.isEmpty()) return;

@@ -16,6 +16,7 @@
 #include <QFileSystemWatcher>
 #include <QDirIterator>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <cmath>
 #include <QSet>
 #include <QTimer>
@@ -29,6 +30,7 @@
 #include "audio/AraHost.h"
 #include "core/Ambisonics.h"
 #include "core/FilmCount.h"
+#include "core/Interpretation.h"
 #include "core/MediaLog.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectLock.h"
@@ -41,9 +43,13 @@
 #include "media/ImageSequence.h"
 #include "media/Relink.h"
 #include "media/VectorLayers.h"
+#include "render/ColorSpace.h"
 #include "render/VfxShots.h"
+#include "Language.h"
+#include "ProjectWriter.h"
 #include "Settings.h"
 #include "ThumbnailCache.h"
+#include "WorkThreads.h"
 #include "core/Preferences.h"
 
 namespace montage {
@@ -66,7 +72,10 @@ void dropUnusedAraSessions() {
 }
 }  // namespace
 
-EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaultProject()) {
+EditorState::EditorState(QObject* parent) : QObject(parent), writer_(std::make_shared<ProjectWriter>()), project_(makeDefaultProject()) {
+    // The Source monitor's marks, before anything else looks at them.
+    connect(this, &EditorState::sequenceSwitched, this, &EditorState::followSourceRate);
+    connect(this, &EditorState::projectChanged, this, &EditorState::followSourceRate);
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
@@ -148,6 +157,12 @@ EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaul
 }
 
 EditorState::~EditorState() {
+    // A save under way: its file is written, and its lock settled, before the lock is let go. (Nobody is told: the
+    // window may be going too.)
+    closing_ = true;
+    blockSignals(true);
+    stopFootageScan();
+    writer_->finish();
     std::erase(liveStates(), this);
     if (liveStates().empty()) {
         MediaPool::instance().setReadyCallback(nullptr);
@@ -625,8 +640,9 @@ void EditorState::reloadChangedMedia(const QStringList& paths) {
             MediaPool::instance().forget(p);
             ThumbnailCache::instance().forget(QString::fromStdString(p));
             MediaItem fresh;
-            if (!probeMedia(p, fresh)) continue;
-            applyProbedFacts(p, fresh);
+            HeaderFacts header;
+            if (!probeMedia(p, fresh, nullptr, &header)) continue;
+            applyProbedFacts(p, fresh, header);
             for (const MediaItem& m : project_.media) {
                 if (m.path != p) continue;
                 if (!m.subclipOf) names << QString::fromStdString(m.name);
@@ -663,14 +679,18 @@ void EditorState::setClock(std::function<qint64()> clock) {
     clock_ = clock ? std::move(clock) : std::function<qint64()>([] { return QDateTime::currentMSecsSinceEpoch(); });
 }
 
-bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fresh) {
+bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fresh, const HeaderFacts& header) {
     auto apply = [&](Project& p) {
         bool changed = false;
-        for (MediaItem& m : p.media)
-            if (m.path == path && !sameProbedFacts(m, fresh, !m.subclipOf)) {
-                copyProbedFacts(m, fresh, !m.subclipOf);  // (a subclip's range is its own)
+        for (MediaItem& m : p.media) {
+            if (m.path != path) continue;
+            MediaItem now = fresh;
+            keepReading(now, m, header);
+            if (!sameProbedFacts(m, now, !m.subclipOf)) {
+                copyProbedFacts(m, now, !m.subclipOf);  // (a subclip's range is its own)
                 changed = true;
             }
+        }
         return changed;
     };
     const bool changed = apply(project_);
@@ -741,10 +761,15 @@ void EditorState::refreshLengths(const QStringList& paths) {
     QPointer<EditorState> self(this);
     const uint64_t generation = projectGeneration_;
     (void)QtConcurrent::run([self, mediaPaths, files, reloads, generation] {
-        std::vector<std::pair<std::string, MediaItem>> read;
-        for (const std::string& p : mediaPaths) {
+        struct Read {
+            std::string path;
             MediaItem fresh;
-            if (probeMedia(p, fresh)) read.push_back({p, fresh});  // (unreadable mid-write: tried again next time)
+            HeaderFacts header;
+        };
+        std::vector<Read> read;
+        for (const std::string& p : mediaPaths) {
+            Read r{p, {}, {}};
+            if (probeMedia(p, r.fresh, nullptr, &r.header)) read.push_back(std::move(r));  // (unreadable mid-write: tried again next time)
         }
         QCoreApplication* app = QCoreApplication::instance();
         if (!app) return;
@@ -753,10 +778,10 @@ void EditorState::refreshLengths(const QStringList& paths) {
             for (const QString& f : files) self->probing_.erase(f);
             bool changed = false;
             if (generation == self->projectGeneration_) {
-                for (const auto& [p, fresh] : read) {
+                for (const auto& [p, fresh, header] : read) {
                     const QString file = QString::fromStdString(mediaFileOnDisk(p));
                     if (reloads.count(file) && self->reloads_[file] != reloads.at(file)) continue;  // (reloaded since: that read is newer)
-                    if (!self->applyProbedFacts(p, fresh)) continue;
+                    if (!self->applyProbedFacts(p, fresh, header)) continue;
                     changed = true;
                     // Pictures decoded again to see the new end; the sound read again on a worker, the last read
                     // playing until then.
@@ -764,7 +789,7 @@ void EditorState::refreshLengths(const QStringList& paths) {
                     const Sequence* s = self->sequence();
                     const int rate = s ? s->sampleRate : 48000;
                     if (fresh.hasAudio)
-                        (void)QtConcurrent::run([p, rate] {
+                        (void)QtConcurrent::run(fileWork(), [p, rate] {
                             if (!MediaPool::instance().refreshAudio(p)) MediaPool::instance().audio(p, rate);
                         });
                 }
@@ -856,7 +881,7 @@ void EditorState::startClipAudioDecodes() {
                 if (c.channels.empty() && !order) continue;
                 std::string key = order ? ambisonicAudioKey(m->path, order, m->ambisonicNorm) : audioKey(m->path, c.channels);
                 if (!clipAudioRequested_.insert({key, rate}).second) continue;
-                (void)QtConcurrent::run([key, rate] { MediaPool::instance().audio(key, rate); });
+                (void)QtConcurrent::run(fileWork(), [key, rate] { MediaPool::instance().audio(key, rate); });
             }
 }
 
@@ -865,7 +890,7 @@ void EditorState::startAudioDecode(const MediaItem& m) {
     const Sequence* s = sequence();
     int rate = s ? s->sampleRate : 48000;
     std::string path = soundSource(m, true);  // (an offline file's proxy, when it carries sound)
-    (void)QtConcurrent::run([path, rate] { MediaPool::instance().audio(path, rate); });
+    (void)QtConcurrent::run(fileWork(), [path, rate] { MediaPool::instance().audio(path, rate); });
 }
 
 void EditorState::startCredentialRead(const MediaItem& m) {
@@ -877,7 +902,7 @@ void EditorState::startCredentialRead(const MediaItem& m) {
     QPointer<EditorState> self(this);
     const uint64_t generation = projectGeneration_;
     const int read = ++credentialReads_[path];
-    (void)QtConcurrent::run([self, path, file, generation, read] {
+    (void)QtConcurrent::run(fileWork(), [self, path, file, generation, read] {
         CredentialSummary c;
         if (!readContentCredentials(file, c)) return;  // (unreadable: what it said before stays)
         const std::string label = c.present ? credentialsLabel(c) : std::string();
@@ -1233,6 +1258,7 @@ void EditorState::setSourceMedia(Id id) {
         sourceIn_ = FrameTime(std::floor(m->subclipIn * fps + 1e-6));
         sourceOut_ = std::max(sourceIn_, FrameTime(std::ceil(m->subclipOut * fps - 1e-6)) - 1);
     }
+    sourceMarked();
     emit sourceChanged();
 }
 
@@ -1307,12 +1333,31 @@ std::vector<Id> EditorState::placeSound(const QString& path, int64_t first, int6
 void EditorState::setSourceIn(FrameTime t) {
     sourceIn_ = t;
     if (t >= 0 && sourceOut_ >= 0 && sourceOut_ <= t) sourceOut_ = -1;
+    sourceMarked();
     emit sourceChanged();
 }
 
 void EditorState::setSourceOut(FrameTime t) {
     sourceOut_ = t;
     if (t >= 0 && sourceIn_ >= 0 && sourceIn_ >= t) sourceIn_ = -1;
+    sourceMarked();
+    emit sourceChanged();
+}
+
+void EditorState::sourceMarked() {
+    markedIn_ = sourceIn_, markedOut_ = sourceOut_;
+    markedFps_ = sequence() ? sequence()->fpsValue() : 0;
+}
+
+void EditorState::followSourceRate() {
+    if (sourceIn_ < 0 && sourceOut_ < 0) return;
+    const double fps = sequence() ? sequence()->fpsValue() : 0;
+    if (fps <= 0 || markedFps_ <= 0) return;
+    const double rate = fps / markedFps_;
+    const FrameTime in = markedIn_ < 0 ? -1 : FrameTime(std::llround(double(markedIn_) * rate));
+    const FrameTime out = markedOut_ < 0 ? -1 : std::max(in, FrameTime(std::llround(double(markedOut_ + 1) * rate)) - 1);
+    if (in == sourceIn_ && out == sourceOut_) return;
+    sourceIn_ = in, sourceOut_ = out;
     emit sourceChanged();
 }
 
@@ -1328,6 +1373,12 @@ void EditorState::setSourceKinds(bool video, bool audio) {
     sourceVideo_ = video;
     sourceAudio_ = audio;
     emit sourceKindsChanged();
+}
+
+QString EditorState::matchedText(const QString& clip, const std::string& space) {
+    const ColorSpace* cs = space.empty() ? nullptr : findColorSpace(space);
+    return cs ? tr("Sequence settings changed to match %1, its colour space to %2").arg(clip, language::engine(cs->label))
+              : tr("Sequence settings changed to match %1").arg(clip);
 }
 
 bool EditorState::insertFromSource(bool overwriteMode) { return sourceEdit(overwriteMode ? SourceEdit::Overwrite : SourceEdit::Insert); }
@@ -1366,6 +1417,7 @@ bool EditorState::sourceEdit(SourceEdit mode) {
     }
     std::vector<Id> created;
     bool matched = false;
+    std::string space;  // (the colour space the sequence took from the clip)
     const QString label = mode == SourceEdit::Overwrite         ? tr("Overwrite")
                           : mode == SourceEdit::Append          ? tr("Append at End")
                           : mode == SourceEdit::PlaceOnTop      ? tr("Place on Top")
@@ -1378,7 +1430,16 @@ bool EditorState::sourceEdit(SourceEdit mode) {
     bool nestedInstead = false;
     FrameTime placedEnd = -1;  // where the sequence's clips end (the first created is not the last)
     bool ok = apply(label, [&](Project& p, Sequence& sq) {
+        const double was = sq.fpsValue();
+        const std::string spaceWas = sq.colorSpace;
         matched = edit::matchSequenceToMedia(sq, *m);
+        if (sq.colorSpace != spaceWas) space = sq.colorSpace;
+        // (what was marked, and where it goes, were counted at the rate the sequence had)
+        if (const double rate = sq.fpsValue() / was; rate != 1) {
+            in *= rate;
+            if (out >= 0) out *= rate;
+            at = FrameTime(std::llround(double(at) * rate));
+        }
         if (asClips) {
             const Sequence* src = p.findSequence(m->sequenceId);
             if (src && src->fps == sq.fps) {
@@ -1403,7 +1464,7 @@ bool EditorState::sourceEdit(SourceEdit mode) {
         if (placedEnd >= 0) setPlayhead(placedEnd);
         else if (const Clip* c = edit::clipById(*sequence(), created.front())) setPlayhead(c->end());
         setSelection(created);
-        if (matched) message(tr("Sequence settings changed to match %1").arg(QString::fromStdString(m->name)), 6000);
+        if (matched) message(matchedText(QString::fromStdString(m->name), space), 6000);
     }
     return ok;
 }
@@ -1412,6 +1473,7 @@ bool EditorState::sourceEdit(SourceEdit mode) {
 // Sequences
 
 void EditorState::followProject(Project p) {
+    if (saving()) finishSaving();
     if (gesture_) gesture_.reset();
     // The first one, also for an untitled project: another project from here on (what was offered for this one, by
     // its ids, is withdrawn).
@@ -1426,6 +1488,7 @@ void EditorState::followProject(Project p) {
         lockFree_ = false;
         newer_ = false;
         ++projectGeneration_;
+        stopFootageScan();
         maskObjects_.clear();
         paintEffect_ = 0;
         emit lockStateChanged();
@@ -1488,47 +1551,114 @@ Id EditorState::newSequence(const QString& name, int w, int h, Rational fps) {
 // ---------------------------------------------------------------------------
 // Files
 
-bool EditorState::save(const QString& path, QString* error) {
+struct EditorState::Save {
+    QString path;
+    std::shared_ptr<Project> project;  // (the writer's until it is written)
+    std::string nameWas;               // the project's name when it was asked for
+    uint64_t revision = 0;             // and its revision
+    QDateTime asked;                   // when that was,
+    QElapsedTimer since;               // and how long ago (whatever becomes of the clock)
+    bool newLock = false;              // the file's lock was taken for it
+    bool locked = false;               // it holds the file's lock: written only while it still does
+    // What became of it.
+    bool saved = false, lost = false;
+    QString error;
+    std::map<std::string, std::string> networks;
+    QDateTime diskTime;
+};
+
+std::shared_ptr<EditorState::Save> EditorState::beginSave(const QString& path, SaveTold told, QString* error) {
     if (gesture_) endGesture(true);
     const bool sameFile = samePath(path, path_);
     if (sameFile && readOnly_) {
         if (error)
             *error = lockHolder_.isEmpty() ? tr("The project is open read-only: use Edit Project, or Save As to keep a copy of your own")
                                            : tr("%1 is editing this project: Save As to keep a copy of your own").arg(lockHolder_);
-        return false;
+        return nullptr;
     }
-    if (sameFile && holdsLock_ && !refreshProjectLock(path.toStdString())) {
-        // Taken over while this machine slept or lost the drive: the other editor's work is not overwritten.
-        holdsLock_ = false;
-        readOnly_ = true;
-        lockHolder_ = QString::fromStdString(projectLockStatus(path.toStdString()).owner.describe());
-        emit lockStateChanged();
-        if (error) *error = tr("%1 took over this project: Save As to keep your changes").arg(lockHolder_);
-        return false;
-    }
-    bool newLock = false;
+    auto save = std::make_shared<Save>();
+    save->path = path;
+    save->locked = sameFile && holdsLock_;
     if (!sameFile) {
         LockOwner holder;
         const LockResult r = acquireProjectLock(path.toStdString(), &holder);
         if (r == LockResult::HeldByOther) {
             if (error) *error = tr("%1 is editing %2").arg(QString::fromStdString(holder.describe()), QFileInfo(path).fileName());
-            return false;
+            return nullptr;
         }
-        newLock = r == LockResult::Acquired;
+        save->newLock = save->locked = r == LockResult::Acquired;
     }
-    Project p = project_;
-    if (p.name.empty() || p.name == "Untitled") p.name = QFileInfo(path).completeBaseName().toStdString();
-    // (Learned networks trained before the project had a file are kept beside it, not left in the temporary folder.)
-    const std::map<std::string, std::string> networks = keepLearnedNetworks(p, path.toStdString());
-    std::string err;
-    if (!saveProject(p, path.toStdString(), &err)) {
-        if (newLock) releaseProjectLock(path.toStdString());
-        if (error) *error = QString::fromStdString(err);
-        return false;
+    save->project = std::make_shared<Project>(project_);
+    work::add(work::Kind::ProjectCopies);
+    save->nameWas = project_.name;
+    save->revision = history_.revision();
+    save->asked = QDateTime::currentDateTime();
+    save->since.start();
+    if (save->nameWas.empty() || save->nameWas == "Untitled") save->project->name = QFileInfo(path).completeBaseName().toStdString();
+    saves_.push_back(save);
+    writer_->add(
+        QStringLiteral("save"),
+        [save] {
+            // (Learned networks trained before the project had a file are kept beside it, not left in the temporary
+            // folder.)
+            const std::string file = save->path.toStdString();
+            save->networks = keepLearnedNetworks(*save->project, file);
+            std::string err;
+            // Taken over while this machine slept or lost the drive: the other editor's work is not overwritten. Asked
+            // when the file is about to be replaced, however long writing it took.
+            const auto ours = [&] {
+                save->lost = save->locked && refreshProjectLockState(file) == RefreshResult::Lost;
+                return !save->lost;
+            };
+            save->saved = saveProject(*save->project, file, &err, ours);
+            save->error = QString::fromStdString(err);
+            if (!save->saved) return;
+            save->diskTime = QFileInfo(save->path).lastModified();
+            QFile::remove(save->path + ".autosave");
+        },
+        [state = QPointer<EditorState>(this), save, told = std::move(told)] {
+            if (state) state->settleSave(save, told);
+        });
+    return save;
+}
+
+bool EditorState::startSave(const QString& path, SaveTold told, QString* error) { return beginSave(path, std::move(told), error) != nullptr; }
+
+bool EditorState::save(const QString& path, QString* error) {
+    const std::shared_ptr<Save> save = beginSave(path, {}, error);
+    if (!save) return false;
+    finishSaving();
+    if (!save->saved && error) *error = save->error;
+    return save->saved;
+}
+
+void EditorState::settleSave(const std::shared_ptr<Save>& save, const SaveTold& told) {
+    std::erase(saves_, save);
+    // (saved again since, to the same file: that one says how it went)
+    const bool again = std::any_of(saves_.begin(), saves_.end(), [&](const auto& s) { return samePath(s->path, save->path); });
+    const bool sameFile = samePath(save->path, path_);
+    if (!save->saved) {
+        if (save->lost) {
+            const QString holder = QString::fromStdString(projectLockStatus(save->path.toStdString()).owner.describe());
+            save->error = tr("%1 took over this project: Save As to keep your changes").arg(holder);
+            if (sameFile && holdsLock_) {
+                holdsLock_ = false;
+                readOnly_ = true;
+                lockHolder_ = holder;
+                emit lockStateChanged();
+            }
+        } else if (save->locked && !sameFile && !again) {
+            // (the lock taken for it, or kept for it when the project moved to another file meanwhile)
+            releaseProjectLock(save->path.toStdString());
+        }
+        if (told && !again && !closing_) told(false, save->error);
+        return;
     }
     if (!sameFile) {
-        releaseLock();
-        holdsLock_ = newLock;
+        // The file it was let go of, unless a save still waiting goes back there (Save As, and to the first file again).
+        const bool back = std::any_of(saves_.begin(), saves_.end(), [&](const auto& s) { return s->locked && samePath(s->path, path_); });
+        if (!back) releaseLock();
+        holdsLock_ = save->locked;
         newer_ = false;
         newerLosses_.clear();
         if (readOnly_ || !lockHolder_.isEmpty()) {
@@ -1537,33 +1667,86 @@ bool EditorState::save(const QString& path, QString* error) {
             emit lockStateChanged();
         }
     }
-    project_.name = p.name;
-    repointLearnedNetworks(project_, networks);
-    path_ = path;
-    savedRevision_ = history_.revision();
-    diskTime_ = QFileInfo(path).lastModified();
+    if (project_.name == save->nameWas) project_.name = save->project->name;  // (unless it was named meanwhile)
+    if (!save->networks.empty()) repointLearnedNetworks(project_, save->networks);
+    path_ = save->path;
+    savedRevision_ = save->revision;
+    diskTime_ = save->diskTime;
     lastRefresh_ = QDateTime::currentDateTimeUtc();
-    QFile::remove(path + ".autosave");
+    const QPointer<EditorState> alive(this);
     emit fileStateChanged();
-    return true;
+    if (alive) emit projectSaved(save->project, save->asked);
+    if (told && !again && !closing_ && alive) told(true, {});
 }
+
+QString EditorState::savingTo() const { return saves_.empty() ? path_ : saves_.back()->path; }
+
+bool EditorState::savingAsItIs() const { return !saves_.empty() && saves_.back()->revision == history_.revision(); }
+
+qint64 EditorState::savingFor() const { return saves_.empty() ? 0 : saves_.back()->since.elapsed(); }
+
+void EditorState::finishSaving() { writer_->finish(); }
 
 void EditorState::releaseLock() {
     if (holdsLock_ && !path_.isEmpty()) releaseProjectLock(path_.toStdString());
     holdsLock_ = false;
 }
 
+QString leftOutText(const ProjectOrigin& origin) {
+    const QString what = QString::fromStdString(unknownText(origin));
+    return what.isEmpty() ? QStringLiteral(".") : QStringLiteral(": ") + what;
+}
+
+QString newerProjectNote(const QString& file) {
+    if (!projectFileIsNewer(file.toStdString())) return {};
+    return EditorState::tr("A newer version of Montage saved %1. What this version does not know of it is left out%2")
+        .arg(QFileInfo(file).fileName(), leftOutText(projectFileOrigin(file.toStdString())));
+}
+
+void EditorState::sayNewer() {
+    message(newerLosses_.isEmpty()
+                ? tr("Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version's format.")
+                : tr("Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this "
+                     "version does not know (%1). Save As keeps a copy without it.")
+                      .arg(newerLosses_.join(QStringLiteral(", "))),
+            15000);
+}
+
+namespace {
+// Whether a newer Montage saved the file, and what this one would leave out of it.
+struct Origin {
+    bool newer = false;
+    QStringList losses;
+};
+Origin originOf(const QString& path) {
+    Origin o;
+    o.newer = projectFileIsNewer(path.toStdString());
+    if (o.newer)
+        for (const std::string& u : projectFileOrigin(path.toStdString()).unknown) o.losses << QString::fromStdString(u);
+    return o;
+}
+}  // namespace
+
+bool EditorState::readOrigin(const QString& path) {
+    Origin o = originOf(path);
+    newer_ = o.newer;
+    newerLosses_ = std::move(o.losses);
+    return newer_;
+}
+
 bool EditorState::open(const QString& path, QString* error, Access access) {
+    if (saving()) finishSaving();  // (this project's, perhaps to the file opened)
     Project p;
     std::string err;
-    if (!loadProject(path.toStdString(), p, &err)) {
+    if (!loadProject(path.toStdString(), p, &err, NewerProject::Read)) {
         if (error) *error = QString::fromStdString(err);
         return false;
     }
     checkStereoMedia(p);
-    // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h).
-    const bool newer = projectFileIsNewer(path.toStdString());
-    if (newer) access = Access::ReadOnly;
+    // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h). (Said of the open project only once
+    // this one takes its place: it may yet be refused.)
+    Origin origin = originOf(path);
+    if (origin.newer) access = Access::ReadOnly;
     const bool sameFile = samePath(path, path_);
     LockResult lock = LockResult::Unavailable;
     LockOwner holder;
@@ -1582,18 +1765,14 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     holdsLock_ = lock == LockResult::Acquired;
     readOnly_ = access == Access::ReadOnly || lock == LockResult::HeldByOther;
     lockHolder_ = readOnly_ && !holder.host.empty() ? QString::fromStdString(holder.describe()) : QString();
-    lockFree_ = readOnly_ && lockHolder_.isEmpty() && !newer;
-    newer_ = newer;
-    newerLosses_.clear();
-    if (newer) {
-        QFile f(path);
-        if (f.open(QIODevice::ReadOnly))
-            for (const std::string& u : projectOrigin(f.readAll().toStdString(), path.toStdString()).unknown) newerLosses_ << QString::fromStdString(u);
-    }
+    newer_ = origin.newer;
+    newerLosses_ = std::move(origin.losses);
+    lockFree_ = readOnly_ && lockHolder_.isEmpty() && !newer_;
     diskTime_ = QFileInfo(path).lastModified();
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    stopFootageScan();
     followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
@@ -1619,14 +1798,106 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     emit historyChanged();
     emit fileStateChanged();
     emit lockStateChanged();
-    if (newer_)
-        message(newerLosses_.isEmpty()
-                    ? tr("Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version's format.")
-                    : tr("Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this "
-                         "version does not know (%1). Save As keeps a copy without it.")
-                          .arg(newerLosses_.join(QStringLiteral(", "))),
-                15000);
+    if (newer_) sayNewer();
+    lookAtOldFootage();
     return true;
+}
+
+namespace {
+// The first few of the names, and how many more there are.
+QString someNames(const QStringList& names) {
+    constexpr int kNamed = 3;
+    const QString named = names.mid(0, kNamed).join(QStringLiteral(", "));
+    return names.size() <= kNamed ? named : EditorState::tr("%1 and %n more", "", int(names.size()) - kNamed).arg(named);
+}
+}  // namespace
+
+void EditorState::stopFootageScan() {
+    if (footageScan_) *footageScan_ = true;
+    footageScan_.reset();
+}
+
+void EditorState::lookAtOldFootage() {
+    stopFootageScan();
+    std::vector<OldFootage> look;
+    for (const MediaItem& m : project_.media) {
+        if (!project_.footageToLookAt.count(m.id) || !QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(m.path)))) continue;
+        const Interpretation in = interpretationOf(m);
+        look.push_back({m.id, m.path, !in.orientation.empty(), !in.sound.empty()});
+    }
+    if (look.empty()) return;
+    const auto cancel = footageScan_ = std::make_shared<std::atomic<bool>>(false);
+    QPointer<EditorState> self(this);
+    (void)QtConcurrent::run(longWork(), [self, look, cancel]() mutable {
+        auto say = [&](bool sound) {
+            if (QCoreApplication* app = QCoreApplication::instance())
+                QMetaObject::invokeMethod(app, [self, look, cancel, sound] {
+                    if (self && !*cancel) self->footageScanned(look, sound);
+                }, Qt::QueuedConnection);
+        };
+        for (OldFootage& f : look) {
+            if (*cancel) return;
+            bool opened = false;
+            const bool mirrored = f.turned && askedMirrored(f.path, &opened);
+            f.found = mirrored ? SoundPlacing::Differs : opened || !f.turned ? SoundPlacing::Same : SoundPlacing::Unknown;
+            f.unread = f.found == SoundPlacing::Unknown;
+        }
+        say(false);
+        for (OldFootage& f : look) {
+            if (*cancel) return;
+            f.found = f.joined ? soundPlacing(f.path, false, cancel.get()) : SoundPlacing::Same;
+        }
+        say(true);
+    });
+}
+
+void EditorState::footageScanned(const std::vector<OldFootage>& found, bool sound) {
+    if (sound) footageScan_.reset();
+    QStringList names;
+    bool changed = false;
+    // (in every state undo can bring back too; nothing to save)
+    auto everywhere = [&](const std::function<bool(Project&)>& f) {
+        const bool here = f(project_);
+        history_.forEachState(f);
+        if (gesture_) f(gesture_->origin);
+        return here;
+    };
+    for (const OldFootage& o : found) {
+        const MediaItem* item = project_.findMedia(o.id);
+        // (one its editor has interpreted meanwhile, or linked to another file, is as they said)
+        if (!item || !project_.footageToLookAt.count(o.id) || uninterpretedPath(item->path) != uninterpretedPath(o.path)) continue;
+        const bool marked = sound ? o.joined : o.turned;
+        if (marked && o.found == SoundPlacing::Differs) names << QString::fromStdString(item->name);
+        if (marked && o.found == SoundPlacing::Same) {
+            // Seen or heard the same either way: read as any other file.
+            const std::string was = item->path, file = uninterpretedPath(was);
+            everywhere([&](Project& p) {
+                bool any = false;
+                for (MediaItem& m : p.media) {
+                    if ((m.id != o.id && m.subclipOf != o.id) || uninterpretedPath(m.path) != file) continue;
+                    Interpretation in = interpretationOf(m);
+                    (sound ? in.sound : in.orientation).clear();
+                    m.path = interpretedPath(m.path, in);
+                    any = true;
+                }
+                return any;
+            });
+            changed = true;
+            MediaPool::instance().forget(was);
+            for (const MediaItem& m : project_.media)
+                if (!m.subclipOf && uninterpretedPath(m.path) == file) startAudioDecode(m);
+        }
+        // (what could not be read stays to be looked at another time)
+        if (o.found != SoundPlacing::Unknown && !o.unread && (sound || !o.joined))
+            everywhere([&](Project& p) { return p.footageToLookAt.erase(o.id) > 0; });
+    }
+    if (changed) emit projectChanged();
+    names.removeDuplicates();
+    if (names.isEmpty()) return;
+    message((sound ? tr("Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.")
+                   : tr("Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it."))
+                .arg(someNames(names)),
+            15000);
 }
 
 bool EditorState::canTakeEdit() const {
@@ -1636,6 +1907,7 @@ bool EditorState::canTakeEdit() const {
 }
 
 bool EditorState::takeEdit(QString* error, bool discardChanges) {
+    if (saving()) finishSaving();
     if (!readOnly_) return true;
     if (path_.isEmpty()) return false;
     if (newer_) {
@@ -1664,6 +1936,11 @@ bool EditorState::takeEdit(QString* error, bool discardChanges) {
         if (error) *error = tr("The project could not be read again");
         return false;
     }
+    if (newer_) {  // (saved by a newer Montage since it was opened)
+        releaseLock();
+        if (error) *error = tr("A newer version of Montage saved this project: Save As to edit a copy in this version's format");
+        return false;
+    }
     readOnly_ = false;
     lockHolder_.clear();
     lockFree_ = false;
@@ -1676,7 +1953,11 @@ bool EditorState::takeEdit(QString* error, bool discardChanges) {
 
 bool EditorState::reloadFromDisk() {
     Project p;
-    if (!loadProject(path_.toStdString(), p)) return false;  // being written just now: tried again later
+    if (!loadProject(path_.toStdString(), p, nullptr, NewerProject::Read)) return false;  // being written just now: tried again later
+    // Whoever is editing it may have saved it with a newer Montage since, or with this one a copy of what was a newer one's.
+    const bool wasNewer = newer_;
+    if (readOrigin(path_)) lockFree_ = false;
+    if (newer_ != wasNewer) emit lockStateChanged();
     checkStereoMedia(p);
     std::map<Id, FrameTime> heads;
     for (const Sequence& s : project_.sequences) heads[s.id] = s.playhead;
@@ -1686,6 +1967,7 @@ bool EditorState::reloadFromDisk() {
     const bool switched = p.activeSequence != project_.activeSequence;
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    stopFootageScan();
     followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
@@ -1703,12 +1985,14 @@ bool EditorState::reloadFromDisk() {
     emit projectChanged();
     emit historyChanged();
     emit fileStateChanged();
+    lookAtOldFootage();
     return true;
 }
 
 void EditorState::checkSharedState(bool renewNow) {
     if (path_.isEmpty()) return;
     const std::string path = path_.toStdString();
+    if (saving() && !renewNow) return;  // (a save renews the lock itself)
     if (holdsLock_) {
         if (!renewNow && lastRefresh_.isValid() && lastRefresh_.secsTo(QDateTime::currentDateTimeUtc()) < 30) return;
         lastRefresh_ = QDateTime::currentDateTimeUtc();
@@ -1724,8 +2008,13 @@ void EditorState::checkSharedState(bool renewNow) {
     if (!readOnly_) return;  // opened without a lock (its folder cannot be written to)
     // Saved by its editor: read again (never over changes of this editor's not yet saved: Save As keeps them).
     const QFileInfo fi(path_);
-    if (!isModified() && fi.exists() && fi.lastModified() != diskTime_ && reloadFromDisk())
-        message(tr("%1 was saved by %2: showing the latest").arg(fi.fileName(), lockHolder_.isEmpty() ? tr("its editor") : lockHolder_), 4000);
+    const bool wasNewer = newer_;
+    if (!isModified() && fi.exists() && fi.lastModified() != diskTime_ && reloadFromDisk()) {
+        if (newer_ && !wasNewer)
+            sayNewer();
+        else
+            message(tr("%1 was saved by %2: showing the latest").arg(fi.fileName(), lockHolder_.isEmpty() ? tr("its editor") : lockHolder_), 4000);
+    }
     if (newer_) return;  // (not this version's to edit, whoever holds its lock)
     // Let go, or taken by someone else?
     const LockStatus st = projectLockStatus(path);
@@ -1742,6 +2031,7 @@ void EditorState::checkSharedState(bool renewNow) {
 void EditorState::newProject() { newProject(makeDefaultProject()); }
 
 void EditorState::newProject(Project start) {
+    if (saving()) finishSaving();
     releaseLock();
     if (readOnly_ || !lockHolder_.isEmpty()) {
         readOnly_ = false;
@@ -1752,6 +2042,7 @@ void EditorState::newProject(Project start) {
     }
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    stopFootageScan();
     followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
@@ -1775,11 +2066,13 @@ void EditorState::newProject(Project start) {
 
 bool EditorState::recover(const QString& copy, const QString& originalPath, QString* error) {
     if (!open(copy, error, Access::ReadOnly)) return false;  // the recovery copy is never locked
-    readOnly_ = false;
+    readOnly_ = newer_;  // (a newer Montage's copy: Save As keeps what this version knows of it)
     lockHolder_.clear();
     lockFree_ = false;
     path_ = originalPath;
-    if (!path_.isEmpty()) {
+    if (newer_) {
+        diskTime_ = QFileInfo(path_).lastModified();
+    } else if (!path_.isEmpty()) {
         LockOwner holder;
         const LockResult r = acquireProjectLock(path_.toStdString(), &holder);
         holdsLock_ = r == LockResult::Acquired;

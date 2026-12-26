@@ -5,6 +5,8 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <atomic>
+#include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <QTimer>
@@ -143,7 +145,11 @@ public:
     ProductionPanel* productionPanel() const { return production_; }
     // Brings sequences (by name; all when none are named) from another project into this one, with their media; one
     // undo step. Returns the new sequences' ids.
-    std::vector<Id> importSequencesFrom(const QString& project, const QStringList& names = {}, QString* error = nullptr);
+    // (One a newer Montage saved is refused, unless `evenNewer`: the caller has said what is left out of it.)
+    std::vector<Id> importSequencesFrom(const QString& project, const QStringList& names = {}, QString* error = nullptr, bool evenNewer = false);
+    // Before anything is exported or queued from the open project: one a newer Montage saved asks, once for that project,
+    // whether to go on without what this version does not know of it. True for any other.
+    bool goOnWithNewer();
     // Waits for pending renders and saves a screenshot of the window (testing aid).
     void scheduleScreenshot(const QString& path, int delayMs);
     // Brings a panel to the front by its object name ("inspector", "scopes", "mixer", "effects"...).
@@ -568,6 +574,9 @@ public:
     // gpu::initialize, marked in the settings until the GPU has drawn a frame (or Montage quits), so a launch a driver
     // crash ends leaves GPU rendering off the next time.
     bool startGpuGuarded(std::string* why);
+    // Whether the GPU's shaders are being built, off the window's thread, before GPU rendering starts for the first time
+    // (gpu::prepareShaders); frames render on the CPU until then.
+    bool preparingGpu() const { return gpuPreparing_.valid(); }
     bool applyWorkspace(const QString& name);
     bool saveWorkspace(const QString& name);    // false for an empty name, a built-in's or one with a slash
     bool deleteWorkspace(const QString& name);  // saved ones only
@@ -615,6 +624,7 @@ private:
     Qt::DockWidgetArea side(Qt::DockWidgetArea area) const;
     void mirrorDocks();  // the panels as they are, the other way round
     void setSideCorner(Qt::Corner corner, Qt::DockWidgetArea area);
+    void sizeToScreen();
     void layOutBuiltIn(const QString& name);
     void syncWorkspaceUi();
     void syncProgram();
@@ -626,12 +636,21 @@ private:
 
     // Commands.
     bool maybeSave();
+    void waitForSaves();  // (those being written: app/ProjectWriter.h)
     void newProject();
     void openDialog();
     bool save();
     bool saveAs();
+    // File › Save and Save As: written in the background, the status bar saying when it is done and a message why it
+    // was not. False when refused, or no file was picked. (save() and saveAs() wait: whether everything is saved.)
+    bool startSave();
+    bool startSaveAs();
+    bool startSaveTo(const QString& path);
     void addRecent(const QString& path);
+    void noteProjectFile();  // the project's file, once saved under a name it did not have here: a recent project
+    QString notedFile_;      // (the last one noted, "" since an untitled project)
     void rebuildRecentMenu();
+    QString newerAgreed_;  // the newer Montage's project it was agreed to export from (goOnWithNewer)
     void exportMedia();
     void exportFrame();
     void copySelection(bool cut);
@@ -693,13 +712,15 @@ public:
     // The crash reports kept since the last start (core/CrashReport.h; paths, newest first): offered to show or copy,
     // the newest; then not offered again. (Asked once the window is up as Montage starts.)
     void offerCrashReports(const QStringList& reports);
+    // The sessions that ended without a clean exit (RecoveryManager::crashedSessions): their unsaved work is offered, one
+    // at a time, this version's own before a newer Montage's.
+    void offerRecovery(const std::vector<RecoveryManager::Session>& crashed);
 private:
     void newSequence();
     void openInSource(Id media);
     Id makeSubclip();
     void applyFromBrowser(const QString& type, EffectCategory category);
     void scanPluginsInBackground();
-    void offerRecovery(const std::vector<RecoveryManager::Session>& crashed);
     void openSnapshot();
     void showShortcuts();
     void showReferenceOutput();
@@ -796,6 +817,10 @@ private:
     QTimer backgroundTimer_;
     bool backgroundRender_ = false, backgroundBusy_ = false;
     std::shared_ptr<std::atomic<bool>> backgroundCancel_;
+    void prepareGpu(std::function<void()> then);  // (then: on this thread, once the shaders are built, or could not be)
+    void stopPreparingGpu();
+    std::shared_ptr<std::atomic<bool>> gpuPrepareStop_;
+    std::future<void> gpuPreparing_;
     void startBackgroundRender();
     void stopBackgroundRender();  // cancels a running job and waits for the next quiet spell
     int renderBarGeneration_ = 0;
@@ -871,6 +896,7 @@ private:
     QDockWidget* clipsDock_ = nullptr;
     ClipStripPanel* clipStrip_ = nullptr;
     QDockWidget* trimsDock_ = nullptr;
+    QDockWidget* gradeDock_ = nullptr;
     TrimPanel* trims_ = nullptr;
     QDockWidget* meterDock_ = nullptr;
     RenderQueue* queue_ = nullptr;

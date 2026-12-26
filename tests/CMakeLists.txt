@@ -60,14 +60,32 @@ if(TARGET montage-python)
   add_dependencies(test_media montage-python)  # (scripts run in Montage's own Python)
   target_compile_definitions(test_media PRIVATE MONTAGE_TEST_EMBEDDED_PYTHON="$<TARGET_FILE:montage-python>")
 endif()
+# What an export is said to come to, before and while it is made: its size and the time left.
+montage_test(test_export_estimate)
+# The GPU compositor's shaders: that Direct3D's compiler takes them (compiled with it on Windows), and that they build and
+# run on the graphics device there is.
+montage_test(test_gpu_shaders)
+target_compile_definitions(test_gpu_shaders PRIVATE MONTAGE_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/render/shaders")
+if(WIN32)
+  target_sources(test_gpu_shaders PRIVATE Direct3DCompile.cpp)
+endif()
 # The build's checked fetch (cmake/FetchVerified.cmake, as the HDR VMAF models are fetched), over file:// links.
 add_test(NAME cmake_fetch_verified COMMAND ${CMAKE_COMMAND} -DMODULE=${PROJECT_SOURCE_DIR}/cmake/FetchVerified.cmake
          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/fetch-verified -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_verified_test.cmake)
+# Footage as people bring it (tests/Footage.h makes it): variable frame rates, phones held sideways, screen recordings...
+montage_test(test_footage)
+set_tests_properties(test_footage PROPERTIES TIMEOUT 900)
 # The live paths' newer parts: ST 2110's narrow pacing and kernel-bypass sending, other makers' streams, ADM-OSC,
 # WHEP playback and MXL flows.
 montage_test(test_live)
 set_tests_properties(test_live PROPERTIES RUN_SERIAL TRUE)  # (it times senders that need the processor to themselves)
 target_link_libraries(test_live PRIVATE Qt6::Network)  # (this computer's addresses, and a socket to send from)
+# What a Media over QUIC peer can make the other end hold: against one of the test's own, on picoquic itself.
+montage_test(test_moq)
+if(MONTAGE_HAVE_MOQ)
+  target_link_libraries(test_moq PRIVATE Qt6::Network picoquic-core)
+  target_compile_definitions(test_moq PRIVATE MONTAGE_TEST_MOQ)
+endif()
 target_compile_definitions(test_core PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 # hls.js (Apache-2.0) and dash.js (BSD-3-Clause), test tools only (never shipped): test_render plays streaming packages
@@ -156,6 +174,30 @@ if(MONTAGE_BUILD_APP)
     MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>"
     MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+  # Every dialog on a small laptop's screen, in the languages whose words run longest.
+  add_executable(test_dialogs test_dialogs.cpp)
+  target_link_libraries(test_dialogs PRIVATE montage_ui Qt6::Test)
+  set_target_properties(test_dialogs PROPERTIES AUTOMOC ON)
+  montage_copy_runtime(test_dialogs)
+  montage_test_command(test_dialogs command)
+  add_test(NAME test_dialogs COMMAND ${command})
+  set_tests_properties(test_dialogs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=900000;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1" TIMEOUT 1200)
+  target_compile_definitions(test_dialogs PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data" MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+  # The manual's pictures (docs/manual/pictures): made with --write, checked here to still show Montage as it is.
+  add_executable(manual_pictures manual_pictures.cpp)
+  target_link_libraries(manual_pictures PRIVATE montage_ui)
+  target_compile_definitions(manual_pictures PRIVATE MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  montage_copy_runtime(manual_pictures)
+  add_test(NAME manual_pictures COMMAND manual_pictures --check)
+  set_tests_properties(manual_pictures PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1" TIMEOUT 600)
+  # (each holds the whole application again: without its debug information, a tenth of the size)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(whole test_dialogs manual_pictures)
+      target_link_options(${whole} PRIVATE -Wl,--strip-debug)
+    endforeach()
+  endif()
   # Qt's lupdate, to check it finds every tr() text (everyTranslatableTextIsFound).
   find_program(MONTAGE_TEST_LUPDATE_BIN NAMES lupdate-qt6 lupdate
     HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}" "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBEXECS}" /usr/lib/qt6/bin)

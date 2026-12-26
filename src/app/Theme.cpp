@@ -2,11 +2,14 @@
 
 #include <QApplication>
 #include <QFontDatabase>
+#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QPolygonF>
 #include <QProxyStyle>
 #include <QStyleFactory>
+#include <QStyleOption>
 #include <QSettings>
 #include <QWidget>
 #include <algorithm>
@@ -104,91 +107,268 @@ QFont monoFont(int pointSize) {
     return f;
 }
 
-QIcon icon(const char* nameC) {
-    const QString name = QString::fromLatin1(nameC);
-    QIcon result;
+namespace {
+// An icon drawn in a square of 16.
+void draw(QPainter& p, const QString& name, const QColor& color) {
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    auto tri = [&](double x0, double x1, double y0, double y1, bool right) {
+        QPainterPath path;
+        if (right) {
+            path.moveTo(x0, y0);
+            path.lineTo(x1, (y0 + y1) / 2);
+            path.lineTo(x0, y1);
+        } else {
+            path.moveTo(x1, y0);
+            path.lineTo(x0, (y0 + y1) / 2);
+            path.lineTo(x1, y1);
+        }
+        path.closeSubpath();
+        p.drawPath(path);
+    };
+    if (name == "play") tri(4, 13, 2.5, 13.5, true);
+    else if (name == "pause") {
+        p.drawRect(QRectF(4, 3, 3, 10));
+        p.drawRect(QRectF(9, 3, 3, 10));
+    } else if (name == "step-back") {
+        p.drawRect(QRectF(3, 3.5, 2, 9));
+        tri(6, 13, 3.5, 12.5, false);
+    } else if (name == "step-forward") {
+        tri(3, 10, 3.5, 12.5, true);
+        p.drawRect(QRectF(11, 3.5, 2, 9));
+    } else if (name == "to-in" || name == "to-out") {
+        bool in = name == "to-in";
+        p.setPen(QPen(color, 1.6));
+        p.setBrush(Qt::NoBrush);
+        double bx = in ? 4 : 12;
+        p.drawLine(QPointF(bx, 3), QPointF(bx, 13));
+        p.drawLine(QPointF(bx, 3), QPointF(bx + (in ? 2.5 : -2.5), 3));
+        p.drawLine(QPointF(bx, 13), QPointF(bx + (in ? 2.5 : -2.5), 13));
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        if (in) tri(7, 13, 4.5, 11.5, false);
+        else tri(3, 9, 4.5, 11.5, true);
+    } else if (name == "mark-in" || name == "mark-out") {
+        bool in = name == "mark-in";
+        p.setPen(QPen(color, 1.8));
+        double bx = in ? 6 : 10;
+        p.drawLine(QPointF(bx, 2.5), QPointF(bx, 13.5));
+        p.drawLine(QPointF(bx, 2.5), QPointF(bx + (in ? 4 : -4), 2.5));
+        p.drawLine(QPointF(bx, 13.5), QPointF(bx + (in ? 4 : -4), 13.5));
+    } else if (name == "peaking") {
+        // A focus frame's corners round a crisp mark.
+        p.setPen(QPen(color, 1.4));
+        p.setBrush(Qt::NoBrush);
+        for (int corner = 0; corner < 4; ++corner) {
+            const double x = corner % 2 ? 13.5 : 2.5, y = corner / 2 ? 13.5 : 2.5, dx = corner % 2 ? -3.5 : 3.5, dy = corner / 2 ? -3.5 : 3.5;
+            p.drawLine(QPointF(x, y), QPointF(x + dx, y));
+            p.drawLine(QPointF(x, y), QPointF(x, y + dy));
+        }
+        p.drawLine(QPointF(5.5, 10.5), QPointF(8, 5.5));
+        p.drawLine(QPointF(8, 5.5), QPointF(10.5, 10.5));
+    } else if (name == "save") {
+        p.setPen(QPen(color, 1.4));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 1.5, 1.5);
+        p.drawRect(QRectF(5, 2.5, 6, 3.5));
+        p.drawRect(QRectF(4.5, 8.5, 7, 5));
+    } else if (name == "still") {
+        // A camera: one frame taken as a picture.
+        QPainterPath body;
+        body.setFillRule(Qt::OddEvenFill);
+        body.moveTo(1.5, 5.2);
+        body.lineTo(4.6, 5.2);
+        body.lineTo(5.8, 3.2);
+        body.lineTo(10.2, 3.2);
+        body.lineTo(11.4, 5.2);
+        body.lineTo(14.5, 5.2);
+        body.lineTo(14.5, 13);
+        body.lineTo(1.5, 13);
+        body.closeSubpath();
+        body.addEllipse(QPointF(8, 8.9), 2.9, 2.9);
+        p.setPen(QPen(color, 0.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(body);
+        p.setPen(Qt::NoPen);
+        p.drawEllipse(QPointF(8, 8.9), 1.3, 1.3);
+    } else if (name == "folder") {
+        p.setBrush(kTextDim);
+        QPainterPath path;
+        path.moveTo(1.5, 4);
+        path.lineTo(1.5, 13);
+        path.lineTo(14.5, 13);
+        path.lineTo(14.5, 5);
+        path.lineTo(7.5, 5);
+        path.lineTo(6, 3);
+        path.lineTo(2.5, 3);
+        path.closeSubpath();
+        p.drawPath(path);
+    } else if (name == "home") {
+        p.setBrush(kTextDim);
+        QPainterPath path;
+        path.moveTo(8, 2);
+        path.lineTo(15, 8.5);
+        path.lineTo(13, 8.5);
+        path.lineTo(13, 14);
+        path.lineTo(9.5, 14);
+        path.lineTo(9.5, 10);
+        path.lineTo(6.5, 10);
+        path.lineTo(6.5, 14);
+        path.lineTo(3, 14);
+        path.lineTo(3, 8.5);
+        path.lineTo(1, 8.5);
+        path.closeSubpath();
+        p.drawPath(path);
+    } else if (name == "stop") {
+        p.drawRect(QRectF(3.5, 3.5, 9, 9));
+    } else if (name == "play-back") {
+        tri(3, 12, 2.5, 13.5, false);
+    } else if (name == "rewind") {
+        tri(1.5, 8, 3.5, 12.5, false);
+        tri(8, 14.5, 3.5, 12.5, false);
+    } else if (name == "fast-forward") {
+        tri(1.5, 8, 3.5, 12.5, true);
+        tri(8, 14.5, 3.5, 12.5, true);
+    } else if (name == "previous") {
+        tri(5, 10, 4, 12, false);
+    } else if (name == "next") {
+        tri(6, 11, 4, 12, true);
+    } else if (name == "up") {
+        p.drawPolygon(QPolygonF({{3, 11.5}, {8, 4.5}, {13, 11.5}}));
+    } else if (name == "down") {
+        p.drawPolygon(QPolygonF({{3, 4.5}, {8, 11.5}, {13, 4.5}}));
+    } else if (name == "remove") {
+        p.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(4, 4), QPointF(12, 12));
+        p.drawLine(QPointF(12, 4), QPointF(4, 12));
+    } else if (name == "reset") {
+        // Three quarters of a turn back, its arrow at the end.
+        p.setPen(QPen(color, 1.5));
+        p.setBrush(Qt::NoBrush);
+        p.drawArc(QRectF(3.2, 3.4, 9.6, 9.6), 140 * 16, 290 * 16);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawPolygon(QPolygonF({{2.0, 2.4}, {2.4, 7.4}, {6.9, 5.4}}));
+    } else if (name == "stopwatch") {
+        p.setPen(QPen(color, 1.4));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(QPointF(8, 9), 5, 5);
+        p.drawLine(QPointF(8, 9), QPointF(8, 5.8));
+        p.drawLine(QPointF(8, 9), QPointF(10.2, 9));
+        p.drawLine(QPointF(6.4, 1.9), QPointF(9.6, 1.9));
+        p.drawLine(QPointF(8, 1.9), QPointF(8, 4));
+    } else if (name == "key" || name == "no-key") {
+        if (name == "no-key") p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(color, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolygon(QPolygonF({{8, 3.2}, {12.8, 8}, {8, 12.8}, {3.2, 8}}));
+    } else if (name == "eye") {
+        QPainterPath lids;
+        lids.moveTo(1.5, 8);
+        lids.quadTo(8, 0.8, 14.5, 8);
+        lids.quadTo(8, 15.2, 1.5, 8);
+        p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(lids);
+        p.setBrush(color);
+        p.drawEllipse(QPointF(8, 8), 1.7, 1.7);
+    } else if (name == "sound") {
+        // A quaver.
+        p.drawEllipse(QRectF(3.5, 9.6, 5, 3.8));
+        p.drawRect(QRectF(7.3, 2.5, 1.2, 9));
+        p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(8.2, 3.2), QPointF(12, 6.8));
+    } else if (name == "view-icons") {
+        for (int i = 0; i < 4; ++i) p.drawRect(QRectF(i % 2 ? 9 : 2.5, i / 2 ? 9 : 2.5, 4.5, 4.5));
+    } else if (name == "view-list") {
+        for (int i = 0; i < 3; ++i) p.drawRect(QRectF(2.5, 3.2 + i * 4, 11, 1.8));
+    } else if (name == "view-board") {
+        // Cards put down anywhere.
+        p.drawRect(QRectF(1.5, 2.5, 5.5, 4));
+        p.drawRect(QRectF(9, 4.5, 5.5, 4));
+        p.drawRect(QRectF(4, 9.5, 5.5, 4));
+    }
+}
+}  // namespace
+
+QIcon icon(const char* name) {
+    // (A row of the Inspector asks for several each time it is laid out: each is drawn once for a colour.)
+    // Never taken down: pictures may not outlive the application.
+    static auto& drawn = *new QHash<QPair<QByteArray, QRgb>, QIcon>;
+    QIcon& result = drawn[{name, kText.rgba()}];
+    if (!result.isNull()) return result;
     for (int size : {16, 32, 48}) {
         QPixmap pm(size, size);
         pm.fill(Qt::transparent);
         QPainter p(&pm);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.scale(size / 16.0, size / 16.0);
-        p.setPen(Qt::NoPen);
-        p.setBrush(kText);
-        auto tri = [&](double x0, double x1, double y0, double y1, bool right) {
-            QPainterPath path;
-            if (right) {
-                path.moveTo(x0, y0);
-                path.lineTo(x1, (y0 + y1) / 2);
-                path.lineTo(x0, y1);
-            } else {
-                path.moveTo(x1, y0);
-                path.lineTo(x0, (y0 + y1) / 2);
-                path.lineTo(x1, y1);
-            }
-            path.closeSubpath();
-            p.drawPath(path);
-        };
-        if (name == "play") tri(4, 13, 2.5, 13.5, true);
-        else if (name == "pause") {
-            p.drawRect(QRectF(4, 3, 3, 10));
-            p.drawRect(QRectF(9, 3, 3, 10));
-        } else if (name == "step-back") {
-            p.drawRect(QRectF(3, 3.5, 2, 9));
-            tri(6, 13, 3.5, 12.5, false);
-        } else if (name == "step-forward") {
-            tri(3, 10, 3.5, 12.5, true);
-            p.drawRect(QRectF(11, 3.5, 2, 9));
-        } else if (name == "to-in" || name == "to-out") {
-            bool in = name == "to-in";
-            p.setPen(QPen(kText, 1.6));
-            p.setBrush(Qt::NoBrush);
-            double bx = in ? 4 : 12;
-            p.drawLine(QPointF(bx, 3), QPointF(bx, 13));
-            p.drawLine(QPointF(bx, 3), QPointF(bx + (in ? 2.5 : -2.5), 3));
-            p.drawLine(QPointF(bx, 13), QPointF(bx + (in ? 2.5 : -2.5), 13));
-            p.setPen(Qt::NoPen);
-            p.setBrush(kText);
-            if (in) tri(7, 13, 4.5, 11.5, false);
-            else tri(3, 9, 4.5, 11.5, true);
-        } else if (name == "mark-in" || name == "mark-out") {
-            bool in = name == "mark-in";
-            p.setPen(QPen(kText, 1.8));
-            double bx = in ? 6 : 10;
-            p.drawLine(QPointF(bx, 2.5), QPointF(bx, 13.5));
-            p.drawLine(QPointF(bx, 2.5), QPointF(bx + (in ? 4 : -4), 2.5));
-            p.drawLine(QPointF(bx, 13.5), QPointF(bx + (in ? 4 : -4), 13.5));
-        } else if (name == "peaking") {
-            // A focus frame's corners round a crisp mark.
-            p.setPen(QPen(kText, 1.4));
-            p.setBrush(Qt::NoBrush);
-            for (int corner = 0; corner < 4; ++corner) {
-                const double x = corner % 2 ? 13.5 : 2.5, y = corner / 2 ? 13.5 : 2.5, dx = corner % 2 ? -3.5 : 3.5, dy = corner / 2 ? -3.5 : 3.5;
-                p.drawLine(QPointF(x, y), QPointF(x + dx, y));
-                p.drawLine(QPointF(x, y), QPointF(x, y + dy));
-            }
-            p.drawLine(QPointF(5.5, 10.5), QPointF(8, 5.5));
-            p.drawLine(QPointF(8, 5.5), QPointF(10.5, 10.5));
-        } else if (name == "save") {
-            p.setPen(QPen(kText, 1.4));
-            p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 1.5, 1.5);
-            p.drawRect(QRectF(5, 2.5, 6, 3.5));
-            p.drawRect(QRectF(4.5, 8.5, 7, 5));
-        }
+        paintIcon(p, QRectF(0, 0, size, size), name, kText);
+        p.end();
         result.addPixmap(pm);
     }
     return result;
 }
 
+void paintIcon(QPainter& p, const QRectF& in, const char* name, const QColor& color) {
+    const double side = std::min(in.width(), in.height());
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(in.center().x() - side / 2, in.center().y() - side / 2);
+    p.scale(side / 16, side / 16);
+    draw(p, QString::fromLatin1(name), color);
+    p.restore();
+}
+
 namespace {
-// Fusion, with tab names never shortened to "Tra…": a crowded dock shows scroll arrows instead.
+// Fusion, with tab names never shortened to "Tra…": a crowded dock shows scroll arrows instead; check boxes and radio
+// buttons whose outlines show on dark panels (Fusion's own are drawn darker than the panel, so an empty one is not seen);
+// and the folder and transport icons in the interface's own drawing.
 class Style : public QProxyStyle {
 public:
     Style() : QProxyStyle(QStyleFactory::create("Fusion")) {}
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override {
         if (hint == SH_TabBar_ElideMode) return Qt::ElideNone;
         return QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+    QIcon standardIcon(StandardPixmap which, const QStyleOption* option, const QWidget* widget) const override {
+        switch (which) {
+            case SP_DirIcon:
+            case SP_DirClosedIcon:
+            case SP_DirOpenIcon: return icon("folder");
+            case SP_DirHomeIcon: return icon("home");
+            case SP_MediaPlay: return icon("play");
+            case SP_MediaPause: return icon("pause");
+            case SP_MediaStop: return icon("stop");
+            default: return QProxyStyle::standardIcon(which, option, widget);
+        }
+    }
+    void drawPrimitive(PrimitiveElement element, const QStyleOption* o, QPainter* p, const QWidget* widget) const override {
+        const bool box = element == PE_IndicatorCheckBox || element == PE_IndicatorItemViewItemCheck;
+        if (!box && element != PE_IndicatorRadioButton) return QProxyStyle::drawPrimitive(element, o, p, widget);
+        const bool on = o->state & State_On, partly = o->state & State_NoChange;
+        const Colours& c = current();
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (!(o->state & State_Enabled)) p->setOpacity(p->opacity() * 0.45);
+        const double side = std::min(o->rect.width(), o->rect.height()) - 1;
+        const QRectF r(o->rect.center().x() + 0.5 - side / 2, o->rect.center().y() + 0.5 - side / 2, side, side);
+        const bool lit = on || (partly && box);
+        p->setPen(QPen(lit || (o->state & (State_HasFocus | State_MouseOver)) ? kAccent : kTextDim, gHighContrast ? 1.6 : 1.1));
+        p->setBrush(lit ? kAccent : c.base);
+        if (box) p->drawRoundedRect(r, 2.5, 2.5);
+        else p->drawEllipse(r);
+        const QColor mark = gHighContrast ? QColor(Qt::black) : QColor(Qt::white);
+        const double s = side;
+        if (!box && on) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(mark);
+            p->drawEllipse(r.center(), s * 0.2, s * 0.2);
+        } else if (box && partly) {
+            p->setPen(QPen(mark, s * 0.15, Qt::SolidLine, Qt::RoundCap));
+            p->drawLine(QPointF(r.left() + s * 0.28, r.center().y()), QPointF(r.right() - s * 0.28, r.center().y()));
+        } else if (box && on) {
+            p->setPen(QPen(mark, s * 0.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPointF tick[] = {{r.left() + s * 0.24, r.top() + s * 0.53}, {r.left() + s * 0.43, r.top() + s * 0.72}, {r.left() + s * 0.77, r.top() + s * 0.31}};
+            p->drawPolyline(tick, 3);
+        }
+        p->restore();
     }
 };
 }  // namespace
@@ -237,6 +417,17 @@ void apply(QApplication& app) {
         QToolButton:hover { background: @hover; }
         QToolButton:checked { background: @checked; border-color: @accent; }
         QToolButton:focus { border: @focus solid @accent; }
+        QToolButton[popupMode="1"] { padding-right: 15px; }
+        QToolButton[popupMode="1"][layoutDirection="1"] { padding-right: 3px; padding-left: 15px; }
+        QToolButton::menu-button { width: 13px; border: none; border-radius: 3px; }
+        QToolButton::menu-button:hover { background: @checked; }
+        QToolButton::menu-arrow { image: url(:/montage/theme/down.png); width: 8px; height: 8px; }
+        QToolButton::menu-arrow:disabled { image: url(:/montage/theme/down-off.png); }
+        QToolButton[popupMode="2"][text] { padding-right: 13px; }
+        QToolButton[popupMode="2"][layoutDirection="1"][text] { padding-right: 3px; padding-left: 13px; }
+        QToolButton::menu-indicator { image: url(:/montage/theme/down.png); width: 8px; height: 8px;
+            subcontrol-origin: border; subcontrol-position: center right; right: 2px; }
+        QToolButton::menu-indicator:disabled { image: url(:/montage/theme/down-off.png); }
         QStatusBar { background: @panel; color: @dim; }
         QGroupBox { border: 1px solid @border; border-radius: 4px; margin-top: 10px; padding-top: 6px; }
         QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: @text; }
@@ -244,6 +435,12 @@ void apply(QApplication& app) {
         QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {
             background: @base; border: 1px solid @border; border-radius: 3px; padding: 2px 4px; }
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus { border: @focus solid @accent; }
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(:/montage/theme/up.png); width: 8px; height: 8px; }
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(:/montage/theme/down.png); width: 8px; height: 8px; }
+        QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off, QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off {
+            image: url(:/montage/theme/up-off.png); }
+        QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off, QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off {
+            image: url(:/montage/theme/down-off.png); }
         QSlider::groove:horizontal { height: 4px; background: @border; border-radius: 2px; }
         QSlider::handle:horizontal { width: 10px; margin: -5px 0; background: @text; border-radius: 5px; }
         QMenu { background: @panel; border: 1px solid @border; }

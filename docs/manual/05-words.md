@@ -15,6 +15,8 @@ The **Captions** panel holds the caption tracks of the active sequence. Generate
 export them (SubRip, WebVTT, SCC, TTML, EBU STL, ASS), edit each caption's text and timing, check them against reading
 limits and fix them, and style how they are drawn. Captions can be translated into other languages on this computer.
 
+![The Captions workspace: the list of captions with their times at the left, the Program monitor with the caption at the playhead drawn over a harbour, and the captions on their own lane of the timeline.](pictures/captions.jpg)
+
 <!-- panels: linedScript -->
 ## Script
 

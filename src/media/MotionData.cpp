@@ -1438,7 +1438,7 @@ void pathAt(const GyroPath& p, double t, Q& q, V& up) {
 }
 }  // namespace
 
-bool refineGyroLens(const std::string& videoPath, const MotionData& d, GyroSync& sync, double fps, double from, double to,
+bool refineGyroLens(const FramesOf& media, const MotionData& d, GyroSync& sync, double fps, double from, double to,
                     std::string* error, const std::atomic<bool>* cancel) {
     if (d.focal > 0) {  // (the camera gives it)
         sync.focal = d.focal;
@@ -1471,7 +1471,7 @@ bool refineGyroLens(const std::string& videoPath, const MotionData& d, GyroSync&
         if (best >= 0 && most > 0.002) picks.push_back(best);
     }
     VideoDecoder dec;
-    if (picks.empty() || !dec.open(videoPath, error)) {
+    if (picks.empty() || !dec.open(media.path, error)) {
         if (error && error->empty()) *error = "The camera hardly turned";
         return false;
     }
@@ -1488,7 +1488,7 @@ bool refineGyroLens(const std::string& videoPath, const MotionData& d, GyroSync&
             if (error) *error = "Cancelled";
             return false;
         }
-        const Frame16Ptr fa = dec.frameAt(from + i / fps + 1e-4, aw, ah), fb = dec.frameAt(from + (i + 1) / fps + 1e-4, aw, ah);
+        const Frame16Ptr fa = dec.frameAt(media.at(from + i / fps) + 1e-4, aw, ah), fb = dec.frameAt(media.at(from + (i + 1) / fps) + 1e-4, aw, ah);
         if (!fa || !fb) continue;
         const GrayImage ga = toGray(*fa), gb = toGray(*fb);
         Pair pr;

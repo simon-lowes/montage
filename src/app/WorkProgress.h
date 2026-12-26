@@ -11,6 +11,8 @@
 #include <functional>
 #include <memory>
 
+#include "WorkThreads.h"
+
 namespace montage {
 
 // Runs `work` off the interface thread behind a progress dialog that can cancel it.
@@ -34,7 +36,7 @@ inline R withProgress(QWidget* parent, const QString& label, Work work) {
     QFutureWatcher<R> watcher;
     QEventLoop wait;
     QObject::connect(&watcher, &QFutureWatcher<R>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([work, cancel, done, file, lock] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [work, cancel, done, file, lock] {
         return work([cancel, done, file, lock](double f, const QString& at) {
             *done = int(f * 999);
             if (!at.isEmpty()) {

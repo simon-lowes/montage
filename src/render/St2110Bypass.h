@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace montage::st2110::bypass {
 
@@ -40,6 +41,9 @@ public:
     std::string interfaceName() const;
     bool zeroCopy() const;  // the driver sends from the packet memory itself
     int64_t sent() const;
+    // The packet memory's frames not in flight, those just come back among them (for the tests: each once, and every
+    // one of them when nothing is in flight).
+    std::vector<uint64_t> freeFrames() const;
     // The largest UDP payload a packet may carry here.
     size_t maxPayload() const;
 
@@ -47,5 +51,10 @@ private:
     struct Impl;
     std::unique_ptr<Impl> d_;
 };
+
+// Whether the packet last put in the transmit ring, in the packet memory's `frame`, is still in it after the system would
+// not send: `producer` and `consumer` the ring's indices, `free` the frames that have come back. One come back has been
+// read (and dropped), whatever `consumer` says: some kernels do not move it on when the call ends in an error.
+bool stillQueued(uint32_t producer, uint32_t consumer, const std::vector<uint64_t>& free, uint64_t frame);
 
 }  // namespace montage::st2110::bypass

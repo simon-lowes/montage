@@ -80,7 +80,7 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
     case AnalysisKind::SceneCuts:
         return analyseShared("simple-cuts\n" + m.path, cancel, paused, [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) {
             std::string err;
-            const std::vector<double> cuts = detectSceneCuts(m.path, 0.5, said, cancel, &err);
+            const std::vector<double> cuts = detectSceneCuts(m, 0.5, said, cancel, &err);
             if (cancel && cancel->load()) return false;
             if (cuts.empty() && err.empty()) {
                 // (none found, or none could be looked for: a file that cannot be opened is not one without a cut)
@@ -732,8 +732,14 @@ void ModelOfferDialog::next() {
     status_->setText(tr("Downloading the %1…").arg(QString::fromStdString(pack.title)));
     current_ = new ModelPackDownload(pack, this);
     const int64_t total = std::max<int64_t>(1, totalBytes());
-    connect(current_, &ModelPackDownload::progress, this, [this, total](qint64 got, qint64) {
+    auto* meter = new DownloadMeter(current_);
+    connect(current_, &ModelPackDownload::progress, this, [this, total, meter](qint64 got, qint64) {
         bar_->setValue(int(1000 * std::min<int64_t>(total, done_ + got) / total));
+        meter->note(got, offered_[index_].pack.bytes(), current_->received());
+    });
+    connect(current_, &ModelPackDownload::checking, meter, &DownloadMeter::checking);
+    connect(meter, &DownloadMeter::said, this, [this, title = QString::fromStdString(pack.title)](const QString& text) {
+        if (current_) status_->setText(tr("Downloading the %1: %2").arg(title, text));
     });
     connect(current_, &ModelPackDownload::finished, this, [this](bool ok, const QString& error) {
         const ModelPack& p = offered_[index_].pack;

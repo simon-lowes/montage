@@ -9,6 +9,12 @@
 //   ## Audio Mixer
 // naming the panels by their object names (the docks' names; "timeline" for the timeline). test_app
 // helpOpensAtThePanelsPage checks every panel has a section.
+//
+// A picture is one of docs/manual/pictures (made by tests/manual_pictures.cpp), in a paragraph of its own with what it
+// shows in words:
+//   ![The Colour workspace: ...](pictures/colour.jpg)
+// It is shown as wide as the page (never wider than it is), drawn with every pixel of a dense display, and the words
+// stand beneath it as its caption, so a screen reader reads them with the page.
 #pragma once
 
 #include <QDialog>
@@ -68,8 +74,15 @@ public:
     QLineEdit* searchField() const { return search_; }
     QTextBrowser* view() const { return view_; }
 
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
+
 private:
     void mark();
+    void captionPictures();  // the words under each picture, once a page is set
+    void fitPictures();      // each picture as wide as the page
+    void fitPicturesTo(int room);
+    int pageRoom() const;    // the page's width between its margins
     bool goToHeading(const QString& heading);
 
     QListWidget* pages_ = nullptr;
@@ -79,6 +92,8 @@ private:
     QString shown_;
     QStringList words_;
     int marked_ = 0;
+    int fitted_ = 0;  // the width the pictures were last fitted to
+    bool fitting_ = false;
 };
 
 }  // namespace montage

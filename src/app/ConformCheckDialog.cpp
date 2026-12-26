@@ -22,6 +22,7 @@
 #include "DialogJobs.h"
 #include "DialogTasks.h"
 #include "EditorState.h"
+#include "Language.h"
 #include "Theme.h"
 #include "core/EditOps.h"
 #include "core/History.h"
@@ -275,7 +276,7 @@ bool ConformCheckDialog::showResult(const QJsonObject& result) {
     showTakes();
     QStringList parts;
     for (ConformVerdict v : {ConformVerdict::Reframed, ConformVerdict::Slipped, ConformVerdict::OtherTake, ConformVerdict::NoMatch, ConformVerdict::Missing})
-        if (n[v]) parts << QStringLiteral("%1 %2").arg(n[v]).arg(QString::fromLatin1(conformVerdictName(v)).toLower());
+        if (n[v]) parts << QStringLiteral("%1 %2").arg(n[v]).arg(language::engine(conformVerdictName(v)).toLower());
     summary_->setText(shots_.empty()   ? tr("This sequence has no shots from media to check.")
                       : parts.isEmpty() ? tr("All %n shot(s) match the reference.", nullptr, int(shots_.size()))
                                         : tr("%1 of %2 shots match; %3. Double-click a shot to go to it.")
@@ -292,7 +293,7 @@ void ConformCheckDialog::showRow(int r) {
     const ConformShot& s = shots_[size_t(r)];
     const Clip* c = edit::clipById(*seq, s.clip);
     const QStringList cells{c ? QString::fromStdString(c->name) : tr("(none)"), QString::fromStdString(formatTimecode(s.start, seq->fps)),
-                            QString::fromLatin1(conformVerdictName(s.verdict)), QStringLiteral("%1 %").arg(int(std::lround(s.score * 100))),
+                            language::engine(conformVerdictName(s.verdict)), QStringLiteral("%1 %").arg(int(std::lround(s.score * 100))),
                             QString::fromStdString(s.details)};
     for (int col = 0; col < 5; ++col) {
         auto* item = new QTableWidgetItem(cells[col]);
@@ -392,7 +393,7 @@ int ConformCheckDialog::applyFixes(bool all) {
     editing_ = false;
     for (int r : done) {
         fixed_[size_t(r)] = true;
-        table_->item(r, 2)->setText(tr("Fixed (%1)").arg(QString::fromLatin1(conformVerdictName(shots_[size_t(r)].verdict)).toLower()));
+        table_->item(r, 2)->setText(tr("Fixed (%1)").arg(language::engine(conformVerdictName(shots_[size_t(r)].verdict)).toLower()));
         table_->item(r, 2)->setData(Qt::DecorationRole, QVariant());
     }
     updateButtons();

@@ -1,5 +1,6 @@
 #include "QualityCheckDialog.h"
 #include "SpellUi.h"
+#include "WorkThreads.h"
 #include "render/Intelligibility.h"
 
 #include <QCheckBox>
@@ -27,6 +28,7 @@
 #include <memory>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Settings.h"
 #include "core/History.h"
 
@@ -306,8 +308,8 @@ QualityCheckDialog::QualityCheckDialog(EditorState* state, QWidget* parent) : QD
     report_->setObjectName(QStringLiteral("qcQualityReport"));
     report_->setEnabled(false);
     connect(report_, &QPushButton::clicked, this, [this] {
-        QString base = QFileDialog::getSaveFileName(this, tr("Save Quality Report"), QFileInfo(compareFile_->text()).completeBaseName() + "-quality",
-                                                    tr("Quality report (*.pdf)"));
+        QString base = exportFileName(state_, this, tr("Save Quality Report"), QFileInfo(compareFile_->text()).completeBaseName() + "-quality",
+                                      tr("Quality report (*.pdf)"));
         if (base.isEmpty()) return;
         if (base.endsWith(".pdf", Qt::CaseInsensitive) || base.endsWith(".csv", Qt::CaseInsensitive)) base.chop(4);
         saveQualityReport(base);
@@ -399,7 +401,7 @@ bool QualityCheckDialog::runCheck() {
     const uint64_t revision = state_->history().revision();
     auto comparison = std::make_shared<EncodeComparison>();
     auto hrd = std::make_shared<HrdReport>();
-    watcher.setFuture(QtConcurrent::run([project, sequence, in, out, q, cancel, done, comparison, hrd] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [project, sequence, in, out, q, cancel, done, comparison, hrd] {
         return qualityCheck(project, sequence, in, out, q, [done](double f) { *done = int(f * 999); }, cancel.get(), comparison.get(), hrd.get());
     }));
     if (!watcher.isFinished()) wait.exec();

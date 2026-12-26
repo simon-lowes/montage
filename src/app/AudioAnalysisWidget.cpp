@@ -1,4 +1,5 @@
 #include "AudioAnalysisWidget.h"
+#include "FlowLayout.h"
 #include "Settings.h"
 
 #include <QCheckBox>
@@ -141,7 +142,7 @@ AudioAnalysisWidget::AudioAnalysisWidget(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(4, 2, 4, 2);
     v->setSpacing(2);
-    auto* top = new QHBoxLayout;
+    auto* top = new FlowLayout(nullptr, 6);  // (wraps in a narrow Meters panel, as the controls beneath do)
     auto reading = [&](const QString& name, const QString& tip, QLabel*& out, const char* objectName) {
         auto* l = new QLabel(name, this);
         l->setToolTip(tip);
@@ -152,22 +153,19 @@ AudioAnalysisWidget::AudioAnalysisWidget(QWidget* parent) : QWidget(parent) {
         f.setFamily(QStringLiteral("Monospace"));
         f.setStyleHint(QFont::TypeWriter);
         out->setFont(f);
-        top->addWidget(l);
-        top->addWidget(out);
+        top->addPair(l, out);
     };
     reading(tr("CORR"), tr("Phase correlation of left and right over the last 300 ms: +1 the same (mono), 0 unrelated, "
                            "under 0 out of phase (lost when folded down to mono)"),
             corr_, "phaseCorrelation");
-    top->addSpacing(8);
     reading(tr("MONO"), tr("How much quieter a mono fold-down would be than the stereo (dB): 0 for mono, about 3 for wide "
                            "stereo, more when left and right cancel"),
             mono_, "monoLoss");
-    top->addStretch();
     v->addLayout(top);
     canvas_ = new AnalysisCanvas(this);
     canvas_->setToolTip(tr("Phase correlation (top), goniometer (left: mono is upright, out of phase lies flat) and spectrum"));
     v->addWidget(canvas_, 1);
-    auto* controls = new QHBoxLayout;
+    auto* controls = new FlowLayout(nullptr, 4);
     mode_ = new QComboBox(this);
     mode_->setObjectName(QStringLiteral("spectrumMode"));
     mode_->addItems({tr("Third octaves"), tr("FFT")});
@@ -181,7 +179,6 @@ AudioAnalysisWidget::AudioAnalysisWidget(QWidget* parent) : QWidget(parent) {
     controls->addWidget(mode_);
     controls->addWidget(kWeight_);
     controls->addWidget(hold_);
-    controls->addStretch();
     v->addLayout(controls);
 
     QSettings s = appSettings();

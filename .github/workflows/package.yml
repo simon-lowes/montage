@@ -1,7 +1,8 @@
 name: Package
 
 # Builds the macOS DMG, the Windows installer + portable zip and the Linux
-# AppImage + tarball. Every run uploads them as workflow artifacts. Pushing a
+# AppImage + tarball (x86_64 and aarch64), and tries the Linux ones on other
+# distributions. Every run uploads them as workflow artifacts. Pushing a
 # tag like v0.1.0, or running the workflow by hand with a release tag, also
 # publishes them as a GitHub Release (an existing release with that tag gets
 # its files replaced), with the source of Montage and of every library the
@@ -389,16 +390,29 @@ jobs:
           if-no-files-found: ignore
 
   linux:
-    name: Linux AppImage (x86_64)
-    runs-on: ubuntu-24.04
+    name: Linux AppImage (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # (the suffix is on the names of what aarch64 uploads and caches; runtime_sha256 is described below)
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            suffix: ""
+            runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            suffix: -aarch64
+            runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
     timeout-minutes: 150  # (a cold run builds FFmpeg, the C2PA library and Montage; a stuck mirror should not hold the runner)
     env:
       # The AppImage runtime (the ELF program an AppImage starts with), a dated release of the AppImage project's
       # type2-runtime, with FUSE built in. Its SHA-256 is checked. A later one: its licences are kept in
       # packaging/linux/appimage-runtime, and scripts/package-linux.sh names its parts' sources.
       MONTAGE_APPIMAGE_RUNTIME_VERSION: "20251108"
-      APPIMAGE_RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
-      APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+      APPIMAGE_RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${{ matrix.arch }}
+      APPIMAGE_RUNTIME_SHA256: ${{ matrix.runtime_sha256 }}
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -418,7 +432,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ffmpeg-stage
-          key: ffmpeg-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('scripts/build-ffmpeg.sh') }}-${{ steps.ffdeps.outputs.versions }}
+          key: ffmpeg-${{ runner.os }}-ubuntu-24.04${{ matrix.suffix }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}-${{ steps.ffdeps.outputs.versions }}
       - name: FFmpeg
         # (a prefix of its own, ahead of the system's FFmpeg on pkg-config's path: Montage is built with this one, and
         # scripts/package-linux.sh bundles the FFmpeg the build used)
@@ -426,6 +440,13 @@ jobs:
           scripts/build-ffmpeg.sh "$HOME/ffmpeg" "$RUNNER_TEMP/ffmpeg-stage"
           mkdir -p "$HOME/ffmpeg" && cp -R "$RUNNER_TEMP/ffmpeg-stage$HOME/ffmpeg/." "$HOME/ffmpeg/"
           echo "PKG_CONFIG_PATH=$HOME/ffmpeg/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Rust, where the runner has none
+        # (Ubuntu's own rustup: the x86_64 runner comes with Rust)
+        run: |
+          command -v cargo > /dev/null && exit 0
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rustup
+          rustup default stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Rust version (part of the C2PA library's cache key)
         id: rust
         run: echo "version=$(rustc --version | tr -c 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
@@ -433,14 +454,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/c2pa
-          key: c2pa-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/build-c2pa.sh') }}
+          key: c2pa-${{ runner.os }}${{ matrix.suffix }}-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/build-c2pa.sh') }}
       - name: C2PA library (Content Credentials)
         run: scripts/build-c2pa.sh ~/c2pa
       - name: Cache SVT-JPEG-XS
         uses: actions/cache@v4
         with:
           path: ~/svt-jpegxs
-          key: svt-jpegxs-${{ runner.os }}-${{ hashFiles('scripts/build-svt-jpegxs.sh') }}
+          key: svt-jpegxs-${{ runner.os }}${{ matrix.suffix }}-${{ hashFiles('scripts/build-svt-jpegxs.sh') }}
       - name: SVT-JPEG-XS (JPEG XS)
         run: scripts/build-svt-jpegxs.sh ~/svt-jpegxs
       - name: Configure
@@ -486,7 +507,7 @@ jobs:
           appstreamcli validate --no-net --explain dist/Montage/usr/share/metainfo/com.simonlowes.montage.metainfo.xml
       - uses: actions/upload-artifact@v4
         with:
-          name: montage-linux
+          name: montage-linux${{ matrix.suffix }}
           path: |
             dist/*.AppImage
             dist/*.tar.xz
@@ -494,11 +515,11 @@ jobs:
           retention-days: 14
       - name: Sources for the release
         if: env.MONTAGE_SOURCES_DIR != ''
-        run: scripts/package-sources.sh linux-x86_64
+        run: scripts/package-sources.sh linux-${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         if: env.MONTAGE_SOURCES_DIR != ''
         with:
-          name: montage-linux-sources
+          name: montage-linux${{ matrix.suffix }}-sources
           path: dist/*-sources.tar
           if-no-files-found: error
       # The AppImage, run with nothing of the build's environment: both programs say their version, montage-cli renders
@@ -506,20 +527,82 @@ jobs:
       - name: Launch the packaged app
         timeout-minutes: 10
         run: |
-          scripts/check-linux-package.sh appimage dist/Montage-*-linux-x86_64.AppImage "$RUNNER_TEMP/check"
+          scripts/check-linux-package.sh appimage dist/Montage-*-linux-${{ matrix.arch }}.AppImage "$RUNNER_TEMP/check"
           cp "$RUNNER_TEMP/check/window.png" montage-linux.png
           test -s montage-linux.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshot-linux
+          name: screenshot-linux${{ matrix.suffix }}
           path: montage-linux.png
+          if-no-files-found: ignore
+
+  # The finished packages on other distributions than the one they were built on. Each container has the libraries that
+  # distribution's desktop installations have, and no more: scripts/try-linux-package.sh installs them, checks that
+  # the package finds every library it leaves to the system, and then runs the same check the packaging job runs, on
+  # the folder and on the AppImage (which mounts itself: the container is given FUSE for that). Ubuntu 22.04's C
+  # library is older than the one the package is built against, so there it must say so.
+  linux-elsewhere:
+    name: Linux package on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: linux
+    if: ${{ !cancelled() }}  # (one architecture's package is tried even when the other's failed)
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:stable", arch: x86_64, expect: runs }
+          - { image: "fedora:latest", arch: x86_64, expect: runs }
+          - { image: "opensuse/leap:16.0", arch: x86_64, expect: runs }
+          - { image: "opensuse/tumbleweed:latest", arch: x86_64, expect: runs }
+          - { image: "archlinux:latest", arch: x86_64, expect: runs }
+          - { image: "ubuntu:22.04", arch: x86_64, expect: too-old }
+          - { image: "debian:stable", arch: aarch64, expect: runs }
+          - { image: "fedora:latest", arch: aarch64, expect: runs }
+          - { image: "opensuse/leap:16.0", arch: aarch64, expect: runs }
+    env:
+      IMAGE: ${{ matrix.image }}
+      EXPECT: ${{ matrix.expect }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: montage-linux${{ matrix.arch == 'aarch64' && '-aarch64' || '' }}
+          path: package
+      - name: Unpack the tarball
+        # (an artifact does not keep the AppImage's executable bit)
+        run: |
+          tar -xJf package/Montage-*.tar.xz -C package
+          chmod +x package/Montage-*.AppImage
+      - name: The container's image
+        run: |
+          for wait in 15 45 90; do
+            docker pull -q "$IMAGE" && exit 0
+            sleep "$wait"
+          done
+          docker pull "$IMAGE"
+      - name: Try it
+        run: |
+          mkdir -p "$RUNNER_TEMP/work"
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined \
+            -v "$PWD/package:/package:ro" -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/work:/work" \
+            "$IMAGE" bash /repo/scripts/try-linux-package.sh /package /work "$EXPECT"
+      - name: The name of the screenshot
+        id: name
+        if: always()
+        run: echo "image=$(echo "$IMAGE" | tr '/:' '--')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-linux-on-${{ steps.name.outputs.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/work/*/window.png
           if-no-files-found: ignore
 
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-    needs: [macos, windows, linux]
+    needs: [macos, windows, linux, linux-elsewhere]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

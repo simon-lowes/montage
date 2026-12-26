@@ -6,14 +6,17 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <optional>
 #include <vector>
 
 #include "core/EditOps.h"
 #include "core/History.h"
+#include "media/Decoder.h"
 #include "media/Psd.h"
 #include "media/StereoAnalysis.h"
 #include "core/Model.h"
@@ -22,6 +25,15 @@ class QFileSystemWatcher;
 class QTimer;
 
 namespace montage {
+
+class ProjectWriter;
+struct ProjectOrigin;
+
+// What this version leaves out of a project a newer Montage saved, to end a message with: ": a, b and 3 more" ("." when it
+// is not known what).
+QString leftOutText(const ProjectOrigin& origin);
+// The same of a project file, as a sentence for a dialog that goes on to use it ("" when it is not a newer Montage's).
+QString newerProjectNote(const QString& file);
 
 class EditorState : public QObject {
     Q_OBJECT
@@ -201,8 +213,12 @@ public:
     bool sequencesAsClips() const { return sequencesAsClips_; }
     void setSequencesAsClips(bool on);
     FrameTime sourceOut() const { return sourceOut_; }
+    // (Whenever the active sequence's rate becomes another, by an edit, its undoing or another sequence shown, the marks
+    // follow: they stay on the same pictures.)
     void setSourceIn(FrameTime t);
     void setSourceOut(FrameTime t);
+    // What is said when an empty sequence took its first clip's settings; `space` is the colour space it took ("" none).
+    static QString matchedText(const QString& clip, const std::string& space);
     // Three-point edits from the source monitor into the timeline at the
     // playhead (or the sequence In point), on the targeted tracks.
     bool insertFromSource(bool overwriteMode);
@@ -238,10 +254,30 @@ public:
 
     // ---- File -----------------------------------------------------------------
     QString filePath() const { return path_; }
+    // Whether it has changes the file does not hold: also while a save of them is being written, until it has been.
     bool isModified() const { return history_.revision() != savedRevision_; }
     // Saving to the project's own path needs it not to be read-only (and the lock still to be this editor's); saving
-    // to another path (Save As) takes that file's lock, so the copy is this editor's to edit.
+    // to another path (Save As) takes that file's lock, so the copy is this editor's to edit. save() returns once the
+    // file is written (and its version kept).
     bool save(const QString& path, QString* error = nullptr);
+    // The same written on another thread (app/ProjectWriter.h) from the project as it is now, while editing goes on:
+    // changes made meanwhile stay unsaved. The path, the modified mark and the read-only state change once the file
+    // is written, and only if it was; then `told` is given whether it was, and why not (once for several saves of a
+    // path asked for in a row: the last's). False, with `error`, when it is refused at once (nothing is told).
+    using SaveTold = std::function<void(bool saved, const QString& error)>;
+    bool startSave(const QString& path, SaveTold told = {}, QString* error = nullptr);
+    // Whether a save is being written, and the file the last one asked for goes to (the project's own when none is).
+    bool saving() const { return !saves_.empty(); }
+    QString savingTo() const;
+    // Whether what is being written is the project as it is now (nothing changed since the last save was asked for).
+    bool savingAsItIs() const;
+    // How long ago the last save still being written was asked for, in milliseconds (0 when none is).
+    qint64 savingFor() const;
+    // Waits for the saves being written (and recovery copies and versions) and tells what became of them. Opening or
+    // making another project does by itself.
+    void finishSaving();
+    // Writes this project's files, one at a time (app/Recovery.h writes its copies through it too).
+    const std::shared_ptr<ProjectWriter>& writer() const { return writer_; }
     // Shared projects (core/ProjectLock.h): Auto takes the project's lock, or opens it read-only when someone else is
     // editing it; Edit refuses then (a stale lock is taken over either way); ReadOnly opens it without the lock.
     enum class Access { Auto, Edit, ReadOnly };
@@ -257,6 +293,9 @@ public:
     // lose of it ("clips › depthLayers"), until Save As makes a copy of this version's own.
     bool fromNewerMontage() const { return newer_; }
     QStringList newerLosses() const { return newerLosses_; }
+    // Asked before anything of the project is exported (ExportPath.h): false, and it is not. The window's question about
+    // such a project; unset, exports go on.
+    std::function<bool()> askBeforeExport;
     bool holdsLock() const { return holdsLock_; }
     bool canTakeEdit() const;
     // Takes the lock of a read-only project whose editor has let it go, reloading it from disk first. Changes made
@@ -333,6 +372,8 @@ signals:
     void growingRefreshed(bool changed);       // lengths read again (refreshGrowingMedia, or a growing file's turn)
     void statusMessage(const QString& text, int timeoutMs);
     void fileStateChanged();          // path or modified flag changed
+    // Its file written: the project as it was saved (changed since, perhaps), and when that save was asked for.
+    void projectSaved(const std::shared_ptr<const montage::Project>& project, const QDateTime& asked);
     void lockStateChanged();          // read-only, who holds the lock, or whether it is free changed
     void auditionChanged(const std::function<void(montage::Sequence&)>& apply);  // (setAudition)
     void heardAnalysis(montage::AudioAnalysisPtr analysis);                      // (noteHeardAnalysis)
@@ -352,6 +393,15 @@ private:
     bool refuseReadOnly();     // true, with a message, when the project cannot be changed
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)
+    bool readOrigin(const QString& path);  // sets newer_ and newerLosses_ from the file; returns newer_
+    void sayNewer();
+    // A save being written, or waiting to be.
+    struct Save;
+    std::shared_ptr<Save> beginSave(const QString& path, SaveTold told, QString* error);
+    void settleSave(const std::shared_ptr<Save>& save, const SaveTold& told);  // (what became of it, on this thread)
+    std::shared_ptr<ProjectWriter> writer_;
+    std::vector<std::shared_ptr<Save>> saves_;
+    bool closing_ = false;  // (being destroyed)
     bool readOnly_ = false;
     bool newer_ = false;
     QStringList newerLosses_;
@@ -385,12 +435,26 @@ private:
     // Reads their media's length and streams again on a worker (paths already being read are skipped), then applies
     // what changed (no reload) and emits growingRefreshed.
     void refreshLengths(const QStringList& paths);
+    // The media of a project saved before Montage read footage as it does now, marked to be read as they were and not
+    // looked at since (Project::footageToLookAt; those whose files are away wait until they are back): their files are
+    // read on a worker, those it makes no difference to lose the mark, and the rest are named.
+    void lookAtOldFootage();
+    std::shared_ptr<std::atomic<bool>> footageScan_;  // set to stop that
+    void stopFootageScan();
+    struct OldFootage {
+        Id id = 0;
+        std::string path;
+        bool turned = false, joined = false;  // how it is marked
+        bool unread = false;                  // whether it could not be asked how its picture is to be shown
+        SoundPlacing found = SoundPlacing::Unknown;
+    };
+    void footageScanned(const std::vector<OldFootage>& found, bool sound);  // what of their pictures, then of their sound
     std::map<std::string, int> credentialReads_;  // per media path, credential reads begun (only the latest is applied)
     std::set<QString> probing_;
     std::map<QString, int> reloads_;  // per file, how often reloaded (a read begun before a reload is not applied)
     // Sets what probing `path` gave on its media, in the project and every state undo, redo or a gesture's start can
     // bring back, marking the project changed; whether the project changed.
-    bool applyProbedFacts(const std::string& path, const MediaItem& fresh);
+    bool applyProbedFacts(const std::string& path, const MediaItem& fresh, const HeaderFacts& header);
     mutable std::map<std::string, std::pair<bool, qint64>> offlineChecked_;  // path -> offline, when checked (ms)
     std::set<std::pair<std::string, int>> clipAudioRequested_;  // audio keys and rates already decoding
 
@@ -418,6 +482,11 @@ private:
     bool sourceVideo_ = true, sourceAudio_ = true;
     FrameTime sourceIn_ = -1;
     FrameTime sourceOut_ = -1;
+    // The marks as they were set, and the rate they were counted at then: those above are worked out from these.
+    FrameTime markedIn_ = -1, markedOut_ = -1;
+    double markedFps_ = 0;
+    void sourceMarked();       // the marks were set, at the active sequence's rate
+    void followSourceRate();   // that rate may have changed
     QString lastMergeKey_, undoGroup_;
     QDateTime lastMergeTime_;
 

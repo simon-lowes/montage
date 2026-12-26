@@ -35,6 +35,10 @@ bool validChromaSiting(const std::string& chroma) {
     return chroma.empty() || chroma == "left" || chroma == "center" || chroma == "topleft";
 }
 
+bool validOrientation(const std::string& orientation) { return orientation.empty() || orientation == "turned"; }
+
+bool validSoundTiming(const std::string& sound) { return sound.empty() || sound == "joined"; }
+
 const std::vector<int>& pulldownFieldCounts(PulldownCadence c) {
     static const std::vector<int> twoThree = {2, 3, 2, 3}, twoThreeThreeTwo = {2, 3, 3, 2}, twoTwoTwoFour = {2, 2, 2, 4};
     static const std::vector<int> euro = [] {
@@ -209,6 +213,8 @@ bool parseInterpretation(const std::string& path, Interpretation& out) {
         else if (key == "alpha" && validAlphaMode(value)) out.alpha = value == "straight" ? "" : value;
         else if (key == "fields" && validFieldOrder(value)) out.fields = value;
         else if (key == "chroma" && validChromaSiting(value)) out.chroma = value;
+        else if (key == "orient" && validOrientation(value)) out.orientation = value;
+        else if (key == "sound" && validSoundTiming(value)) out.sound = value;
         else if (key == "pulldown") {
             if (std::vector<PulldownStretch> st; parsePulldown(value, st)) out.pulldown = value;
         } else if (key == "pitch") out.keepPitch = value == "1";
@@ -247,6 +253,8 @@ std::string interpretedPath(const std::string& path, const Interpretation& i) {
     if (!i.alpha.empty() && i.alpha != "straight") add("alpha=" + i.alpha);
     if (!i.fields.empty()) add("fields=" + i.fields);
     if (!i.chroma.empty()) add("chroma=" + i.chroma);
+    if (!i.orientation.empty()) add("orient=" + i.orientation);
+    if (!i.sound.empty()) add("sound=" + i.sound);
     if (!i.pulldown.empty()) add("pulldown=" + i.pulldown);
     auto number = [](double v) { return formatNumber(v, 6); };
     if (i.rawExposure != 0) add("rawexp=" + number(i.rawExposure));

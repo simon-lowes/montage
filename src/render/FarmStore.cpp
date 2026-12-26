@@ -21,6 +21,8 @@
 
 namespace montage {
 
+std::function<void()> farmFolderLostForTest;
+
 namespace {
 
 std::atomic<int> gPatience{20000};
@@ -28,6 +30,19 @@ std::atomic<int> gPatience{20000};
 int64_t clockMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
 // ---- A folder every computer reaches.
+// On Windows, and on a share Windows serves, a file another program has open (a node or a window reading the farm just
+// then, for a moment) cannot be renamed, replaced or removed, nor one being changed read: `change` is tried again for up
+// to half a second while `again` says it is still worth it. A claim that could not be released so left its job rendering
+// for the minute after which its node counts as gone.
+template <class Change, class Again>
+bool overReaders(const Change& change, const Again& again) {
+    for (int tries = 0;; ++tries) {
+        if (change()) return true;
+        if (tries >= 25 || !again()) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+}
+
 class FolderStore final : public FarmStore {
 public:
     explicit FolderStore(const std::string& root) : root_(QString::fromStdString(root)) {}
@@ -46,18 +61,35 @@ public:
         return true;
     }
     bool read(const QString& key, QByteArray* data) override {
-        QFile f(path(key));
-        if (!f.open(QIODevice::ReadOnly)) return false;
-        if (data) *data = f.readAll();
+        const QString p = path(key);
+        QByteArray all;
+        // (One being renamed or replaced that moment cannot be opened either, and a claim that could not be read was
+        // taken for no claim.)
+        if (!overReaders(
+                [&] {
+                    QFile f(p);
+                    if (!f.open(QIODevice::ReadOnly)) return false;
+                    all = f.readAll();
+                    return f.error() == QFileDevice::NoError;  // (the share gone in the middle of it)
+                },
+                [&] { return QFileInfo(p).isFile() && QFileInfo(p).isReadable(); }))
+            return false;
+        if (data) *data = all;
         return true;
     }
     bool write(const QString& key, const QByteArray& data) override {
-        QSaveFile f(path(key));
-        // (Where a share will not rename over a file another computer has open, written in place instead.)
-        f.setDirectWriteFallback(true);
-        if (!f.open(QIODevice::WriteOnly)) return false;
-        f.write(data);
-        return f.commit();
+        const QString to = path(key);
+        bool opened = true;
+        return overReaders(
+            [&] {
+                QSaveFile f(to);
+                // (Where a share takes no other file beside it, written in place instead.)
+                f.setDirectWriteFallback(true);
+                if (!(opened = f.open(QIODevice::WriteOnly))) return false;
+                f.write(data);
+                return f.commit();
+            },
+            [&] { return opened && QFileInfo::exists(to); });
     }
     bool create(const QString& key, const QByteArray& data) override {
         QFile f(path(key));
@@ -66,11 +98,15 @@ public:
         f.close();
         return ok;
     }
-    bool remove(const QString& key) override { return QFile::remove(path(key)); }
+    bool remove(const QString& key) override {
+        const QString p = path(key);
+        return overReaders([&] { return QFile::remove(p); }, [&] { return QFileInfo(p).isFile(); });
+    }
     bool exists(const QString& key) override { return QFileInfo::exists(path(key)); }
     bool rename(const QString& from, const QString& to) override {
         const QString a = path(from), b = path(to);
-        return QFileInfo(a).isDir() ? QDir().rename(a, b) : QFile::rename(a, b);
+        return overReaders([&] { return QFileInfo(a).isDir() ? QDir().rename(a, b) : QFile::rename(a, b); },
+                           [&] { return QFileInfo::exists(a) && !QFileInfo::exists(b); });
     }
     bool removeAll(const QString& folder) override { return QDir(path(folder)).removeRecursively(); }
     bool makeFolder(const QString& folder) override { return QDir().mkpath(path(folder)); }
@@ -111,7 +147,11 @@ public:
         if (started) *started = 0;
         return 0;
     }
-    bool lost() const override { return !QFileInfo::exists(path(QStringLiteral("jobs"))); }
+    bool lost() const override {
+        if (QFileInfo::exists(path(QStringLiteral("jobs")))) return false;
+        if (farmFolderLostForTest) farmFolderLostForTest();
+        return true;
+    }
 
 private:
     QString path(const QString& key) const { return key.isEmpty() ? root_ : QDir(root_).filePath(key); }
@@ -268,7 +308,8 @@ private:
             return false;
         }
         const QByteArray nonce = hello.value("nonce").toString().toLatin1();
-        l.socket->write(farmwire::frame({{"op", "auth"}, {"version", farmwire::kVersion}, {"client", QString::fromLatin1(l.client)},
+        const int version = std::clamp(hello.value("version").toInt(1), 1, farmwire::kVersion);  // (an older server's own)
+        l.socket->write(farmwire::frame({{"op", "auth"}, {"version", version}, {"client", QString::fromLatin1(l.client)},
                                          {"proof", QString::fromLatin1(farmwire::proof(e_.key, nonce, l.client))}}));
         QJsonObject answer;
         if (!l.socket->waitForBytesWritten(5000) || !receive(l, &answer, &none, 5000)) {
@@ -279,6 +320,7 @@ private:
         if (!answer.value("ok").toBool()) {
             *why = "The farm server " + shown_ + " refused this computer: " + answer.value("error").toString().toStdString();
             *refused = !answer.value("later").toBool();  // (asked to wait: tried again for the patience)
+            if (*refused && version < farmwire::kVersion) *why += " (its Montage is older than this computer's: if the key is right, update it there)";
             l.socket.reset();
             return false;
         }

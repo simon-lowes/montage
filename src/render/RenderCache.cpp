@@ -36,7 +36,7 @@ namespace montage {
 namespace {
 
 // Bump when rendering changes in a way that should make old frames stale.
-constexpr int kCacheVersion = 1;
+constexpr int kCacheVersion = 2;
 
 // Object masks are large and never change once made (edits make new ones), so
 // each is hashed once while it lives.
@@ -101,6 +101,7 @@ void addMedia(QCryptographicHash& h, const MediaItem& m, const RenderOptions& o)
     if (!m.colorOverride.empty()) h.addData(QByteArray("|as ") + QByteArray::fromStdString(m.colorOverride));  // (Interpret Colour)
     if (!m.sdrExpand.empty()) h.addData(QByteArray("|up ") + QByteArray::fromStdString(m.sdrExpand));  // (SDR in HDR)
     h.addData(QByteArray::number(m.width) + 'x' + QByteArray::number(m.height));
+    if (m.frameLead != 0) h.addData(QByteArray("|lead ") + QByteArray::number(m.frameLead));  // (which frame is shown when)
 }
 
 bool addFrame(QCryptographicHash& h, const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o, int depth);

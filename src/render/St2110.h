@@ -425,6 +425,8 @@ struct SenderOptions {
     std::function<bool(int stream, int path, uint64_t index)> drop;
     // (for tests: called as each video packet is made, on the thread that makes them: a slow machine's making imitated)
     std::function<void()> making;
+    // (for tests: called before the thread that makes them is started; throwing as that does, there is none)
+    std::function<void()> makerStarting;
     // ST 2110-21's narrow sender (VideoFormat::narrow): each video packet sent at its own time, one every TRS through
     // the frame's active lines, rather than in bursts spread over the frame (wide).
     bool narrow = false;
@@ -492,8 +494,11 @@ public:
     const VideoFormat& videoFormat() const { return video_; }
     const AudioFormat& audioFormat() const { return audio_; }
     int64_t framesSent() const { return frames_; }
+    // The number (PTP time over the frame period) of the frame last sent: its time began at that many periods.
+    int64_t lastFrameNumber() const { return nextFrame_ - 1; }
     // Frame slots passed over because `send` was called too late (over a fifth of a second behind): the frames after
-    // go out from now, so their timestamps run that many frames ahead of their count.
+    // go out from now, so their timestamps run that many frames ahead of their count. Counted here too: a frame whose
+    // picture was cut short as there was no memory to make its packets.
     int64_t slotsSkipped() const { return skipped_; }
     int64_t packetsDropped() const;  // packets lost because the system's send queue stayed full
     // Packets path 0 or 1 could not send (its network down, say); with ST 2022-7 the other path goes on, and `send`

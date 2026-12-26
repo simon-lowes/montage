@@ -62,6 +62,9 @@ LoudnessReadout::LoudnessReadout(QWidget* parent) : QWidget(parent) {
     target_->addItems({tr("-23 (EBU R128)"), tr("-24 (ATSC A/85)"), tr("-14 (Streaming)"), tr("-16 (Apple, podcasts)"),
                        tr("-27 dialogue (Netflix)")});
     target_->setToolTip(tr("The integrated loudness to aim for"));
+    // (as wide as the panel, not as its longest name)
+    target_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    target_->setMinimumContentsLength(4);
     target_->setCurrentIndex(std::clamp(appSettings().value(QStringLiteral("loudness/target"), 0).toInt(), 0, kLastTarget));
     reset_ = new QToolButton(this);
     reset_->setObjectName(QStringLiteral("loudnessReset"));
