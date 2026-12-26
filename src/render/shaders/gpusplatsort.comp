@@ -113,6 +113,9 @@ void main() {
         const uint x = gl_WorkGroupID.x * 16u + t % 16u, y = gl_WorkGroupID.y * 16u + t / 16u, W = uint(p[1].y), H = uint(p[1].z);
         if (x >= W || y >= H) return;
         const uint tile = gl_WorkGroupID.y * uint(p[1].x) + gl_WorkGroupID.x, at = y * W + x;
+        // (the tile's entries, read before any test of the pixel's own: Direct3D's software device reads what a loop's own
+        // condition reads once for four pixels, by the first of them, and left out the other three where that one was done)
+        const uint first = hist[tile], last = hist[tile + 1u];
         // (T below 0: stopped, as the CPU stops, where the next splat would leave less than 1e-4 of the light)
         vec4 st = p[1].w > 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : vals[at];
         if (st.w > 0.0) {
@@ -120,7 +123,7 @@ void main() {
             precise vec3 rgb = st.rgb;
             bool stopped = false;
             const float cx = float(x) + 0.5, cy = float(y) + 0.5;
-            [[dont_unroll]] for (uint k = hist[tile]; k < hist[tile + 1u]; ++k) {
+            [[dont_unroll]] for (uint k = first; k < last; ++k) {
                 const uint j = ents[kin[k].y].y;
                 const vec4 a = rec[j * 3u], q = rec[j * 3u + 1u], c = rec[j * 3u + 2u];
                 const float dx = a.x - cx, dy = a.y - cy;
