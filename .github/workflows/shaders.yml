@@ -24,3 +24,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Direct3D compiles the baked shaders
         run: python scripts/check-direct3d-shaders.py
+      - name: A million splats on Direct3D
+        if: always()
+        shell: bash
+        run: |
+          python scripts/check-direct3d-shaders.py --write hlsl
+          g++ --version
+          g++ -std=gnu++20 -O2 -static -Isrc scripts/direct3d-experiment.cpp src/render/SplatRender.cpp -o experiment.exe -ld3d11 -ld3dcompiler -ldxguid
+          ./experiment.exe hlsl/SplatsortComp.cs_5_0.hlsl
