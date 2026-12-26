@@ -225,7 +225,7 @@ int main(int argc, char** argv) {
 #else
     {
 #endif
-    for (const size_t batch : {size_t(124864)}) {
+    for (const size_t batch : {size_t(124864), size_t(62208), size_t(499456)}) {
         std::printf("batches of %zu\n", batch);
         std::vector<float> ref(size_t(w * h) * 4, 0.0f); for (size_t i = 3; i < ref.size(); i += 4) ref[i] = 1;
         size_t most = 0;
