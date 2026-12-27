@@ -5714,4 +5714,21 @@ Fast on an ordinary computer: playback and export measured on four cores without
   - Files: a small PDF cannot ask for gigabytes; DCP, IMF, ADM, IAMF and AAF exports over footage that cannot be read fail and say so; frame rates are read from the times pictures are shown at; sound that pauses for hours keeps its time, and an export says where it could not (test_media `pdfValuesBounded`; test_footage `frameTimesAreThoseShown`, `deliveriesAreWholeOrSaySo`, `longPausesKeepTheSoundAtItsTime`).
   - Editing: two markers at one place stay two through Remote Grading, a copied sequence's effects are its own, and a reconform and the export's estimate stay quick over long programmes (test_core `remoteGradeMergeOwnItems`, `reconformToNewCut`; test_export_estimate `longProgrammesAreQuicklyWeighed`).
   - Graphics and capture: the depth network's shader is kept from one start to the next, a network too large for the device is given fewer frames, a recording ends with its own format's sound, and feeds are recorded at the rate they state, tapes at their own (test_gpu_shaders `theNextStartUsesWhatWasBuilt`, test_render `gpuVideoDepthWithinADevicesLimit`, `deckLinkFormatChangeLeavesTheNewSoundOut`, test_media `captureAtTheRateTheFeedOrItsTapeRunsAt`).
-- [ ] 11. Next: 4K, the painted looks, large projects, start-up.
+- [x] 11. Large projects: an edit among 10,000 clips stops the window for less than 0.1 s **Done.**
+  - The longest stop after a trim was 1.2 to 1.6 s and is 64 to 80 ms. An undo step kept a copy of the whole project; steps now share every part that is the same (`core/ProjectState.h`), and lists, strips and the timeline look again only at what an edit changed.
+  - The playhead's steps draw only the playhead and what it passed, not the whole timeline: 24 steps in 119 ms, not 463 to 714. The clip strip above the viewer keeps its place and its pictures as clips come and go.
+  - Tests: test_core `undoStepsShareWhatIsTheSame`; test_app `largeProjectStaysQuick`, `playheadStepsLeaveTheTimelineWhole`.
+- [x] 12. On-device models give their memory back **Done.**
+  - A model opened once (a depth map, a mask, a translation, the language model) stayed in memory until Montage closed. After three minutes unused it is now let go, on farm nodes too, and opens again at its next use: 200 to 800 MB for each of the depth, matting, clean-up and translation models.
+  - Tests: test_media `unusedModelsGiveTheirMemoryBack`, `steadyDepthCoverage`.
+- [x] 13. Titles at 4K **Done.**
+  - A title over a picture is made and mixed in only where it reaches, to the bit the same: playback at 4K 79 to 70 ms a frame and export 184 to 170, at 1080p 24 to 21 and 49 to 47.
+  - Test: test_render `titleOverAPictureIsItsWholeLayer` (every setting of a title, five colour spaces and sizes).
+- [x] 14. Smaller pictures over others at 4K **Done.**
+  - A clip placed by its transform over another is made and mixed in only where it reaches, turned, cropped, blended and blurred by its move too, to the bit the same. In a 4K export, two turned, see-through pictures at 30% cost 74 ms of the processor's time a frame, not 160, and one upright picture 19, not 33.
+  - Test: test_render `placedLayerIsItsWholeLayer`.
+- [x] 15. The slowest looks, the same pixels in less time **Done.**
+  - The processor's time for a 1080p frame: Oil Paint 12.7 to 4.7 s, Contour Smear 2.4 to 1.3 s, Film Look 0.36 to 0.13 s, VHS 0.29 to 0.09 s, Layer and Edge Bevel 0.14 to 0.03 s, Clean Plate 0.24 to 0.09 s, Local Contrast 0.20 to 0.18 s; every blur over a few pixels (glows, soft shadows, sharpening) 0.078 to 0.033 s.
+  - A pixel that is not a number no longer stops Local Contrast and the other effects that work in light.
+  - Tests: test_render `paintIsTheFormula`, `filmLookAndTheBlurAreTheFormula`, `cleanPlatesAreTheFormula`, `tapeAndLocalContrastAreTheFormula`, `bevelsAreTheFormula`.
+- [ ] 16. Next: start-up.
