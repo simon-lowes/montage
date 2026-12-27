@@ -152,7 +152,7 @@ TimelineWidget::TimelineWidget(EditorState* state, QWidget* parent) : QAbstractS
     horizontalScrollBar()->setSingleStep(20);
     verticalScrollBar()->setSingleStep(20);
     connect(state_, &EditorState::projectChanged, this, [this] {
-        duplicatesDirty_ = throughDirty_ = syncDirty_ = true;
+        duplicatesDirty_ = throughDirty_ = syncDirty_ = shotsDirty_ = true;
         clipPeaks_.clear();
         gap_.reset();
         updateScrollBars();
@@ -164,9 +164,9 @@ TimelineWidget::TimelineWidget(EditorState* state, QWidget* parent) : QAbstractS
         viewport()->update();
         access::timelineSelectionChanged(this);
     });
-    connect(state_, &EditorState::playheadChanged, viewport(), qOverload<>(&QWidget::update));
+    connect(state_, &EditorState::playheadChanged, this, &TimelineWidget::playheadMoved);
     connect(state_, &EditorState::sequenceSwitched, this, [this] {
-        duplicatesDirty_ = throughDirty_ = syncDirty_ = true;
+        duplicatesDirty_ = throughDirty_ = syncDirty_ = shotsDirty_ = true;
         horizontalScrollBar()->setValue(0);
         zoomToFit();
         scrolledUpDown_ = false;
@@ -829,7 +829,32 @@ FrameTime TimelineWidget::snapDelta(const std::vector<Id>& ids, FrameTime delta)
 // ---------------------------------------------------------------------------
 // Painting
 
-void TimelineWidget::paintEvent(QPaintEvent*) {
+// What the playhead covers when it stands at `x`: its line and its handle in the ruler.
+QRegion TimelineWidget::playheadStrip(int x) const {
+    return QRect(x - 8, 0, 17, viewport()->height()) & QRect(kHeaderW, 0, viewport()->width() - kHeaderW, viewport()->height());
+}
+
+// The playhead moved: only where it was, where it is and its timecode are drawn again. A drag may have more to show, and
+// every two seconds everything is drawn (a clip's file may have gone, or come back, meanwhile).
+void TimelineWidget::playheadMoved() {
+    if ((drag_.kind != DragKind::None && drag_.kind != DragKind::Scrub) || !ghosts_.empty() || snapIndicator_ >= 0 || !drawnWhole_.isValid() ||
+        drawnWhole_.elapsed() > 2000) {
+        viewport()->update();
+        return;
+    }
+    viewport()->update(playheadStrip(playheadDrawn_) + playheadStrip(xForFrame(state_->playhead())) + QRect(0, 0, kHeaderW, kRulerH));
+}
+
+void TimelineWidget::paintEvent(QPaintEvent* e) {
+    painting_ = e->region();
+    if (QRegion(viewport()->rect()).subtracted(painting_).isEmpty()) drawnWhole_.start();
+    // The playhead's line goes from where it was drawn last, also when it moved without a word (another sequence's).
+    const int playheadX = xForFrame(state_->playhead());
+    if (playheadX != playheadDrawn_) {
+        const QRegion both = playheadStrip(playheadDrawn_) + playheadStrip(playheadX);
+        if (!both.subtracted(painting_).isEmpty()) viewport()->update(both);
+        playheadDrawn_ = playheadX;
+    }
     QPainter p(viewport());
     work::add(work::Kind::TimelinePaint);
     const Sequence* s = state_->sequence();
@@ -872,6 +897,7 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
                 int xs = xForFrame(c.start), xe = xForFrame(c.end());
                 if (xs > W) break;
                 QRect cr(xs, r.y + 1, std::max(2, xe - xs), r.h - 3);
+                if (!painting_.intersects(cr.adjusted(-2, -2, 2, 2))) continue;
                 paintClip(p, r, c, cr);
                 ++drawn;
             }
@@ -968,7 +994,7 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
             p.setPen(QPen(theme::kSnap, 1));
             p.drawLine(x, kRulerH, x, viewport()->height());
         }
-        int px = xForFrame(state_->playhead());
+        const int px = playheadX;
         p.setPen(QPen(theme::kPlayhead, 1));
         p.drawLine(px, kRulerH, px, viewport()->height());
         // Rubber band.
@@ -980,9 +1006,12 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
         p.restore();
     }
 
-    paintHeaders(p, rs, false);
-    paintTakeLanes(p, true, false);
-    if (bandBottom > kRulerH) {
+    const bool headers = painting_.intersects(QRect(0, kRulerH, kHeaderW, viewport()->height()));
+    if (headers) {
+        paintHeaders(p, rs, false);
+        paintTakeLanes(p, true, false);
+    }
+    if (headers && bandBottom > kRulerH) {
         paintHeaders(p, rs, true);
         p.save();
         p.setClipRect(QRect(0, kRulerH, kHeaderW, bandBottom - kRulerH));
@@ -1013,7 +1042,12 @@ void TimelineWidget::paintCaptionLanes(QPainter& p) {
     p.setFont(f);
     // (not with shot changes Off in the captions' reading limits)
     const bool shotChangesShown = !s->captionTracks.empty() && appSettings().value("captions/shotZoneSeconds", 0.5).toDouble() > 0;
-    const std::vector<FrameTime> cuts = shotChangesShown ? captionShotChanges(*s, &state_->project()) : std::vector<FrameTime>();
+    if (shotChangesShown && shotsDirty_) {
+        shots_ = captionShotChanges(*s, &state_->project());
+        shotsDirty_ = false;
+    }
+    static const std::vector<FrameTime> none;
+    const std::vector<FrameTime>& cuts = shotChangesShown ? shots_ : none;
     for (const CaptionTrack& ct : s->captionTracks) {
         p.fillRect(QRect(kHeaderW, y, W - kHeaderW, kCaptionH), theme::kPanel.darker(118));
         p.setPen(QColor(0, 0, 0, 90));
@@ -1032,6 +1066,7 @@ void TimelineWidget::paintCaptionLanes(QPainter& p) {
             const int xs = xForFrame(c.start), xe = xForFrame(c.end);
             if (xe < kHeaderW || xs > W) continue;
             const QRect r(xs, y + 2, std::max(2, xe - xs), kCaptionH - 5);
+            if (!painting_.intersects(r.adjusted(-2, -2, 2, 2))) continue;
             const bool sel = ct.id == selectedCaptionTrack_ && int(i) == selectedCaption_;
             p.setPen(sel ? QPen(Qt::white, 1.5) : QPen(fill.darker(150), 1));
             p.setBrush(fill.darker(sel ? 100 : 115));
@@ -1052,7 +1087,13 @@ void TimelineWidget::paintClip(QPainter& p, const Row& row, const Clip& c, const
     const Project& proj = state_->project();
     // Offline media in red, as the other editors show it.
     const Track* track = state_->sequence() ? trackAt(*state_->sequence(), row.ref) : nullptr;
-    QColor base = state_->isMediaOffline(c.mediaId) ? QColor(0x9a, 0x1c, 0x1c) : clipColor(proj, c, row.ref.kind, track);
+    const bool offline = state_->isMediaOffline(c.mediaId);
+    if (offline != offlineDrawn_.contains(c.mediaId)) {  // (found out while only a part is drawn: the rest follows)
+        if (offline) offlineDrawn_.insert(c.mediaId);
+        else offlineDrawn_.erase(c.mediaId);
+        viewport()->update();
+    }
+    QColor base = offline ? QColor(0x9a, 0x1c, 0x1c) : clipColor(proj, c, row.ref.kind, track);
     bool sel = state_->isSelected(c.id);
     p.setPen(Qt::NoPen);
     p.setBrush(sel ? base.lighter(125) : base);
@@ -1290,9 +1331,10 @@ const std::vector<edit::DuplicateSpan>& TimelineWidget::duplicateSpans(Id clip) 
 bool TimelineWidget::isThroughEdit(Id clip) const {
     if (throughDirty_) {
         through_ = state_->sequence() ? edit::throughEdits(*state_->sequence()) : std::vector<Id>{};
+        std::sort(through_.begin(), through_.end());
         throughDirty_ = false;
     }
-    return std::find(through_.begin(), through_.end(), clip) != through_.end();
+    return std::binary_search(through_.begin(), through_.end(), clip);
 }
 
 double TimelineWidget::syncOffsetOf(Id clip) const {
@@ -1737,6 +1779,10 @@ void TimelineWidget::paintThumbnails(QPainter& p, const Clip& c, const QRect& bo
     for (int i = first;; ++i) {
         int x = body.left() + i * tw;
         if (x > right) break;
+        if (!painting_.intersects(QRect(x, body.top() + 1, tw, th))) {
+            if (m->kind == MediaKind::Image) break;
+            continue;
+        }
         FrameTime tl = c.start + FrameTime(double(i * tw) / ppf_);
         double sec = m->kind == MediaKind::Image ? 0.0 : std::clamp(c.sourceFrameAt(tl) / fps, 0.0, std::max(0.0, m->duration - 0.05));
         double quantum = std::max(1.0 / fps, double(tw) / ppf_ / fps);
@@ -1770,6 +1816,7 @@ void TimelineWidget::paintWaveform(QPainter& p, const Clip& c, const QRect& r, c
     const double offset = elasticOffsetOf(c);
     p.setPen(col);
     for (int x = x0; x <= x1; ++x) {
+        if (!painting_.intersects(QRect(x, r.top(), 1, r.height()))) continue;
         double fA = frameAtX(x), fB = frameAtX(x + 1);
         if (fB <= c.start || fA >= c.end()) continue;
         double sA = c.sourceFrameAt(FrameTime(std::floor(fA))) / fps * rate;
@@ -1933,24 +1980,28 @@ void TimelineWidget::paintElastic(QPainter& p, const Clip& c, const QRect& r) {
 }
 
 void TimelineWidget::setIntelligibilityLane(std::vector<IntelligibilitySpan> spans, bool stale) {
+    if (spans == intelligibility_ && stale == intelligibilityStale_) return;  // (asked at every step of the playhead)
     intelligibility_ = std::move(spans);
     intelligibilityStale_ = stale;
     viewport()->update();
 }
 
 void TimelineWidget::setLoudnessLane(std::vector<IntelligibilitySpan> spans, bool stale) {
+    if (spans == loudnessLane_ && stale == loudnessLaneStale_) return;
     loudnessLane_ = std::move(spans);
     loudnessLaneStale_ = stale;
     viewport()->update();
 }
 
 void TimelineWidget::setQualityLane(std::vector<IntelligibilitySpan> spans, bool stale) {
+    if (spans == qualityLane_ && stale == qualityLaneStale_) return;
     qualityLane_ = std::move(spans);
     qualityLaneStale_ = stale;
     viewport()->update();
 }
 
 void TimelineWidget::setRenderedRanges(std::vector<std::pair<FrameTime, FrameTime>> ranges) {
+    if (ranges == rendered_) return;
     rendered_ = std::move(ranges);
     viewport()->update();
 }
@@ -2584,7 +2635,7 @@ void TimelineWidget::updateDrag(QMouseEvent* e) {
             const Id id = drag_.transition;
             FrameTime applied = 0;
             state_->updateGesture([&](Project&, Sequence& sq) { applied = edit::setTransitionDuration(sq, id, want).applied; });
-            drag_.label = tr("Transition %1").arg(durationString(live, applied));
+            drag_.label = tr("Transition %1").arg(durationString(state_->sequence(), applied));  // (`live` is gone by now)
             break;
         }
         case DragKind::Slip: {

@@ -71,6 +71,7 @@
 #include "core/EffectPresets.h"
 #include "core/Effects.h"
 #include "core/History.h"
+#include "core/WorkCount.h"
 #include "core/ImportBuilder.h"
 #include "core/Interchange.h"
 #include "core/InterchangeCurves.h"
@@ -8548,6 +8549,144 @@ private slots:
         QVERIFY(fx.p == after);
         h.push("Other", fx.p);  // new edit clears redo
         QVERIFY(!h.canRedo());
+    }
+
+    void undoStepsShareWhatIsTheSame() {
+        // A few hundred edits of every sort, some undone and redone on the way: each state comes back exactly, against
+        // copies of the whole project, and a step copies the clips its edit changed, not all there are.
+        std::mt19937 random(20261227);
+        auto pick = [&](int n) { return int(random() % unsigned(n)); };
+        Project p = makeDefaultProject();
+        for (int i = 0; i < 5; ++i) {
+            MediaItem m;
+            m.id = p.newId();
+            m.name = "Item " + std::to_string(i);
+            m.path = "/m/" + std::to_string(i) + ".mov";
+            m.duration = 100;
+            p.media.push_back(m);
+        }
+        auto put = [&](std::vector<Clip>& clips, int k) {
+            Clip c;
+            c.id = p.newId();
+            c.name = "Clip " + std::to_string(k);
+            c.mediaId = p.media[size_t(k) % p.media.size()].id;
+            c.start = k * 50;
+            c.duration = 50;
+            c.effects.push_back(makeEffect(p, "color_correct"));
+            clips.push_back(std::move(c));
+        };
+        for (int t = 0; t < 2; ++t)
+            for (int k = 0; k < 300; ++k) put(p.active()->videoTracks[size_t(t)].clips, k);
+        const int all = 600;
+        History h;
+        std::vector<std::pair<Project, Project>> steps;  // before and after each step still undoable
+        size_t at = 0;                                    // how many of them are done
+        int64_t kept = 0;
+        for (int n = 0; n < 400; ++n) {
+            const int what = pick(20);
+            if (what == 0 && at > 0) {
+                const int back = 1 + pick(int(std::min<size_t>(at, 6)));
+                for (int b = 0; b < back; ++b) {
+                    QVERIFY(h.undo(p));
+                    --at;
+                    QVERIFY2(p == steps[at].first, qPrintable(QStringLiteral("undone after %1").arg(n)));
+                }
+                continue;
+            }
+            if (what == 1 && at < steps.size()) {
+                QVERIFY(h.redo(p));
+                QVERIFY2(p == steps[at].second, qPrintable(QStringLiteral("done again after %1").arg(n)));
+                ++at;
+                continue;
+            }
+            Project before = p;
+            work::Tally tally;
+            ProjectState state = h.state(p);
+            QVERIFY(p == before);
+            QVERIFY(state.same(p));
+            if (n > 0) kept += tally[work::Kind::ClipsKept];
+            Sequence& s = *p.active();
+            Track& t = s.videoTracks[size_t(pick(int(s.videoTracks.size())))];
+            const int count = int(t.clips.size());
+            const Id first = count ? t.clips[size_t(pick(count))].id : 0;
+            switch (what) {
+                case 2: s.playhead += 10; break;
+                case 3: put(t.clips, 1000 + n); break;
+                case 4: if (count) t.clips.erase(t.clips.begin() + pick(count)); break;
+                case 5: if (count > 1) std::swap(t.clips[0], t.clips[size_t(count) - 1]); break;
+                case 6: p.media[size_t(pick(int(p.media.size())))].name += "x"; break;
+                case 7: p.footageToLookAt.insert(Id(n)); break;
+                case 8: p.script.text += "line"; break;
+                case 9: t.volumeDb += 1; break;
+                case 10: {  // a version of the track, and another shown
+                    if (t.versions.empty()) t.versions = {TrackVersion{"1", {}, {}}, TrackVersion{"2", t.clips, {}}};
+                    const int other = t.version ? 0 : 1;
+                    t.versions[size_t(t.version)].clips = std::move(t.clips);
+                    t.clips = std::move(t.versions[size_t(other)].clips);
+                    t.versions[size_t(other)].clips.clear();
+                    t.version = other;
+                    break;
+                }
+                case 11: s.videoTracks.insert(s.videoTracks.begin(), makeTrack(p, TrackKind::Video, "New")); break;
+                case 12: if (s.videoTracks.size() > 2) s.videoTracks.erase(s.videoTracks.begin()); break;
+                case 13: {
+                    Sequence copy = s;
+                    copy.id = p.newId();
+                    p.sequences.insert(p.sequences.begin() + pick(int(p.sequences.size()) + 1), std::move(copy));
+                    break;
+                }
+                case 14: if (p.sequences.size() > 1) p.sequences.erase(p.sequences.begin()), p.activeSequence = p.sequences.front().id; break;
+                case 15: p.activeSequence = p.sequences[size_t(pick(int(p.sequences.size())))].id; break;
+                default:
+                    for (Clip& c : t.clips)
+                        if (c.id == first) c.name += "+", c.effects.front().params["exposure"].value += 0.1;
+            }
+            QCOMPARE(state.same(p), p == before);
+            if (pick(8) == 0) {  // (an edit that failed: put back as it was)
+                state.restore(p);
+                QVERIFY(p == before);
+                continue;
+            }
+            h.push("Edit", std::move(state));
+            steps.resize(at);
+            steps.push_back({std::move(before), p});
+            at = steps.size();
+        }
+        // (whole tracks and sequences put in are new to a step, and a version shown changes places with the track's clips)
+        QVERIFY2(kept < 400 * all / 4, qPrintable(QString::number(kept)));
+        // A fact about a file set in every state, once for all that share it.
+        const Id item = p.media[0].id;
+        int asked = 0;
+        h.forEachState([&](Project& q) {
+            ++asked;
+            if (MediaItem* m = q.findMedia(item)) m->duration = 7;
+            return true;
+        });
+        QVERIFY2(asked < int(h.undoCount()), qPrintable(QStringLiteral("%1 of %2").arg(asked).arg(h.undoCount())));
+        p.media[0].duration = 7;
+        while (at > 0) {
+            QVERIFY(h.undo(p));
+            --at;
+            for (MediaItem& m : steps[at].first.media)
+                if (m.id == item) m.duration = 7;
+            QVERIFY(p == steps[at].first);
+        }
+        // One clip of ten thousand changed again and again: each step after the first keeps that one.
+        Project large = makeDefaultProject();
+        for (int k = 0; k < 10000; ++k) {
+            Clip c;
+            c.id = large.newId();
+            c.start = k * 10;
+            large.active()->videoTracks[0].clips.push_back(c);
+        }
+        History steady;
+        steady.push("Edit", large);
+        work::Tally tally;
+        for (int n = 0; n < 50; ++n) {
+            large.active()->videoTracks[0].clips[5000].name += "x";
+            steady.push("Edit", steady.state(large));
+        }
+        QCOMPARE(tally[work::Kind::ClipsKept], int64_t(50));
     }
 
     void speedRamps() {

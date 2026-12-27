@@ -1,14 +1,16 @@
 // Montage — undo / redo.
 //
-// Snapshot based: before an edit the whole Project is copied onto the undo
-// stack. The model is metadata only (no pixels), so a snapshot is small and
-// this makes every operation undoable without per-command inverse logic.
+// Snapshot based: before an edit the whole Project goes onto the undo stack,
+// which makes every operation undoable without per-command inverse logic. The
+// model is metadata only (no pixels), and a state shares all that an edit left
+// as it was with the state before it (core/ProjectState.h).
 #pragma once
 
 #include <deque>
 #include <string>
 
 #include "Model.h"
+#include "ProjectState.h"
 
 namespace montage {
 
@@ -18,8 +20,9 @@ public:
 
     // Records `before` as the state to return to when undoing `label`.
     void push(const std::string& label, const Project& before);
-    // The same taking `before` itself (an editor's own copy, made before the edit): not copied again.
-    void push(const std::string& label, Project&& before);
+    void push(const std::string& label, ProjectState before);
+    // `p` as it is now, for push(): what is the same in the latest step is shared with it.
+    ProjectState state(Project& p) const;
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
     std::string undoLabel() const { return undo_.empty() ? std::string() : undo_.back().label; }
@@ -33,17 +36,31 @@ public:
     uint64_t revision() const { return revision_; }
     // Marks a change that is merged into the latest undo step (or not undoable).
     void touch() { ++revision_; }
-    // Every state undo and redo can return to (a fact about the files, not an edit, set in all of them).
+    // A fact about the files, not an edit, set in every state undo and redo can return to: `f` is given a Project with
+    // the media and footageToLookAt of each (once for all the states they are the same in), and nothing else. `also`: a
+    // state kept elsewhere (a gesture's origin, which may share them).
     template <class F>
-    void forEachState(F&& f) {
-        for (Entry& e : undo_) f(e.state);
-        for (Entry& e : redo_) f(e.state);
+    void forEachState(F&& f, ProjectState* also = nullptr) {
+        std::set<const ProjectState::Files*> done;
+        for (std::deque<Entry>* entries : {&undo_, &redo_})
+            for (Entry& e : *entries)
+                if (ProjectState::Files* files = e.state.files(); done.insert(files).second) withFiles(*files, f);
+        if (also && done.insert(also->files()).second) withFiles(*also->files(), f);
     }
 
 private:
+    template <class F>
+    static void withFiles(ProjectState::Files& files, F&& f) {
+        Project p;
+        p.media.swap(files.media);
+        p.footageToLookAt.swap(files.footageToLookAt);
+        f(p);
+        p.media.swap(files.media);
+        p.footageToLookAt.swap(files.footageToLookAt);
+    }
     struct Entry {
         std::string label;
-        Project state;
+        ProjectState state;
     };
     std::deque<Entry> undo_;
     std::deque<Entry> redo_;

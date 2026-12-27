@@ -14,10 +14,13 @@ namespace montage {
 
 void History::push(const std::string& label, const Project& before) {
     work::add(work::Kind::ProjectCopies);
-    push(label, Project(before));
+    Project p = before;
+    push(label, state(p));
 }
 
-void History::push(const std::string& label, Project&& before) {
+ProjectState History::state(Project& p) const { return ProjectState(p, canUndo() ? &undo_.back().state : canRedo() ? &redo_.back().state : nullptr); }
+
+void History::push(const std::string& label, ProjectState before) {
     undo_.push_back({label, std::move(before)});
     while (undo_.size() > limit_) undo_.pop_front();
     redo_.clear();
@@ -28,8 +31,8 @@ bool History::undo(Project& current) {
     if (undo_.empty()) return false;
     Entry e = std::move(undo_.back());
     undo_.pop_back();
-    redo_.push_back({e.label, std::move(current)});
-    current = std::move(e.state);  // (the states trade places: neither is copied)
+    redo_.push_back({e.label, ProjectState(current, &e.state)});
+    e.state.restore(current);  // (what is the same in both stays where it is)
     ++revision_;
     return true;
 }
@@ -38,8 +41,8 @@ bool History::redo(Project& current) {
     if (redo_.empty()) return false;
     Entry e = std::move(redo_.back());
     redo_.pop_back();
-    undo_.push_back({e.label, std::move(current)});
-    current = std::move(e.state);  // (the states trade places: neither is copied)
+    undo_.push_back({e.label, ProjectState(current, &e.state)});
+    e.state.restore(current);
     ++revision_;
     return true;
 }

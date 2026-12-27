@@ -11,6 +11,7 @@
 #include <QDropEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSlider>
 #include <QTreeWidget>
 #include <QTimer>
@@ -22,6 +23,8 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <unordered_map>
+#include <utility>
 
 #include "EditorState.h"
 #include "Language.h"
@@ -32,6 +35,7 @@
 #include "core/History.h"
 #include "core/MediaLog.h"
 #include "core/ProjectIO.h"
+#include "core/WorkCount.h"
 #include "render/Compositor.h"
 
 namespace montage {
@@ -39,12 +43,12 @@ namespace montage {
 namespace {
 
 constexpr int kThumbWidth = 256;  // drawn once, shown smaller in the strip
+constexpr int kAround = 24;               // thumbnails drawn to either side of those in sight
+constexpr size_t kMostThumbnails = 400;   // rows that keep theirs
 
 struct Listed {
-    Id id = 0;
+    const Clip* clip = nullptr;
     int track = 0;
-    FrameTime start = 0, duration = 0;
-    std::string name;
 };
 
 // The picture clips in timeline order (then bottom track first).
@@ -53,13 +57,12 @@ std::vector<Listed> pictureClips(const Sequence& s) {
     for (int i = 0; i < int(s.videoTracks.size()); ++i)
         for (const Clip& c : s.videoTracks[size_t(i)].clips)
             if (!(c.isGenerator() && (c.generator.type == "adjustment" || c.generator.type == "audio_viz")))
-                out.push_back({c.id, i, c.start, c.duration, c.name});
-    std::stable_sort(out.begin(), out.end(), [](const Listed& a, const Listed& b) { return a.start != b.start ? a.start < b.start : a.track < b.track; });
+                out.push_back({&c, i});
+    std::stable_sort(out.begin(), out.end(), [](const Listed& a, const Listed& b) { return a.clip->start != b.clip->start ? a.clip->start < b.clip->start : a.track < b.track; });
     return out;
 }
 
 constexpr int kRowKind = Qt::UserRole + 1;  // 0 a clip, 1 a group, 2 Not Grouped
-constexpr int kGraded = Qt::UserRole + 2;   // a strip item's clip has a grade
 
 // A grade of its own: grade effects (its Color filters, node effects) or a shared node in its graph.
 bool clipGraded(const Clip& c) {
@@ -210,18 +213,42 @@ ClipStripPanel::ClipStripPanel(EditorState* state, QWidget* parent) : QWidget(pa
     list_->setUniformItemSizes(true);
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
     v->addWidget(list_, 1);
+    QPixmap blank(kThumbWidth, kThumbWidth * 9 / 16);
+    blank.fill(QColor(40, 40, 40));
+    blank_ = QIcon(blank);
+    thumbs_.setMaxCost(64 * 1024);  // (KB)
+
+    later_ = new QTimer(this);
+    later_->setSingleShot(true);
+    connect(later_, &QTimer::timeout, this, [this] {
+        if (stale_ && inSight()) rebuild();
+    });
+    scrolled_ = new QTimer(this);
+    scrolled_->setSingleShot(true);
+    scrolled_->setInterval(80);
+    connect(scrolled_, &QTimer::timeout, this, [this] {
+        if (stale_) return;
+        if (inSight()) requestThumbnails();
+        else thumbsWanted_ = true;
+    });
+    for (const QScrollBar* bar : {list_->horizontalScrollBar(), list_->verticalScrollBar()}) {
+        connect(bar, &QScrollBar::valueChanged, scrolled_, qOverload<>(&QTimer::start));
+        connect(bar, &QScrollBar::rangeChanged, scrolled_, qOverload<>(&QTimer::start));
+    }
     setLightbox(false);
     setGroupsShown(false);
-
-    auto* later = new QTimer(this);
-    later->setSingleShot(true);
-    later->setInterval(400);
-    connect(later, &QTimer::timeout, this, &ClipStripPanel::rebuild);
-    for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched})
-        connect(state_, sig, later, qOverload<>(&QTimer::start));
-    connect(state_, &EditorState::mediaFileChanged, this, [this, later] {  // (the same file, its picture changed)
+    auto changed = [this] {
+        stale_ = true;
+        later_->start(400);
+    };
+    for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched}) connect(state_, sig, this, changed);
+    connect(state_, &EditorState::mediaFileChanged, this, [this, changed] {  // (the same file, its picture changed)
         thumbs_.clear();
-        later->start();
+        ++*generation_;
+        drawing_.clear();
+        for (Row& r : rows_) r.shown.clear();
+        withThumbnail_.clear();
+        changed();
     });
     connect(state_, &EditorState::playheadChanged, this, [this] { markCurrent(); });
     connect(lightbox_, &QToolButton::toggled, this, [this](bool on) { setLightbox(on); });
@@ -257,6 +284,7 @@ void ClipStripPanel::setLightbox(bool on) {
     list_->setIconSize(icon);
     list_->setGridSize(QSize(icon.width() + 16, icon.height() + 44));
     list_->doItemsLayout();
+    markCurrent(true);
 }
 
 bool ClipStripPanel::lightbox() const { return lightbox_->isChecked(); }
@@ -271,6 +299,7 @@ void ClipStripPanel::setGroupsShown(bool on) {
     groupBar_->setVisible(on);
     tree_->setVisible(on);
     if (on) rebuildGroups();
+    else scrolled_->start();
 }
 
 bool ClipStripPanel::groupsShown() const { return groups_->isChecked(); }
@@ -286,11 +315,16 @@ void ClipStripPanel::rebuildGroups() {
     tree_->clear();
     if (!s) return;
     std::map<Id, int> numbers;
+    std::unordered_map<Id, const Clip*> clipOf;
+    const std::vector<Listed> listed = pictureClips(*s);
     int n = 0;
-    for (const Listed& c : pictureClips(*s)) numbers[c.id] = ++n;
+    for (const Listed& c : listed) numbers[c.clip->id] = ++n, clipOf[c.clip->id] = c.clip;
+    for (const Track& t : s->videoTracks)
+        for (const Clip& c : t.clips) clipOf.emplace(c.id, &c);
     auto clipRow = [&](QTreeWidgetItem* parent, Id id) {
-        const Clip* c = edit::clipById(*s, id);
-        if (!c) return;
+        const auto it = clipOf.find(id);
+        if (it == clipOf.end()) return;
+        const Clip* c = it->second;
         auto* item = new QTreeWidgetItem(parent, {QStringLiteral("%1  %2  %3").arg(numbers[id]).arg(QString::fromStdString(formatTimecode(c->start, s->fps)),
                                                                                                      QString::fromStdString(c->name))});
         item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(id));
@@ -328,8 +362,8 @@ void ClipStripPanel::rebuildGroups() {
     loose->setData(0, kRowKind, 2);
     loose->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(0));
     loose->setFlags(loose->flags() & ~Qt::ItemIsDragEnabled);
-    for (const Listed& c : pictureClips(*s))
-        if (const Clip* clip = edit::clipById(*s, c.id); clip && !colorGroupOf(*s, *clip)) clipRow(loose, c.id);
+    for (const Listed& c : listed)
+        if (!colorGroupOf(*s, *c.clip)) clipRow(loose, c.clip->id);
     tree_->expandAll();
 }
 
@@ -380,21 +414,25 @@ bool ClipStripPanel::moveInto(const std::vector<Id>& items, Id group) {
 
 void ClipStripPanel::rebuildFilters() {
     const Sequence* s = state_->sequence();
-    const QString keep = filter();
-    const QSignalBlocker b(filter_);
-    filter_->clear();
-    filter_->addItem(tr("All clips"), QStringLiteral("all"));
-    filter_->addItem(tr("Graded"), QStringLiteral("graded"));
-    filter_->addItem(tr("Not graded"), QStringLiteral("ungraded"));
-    filter_->addItem(tr("Flagged"), QStringLiteral("flagged"));
+    std::vector<std::pair<QString, QString>> offered = {{tr("All clips"), QStringLiteral("all")},
+                                                         {tr("Graded"), QStringLiteral("graded")},
+                                                         {tr("Not graded"), QStringLiteral("ungraded")},
+                                                         {tr("Flagged"), QStringLiteral("flagged")}};
     if (s) {
         std::set<int> labels;
         for (const Listed& c : pictureClips(*s))
-            if (const Clip* clip = edit::clipById(*s, c.id); clip && clip->colorLabel) labels.insert(clip->colorLabel);
-        for (int l : labels) filter_->addItem(tr("Label: %1").arg(language::engine(labelName(l))), QStringLiteral("label:%1").arg(l));
+            if (c.clip->colorLabel) labels.insert(c.clip->colorLabel);
+        for (int l : labels) offered.push_back({tr("Label: %1").arg(language::engine(labelName(l))), QStringLiteral("label:%1").arg(l)});
         for (const ColorGroup& g : s->colorGroups)
-            filter_->addItem(tr("Group: %1").arg(QString::fromStdString(g.name)), QStringLiteral("group:%1").arg(g.id));
+            offered.push_back({tr("Group: %1").arg(QString::fromStdString(g.name)), QStringLiteral("group:%1").arg(g.id)});
     }
+    bool same = filter_->count() == int(offered.size());
+    for (int i = 0; same && i < filter_->count(); ++i) same = filter_->itemText(i) == offered[size_t(i)].first && filter_->itemData(i).toString() == offered[size_t(i)].second;
+    if (same) return;
+    const QString keep = filter();
+    const QSignalBlocker b(filter_);
+    filter_->clear();
+    for (const auto& [text, key] : offered) filter_->addItem(text, key);
     filter_->setCurrentIndex(std::max(0, filter_->findData(keep)));
 }
 
@@ -407,15 +445,16 @@ void ClipStripPanel::setFilter(const QString& key) {
 QString ClipStripPanel::filter() const { return filter_->currentIndex() >= 0 ? filter_->currentData().toString() : QStringLiteral("all"); }
 
 QStringList ClipStripPanel::filters() const {
+    ensureListed();
     QStringList keys;
     for (int i = 0; i < filter_->count(); ++i) keys << filter_->itemData(i).toString();
     return keys;
 }
 
 bool ClipStripPanel::markedGraded(Id clip) const {
-    for (int i = 0; i < list_->count(); ++i)
-        if (Id(list_->item(i)->data(Qt::UserRole).toULongLong()) == clip) return list_->item(i)->data(kGraded).toBool();
-    return false;
+    ensureListed();
+    const int row = rowOf_.value(clip, -1);
+    return row >= 0 && rows_[size_t(row)].graded;
 }
 
 bool ClipStripPanel::reorder(Id clip, Id before) {
@@ -454,92 +493,193 @@ bool ClipStripPanel::reorder(Id clip, Id before) {
 }
 
 std::vector<Id> ClipStripPanel::clips() const {
+    ensureListed();
     std::vector<Id> out;
-    for (int i = 0; i < list_->count(); ++i) out.push_back(Id(list_->item(i)->data(Qt::UserRole).toULongLong()));
+    for (const Row& r : rows_) out.push_back(r.id);
     return out;
 }
 
+bool ClipStripPanel::inSight() const { return isVisible() && !visibleRegion().isEmpty(); }
+
+void ClipStripPanel::ensureListed() const {
+    if (stale_) const_cast<ClipStripPanel*>(this)->rebuild();
+}
+
+void ClipStripPanel::paintEvent(QPaintEvent* e) {
+    QWidget::paintEvent(e);
+    // (in sight again after the project changed without it: shown, or its tab brought to the front)
+    if (stale_) {
+        if (!later_->isActive()) later_->start(0);
+    } else if (std::exchange(thumbsWanted_, false)) {
+        scrolled_->start();
+    }
+}
+
+QString ClipStripPanel::keyOf(const Sequence& s, const Clip& clip, int track) const {
+    // What the thumbnail shows: the clip (as saved), its media's file, the shared nodes it shows, its track, the
+    // sequence's size and colour.
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    h.addData(QByteArray::fromStdString(clipToJsonString(clip)));
+    if (const MediaItem* m = state_->project().findMedia(clip.mediaId))
+        h.addData(QByteArray::fromStdString("|" + m->path + "|" + m->proxyPath + "|" + m->colorOverride + "|" + m->sdrExpand));
+    for (const SharedNode& n : sharedNodesUsed(s, clip))
+        for (const Effect& e : n.effects) h.addData(QByteArray::fromStdString(effectToJsonString(e)));
+    for (const ColorGroup* g : colorGroupsOf(s, clip)) {  // (its groups' grades, in nodes or not)
+        for (const auto* chain : {&g->pre, &g->post})
+            for (const Effect& e : *chain) h.addData(QByteArray::fromStdString("|g" + effectToJsonString(e)));
+        for (const GradeGraph* graph : {&g->preGrade, &g->postGrade})
+            if (!graph->empty()) h.addData(QByteArray::fromStdString("|gn" + gradeGraphToJsonString(*graph)));
+    }
+    // (the files its matte nodes read)
+    auto mattes = [&](const GradeGraph& graph) {
+        forEachGradeNode(graph, [&](const GradeNode& n) {
+            if (const MediaItem* m = n.kind == "matte" ? state_->project().findMedia(n.media) : nullptr) h.addData(QByteArray::fromStdString("|m" + m->path));
+        });
+    };
+    mattes(clip.grade);
+    for (const ColorGroup* g : colorGroupsOf(s, clip)) {
+        mattes(g->preGrade);
+        mattes(g->postGrade);
+    }
+    h.addData(QStringLiteral("|%1|%2|%3x%4|%5").arg(s.id).arg(track).arg(s.width).arg(s.height).arg(QString::fromStdString(s.colorSpace)).toUtf8());
+    return QString::fromLatin1(h.result().toHex());
+}
+
+void ClipStripPanel::writeRow(int row) {
+    const Row& r = rows_[size_t(row)];
+    const Sequence* s = state_->sequence();
+    QListWidgetItem* item = list_->item(row);
+    if (!s || !item) return;
+    work::add(work::Kind::ClipStripRowsWritten);
+    const QString name = QString::fromStdString(r.name);
+    item->setText(QStringLiteral("%1%2  V%3  %4\n%5").arg(r.number).arg(r.graded ? QStringLiteral(" \u25CF") : QString()).arg(r.track + 1)
+                      .arg(QString::fromStdString(formatTimecode(r.start, s->fps)), name));
+    item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(r.id));
+    item->setToolTip(r.graded ? tr("%1 (graded)").arg(name) : name);
+}
+
 void ClipStripPanel::rebuild() {
+    stale_ = false;
+    later_->stop();
     rebuildFilters();
     const QString shown = filter();
     const Sequence* s = state_->sequence();
     const QSignalBlocker b(list_);
-    list_->clear();
-    keys_.clear();
-    if (!s) return;
-    int n = 0;
-    QPixmap blank(kThumbWidth, kThumbWidth * 9 / 16);
-    blank.fill(QColor(40, 40, 40));
-    for (const Listed& c : pictureClips(*s)) {
-        const Clip* clip = edit::clipById(*s, c.id);
-        ++n;  // (numbered as the sequence has them, whatever is shown)
-        if (!passes(*s, *clip, shown)) continue;
-        const bool graded = clipGraded(*clip);
-        // What the thumbnail shows: the clip (as saved), its media's file, the shared nodes it shows, its track, the
-        // sequence's size and colour.
-        QCryptographicHash h(QCryptographicHash::Sha1);
-        h.addData(QByteArray::fromStdString(clipToJsonString(*clip)));
-        if (const MediaItem* m = state_->project().findMedia(clip->mediaId))
-            h.addData(QByteArray::fromStdString("|" + m->path + "|" + m->proxyPath + "|" + m->colorOverride + "|" + m->sdrExpand));
-        for (const SharedNode& n : sharedNodesUsed(*s, *clip))
-            for (const Effect& e : n.effects) h.addData(QByteArray::fromStdString(effectToJsonString(e)));
-        for (const ColorGroup* g : colorGroupsOf(*s, *clip)) {  // (its groups' grades, in nodes or not)
-            for (const auto* chain : {&g->pre, &g->post})
-                for (const Effect& e : *chain) h.addData(QByteArray::fromStdString("|g" + effectToJsonString(e)));
-            for (const GradeGraph* graph : {&g->preGrade, &g->postGrade})
-                if (!graph->empty()) h.addData(QByteArray::fromStdString("|gn" + gradeGraphToJsonString(*graph)));
+    std::vector<Row> next;
+    if (s) {
+        int n = 0;
+        for (const Listed& c : pictureClips(*s)) {
+            ++n;  // (numbered as the sequence has them, whatever is shown)
+            if (passes(*s, *c.clip, shown)) next.push_back({c.clip->id, n, c.track, c.clip->start, clipGraded(*c.clip), c.clip->name, {}});
         }
-        // (the files its matte nodes read)
-        auto mattes = [&](const GradeGraph& graph) {
-            forEachGradeNode(graph, [&](const GradeNode& n) {
-                if (const MediaItem* m = n.kind == "matte" ? state_->project().findMedia(n.media) : nullptr) h.addData(QByteArray::fromStdString("|m" + m->path));
-            });
-        };
-        mattes(clip->grade);
-        for (const ColorGroup* g : colorGroupsOf(*s, *clip)) {
-            mattes(g->preGrade);
-            mattes(g->postGrade);
-        }
-        h.addData(QStringLiteral("|%1|%2|%3x%4|%5").arg(s->id).arg(c.track).arg(s->width).arg(s->height).arg(QString::fromStdString(s->colorSpace)).toUtf8());
-        const QString key = QString::fromLatin1(h.result().toHex());
-        keys_.insert(c.id, key);
-        const auto thumb = thumbs_.constFind(key);
-        auto* item = new QListWidgetItem(QIcon(thumb != thumbs_.constEnd() ? QPixmap::fromImage(*thumb) : blank),
-                                         QStringLiteral("%1%2  V%3  %4\n%5").arg(n).arg(graded ? QStringLiteral(" \u25CF") : QString()).arg(c.track + 1)
-                                             .arg(QString::fromStdString(formatTimecode(c.start, s->fps)), QString::fromStdString(c.name)),
-                                         list_);
-        item->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(c.id));
-        item->setData(kGraded, graded);
-        item->setToolTip(graded ? tr("%1 (graded)").arg(QString::fromStdString(c.name)) : QString::fromStdString(c.name));
     }
-    // Only what is listed is kept.
-    QHash<QString, QImage> kept;
-    for (const QString& k : keys_)
-        if (thumbs_.contains(k)) kept.insert(k, thumbs_.value(k));
-    thumbs_ = std::move(kept);
-    markCurrent();
+    // The rows before and after those that came, went or changed places stay, with their thumbnails.
+    const double fps = s ? s->fps.toDouble() : 0;
+    const size_t had = rows_.size(), now = next.size(), most = std::min(had, now);
+    size_t front = 0, back = 0;
+    while (front < most && rows_[front].id == next[front].id) ++front;
+    while (back < most - front && rows_[had - 1 - back].id == next[now - 1 - back].id) ++back;
+    list_->setUpdatesEnabled(false);
+    if (std::max(had, now) - front - back > 200) {
+        list_->clear();
+        front = back = 0;
+        rows_.clear();
+    }
+    const int currentWas = list_->currentRow();
+    const size_t gone = rows_.size() - front - back, came = now - front - back;
+    for (size_t i = 0; i < gone; ++i) delete list_->takeItem(int(front + gone - 1 - i));
+    for (size_t i = 0; i < came; ++i) list_->insertItem(int(front + i), new QListWidgetItem(blank_, QString()));
+    std::vector<Row> was = std::exchange(rows_, std::move(next));
+    rowOf_.clear();
+    rowOf_.reserve(qsizetype(now));
+    for (size_t i = 0; i < now; ++i) {
+        const Row* old = i < front ? &was[i] : i >= now - back ? &was[was.size() - (now - i)] : nullptr;
+        if (old) rows_[i].shown = old->shown;
+        rowOf_.insert(rows_[i].id, int(i));
+        if (!old || fps != fps_ || !old->sameText(rows_[i])) writeRow(int(i));
+    }
+    fps_ = fps;
+    list_->setUpdatesEnabled(true);
+    markCurrent(list_->currentRow() != currentWas);  // (rows before it came or went: kept in sight)
     requestThumbnails();
     if (groupsShown()) rebuildGroups();
 }
 
+void ClipStripPanel::setThumbnail(int row, const QString& key, const QImage& image) {
+    Row& r = rows_[size_t(row)];
+    if (r.shown.isEmpty()) withThumbnail_.push_back(r.id);
+    r.shown = key;
+    const QSignalBlocker b(list_);
+    list_->item(row)->setIcon(QIcon(QPixmap::fromImage(image)));
+}
+
 void ClipStripPanel::requestThumbnails() {
+    thumbsWanted_ = false;
     const Sequence* s = state_->sequence();
+    if (!s || rows_.empty() || groupsShown()) return;
+    // Those in sight first, then as many to either side, where the next look goes (from the start where none is).
+    const int count = int(rows_.size());
+    const QRect view = list_->viewport()->rect();
+    int first = -1, last = -1;
+    for (int i = 0; i < count; ++i)
+        if (list_->visualItemRect(list_->item(i)).intersects(view)) {
+            if (first < 0) first = i;
+            last = i;
+        }
+    if (first < 0) first = 0, last = -1;
+    std::vector<int> wanted;
+    for (int i = first; i <= last; ++i) wanted.push_back(i);
+    for (int k = 1; k <= kAround; ++k) {
+        if (last + k < count) wanted.push_back(last + k);
+        if (first - k >= 0) wanted.push_back(first - k);
+    }
+    std::unordered_map<Id, const Clip*> clips;
+    for (const Listed& c : pictureClips(*s)) clips.emplace(c.clip->id, c.clip);
     struct Job {
         QString key;
         int track = 0;
         FrameTime at = 0;
     };
     std::vector<Job> jobs;
-    if (s)
-        for (const Listed& c : pictureClips(*s)) {
-            const QString key = keys_.value(c.id);
-            if (!key.isEmpty() && !thumbs_.contains(key) &&
-                std::none_of(jobs.begin(), jobs.end(), [&](const Job& j) { return j.key == key; }))
-                jobs.push_back({key, c.track, c.start + c.duration / 2});
+    bool more = false;
+    waiting_.clear();
+    for (const int i : wanted) {
+        const Row& r = rows_[size_t(i)];
+        const auto it = clips.find(r.id);
+        if (it == clips.end()) continue;  // (gone since: listed again in a moment)
+        const Clip& c = *it->second;
+        const QString key = keyOf(*s, c, r.track);
+        if (key == r.shown) continue;
+        if (const QImage* had = thumbs_.object(key)) {
+            setThumbnail(i, key, *had);
+            continue;
         }
+        std::vector<Id>& rows = waiting_[key];
+        if (rows.empty()) {
+            jobs.push_back({key, r.track, c.start + c.duration / 2});
+            more = more || !drawing_.contains(key);
+        }
+        rows.push_back(r.id);
+    }
+    // As many rows out of sight keep theirs as fit in a few dozen megabytes.
+    for (size_t left = withThumbnail_.size(); withThumbnail_.size() > kMostThumbnails && left > 0; --left) {
+        const Id id = withThumbnail_.front();
+        withThumbnail_.pop_front();
+        const int row = rowOf_.value(id, -1);
+        if (row < 0 || rows_[size_t(row)].shown.isEmpty()) continue;
+        if (row >= first - kAround && row <= last + kAround) {
+            withThumbnail_.push_back(id);
+            continue;
+        }
+        const QSignalBlocker b(list_);
+        rows_[size_t(row)].shown.clear();
+        list_->item(row)->setIcon(blank_);
+    }
+    if (!more && !jobs.empty()) return;  // (those being drawn are the ones wanted)
     const int generation = ++*generation_;
-    pending_ = int(jobs.size());
+    drawing_.clear();
     if (jobs.empty()) return;
+    for (const Job& j : jobs) drawing_.insert(j.key);
     // Drawn from a copy, away from the interface; a newer listing makes these stale.
     auto project = std::make_shared<const Project>(state_->project());
     const Id seq = s->id;
@@ -560,35 +700,36 @@ void ClipStripPanel::requestThumbnails() {
                 qApp, [self, current, generation, key = j.key, q] {
                     const auto g = current.lock();
                     if (!self || !g || g->load() != generation) return;
-                    self->thumbs_.insert(key, q);
-                    self->pending_ = std::max(0, self->pending_ - 1);
-                    for (int i = 0; i < self->list_->count(); ++i) {
-                        QListWidgetItem* item = self->list_->item(i);
-                        if (self->keys_.value(Id(item->data(Qt::UserRole).toULongLong())) == key) item->setIcon(QIcon(QPixmap::fromImage(q)));
-                    }
+                    self->thumbs_.insert(key, new QImage(q), std::max<qsizetype>(1, q.sizeInBytes() / 1024));
+                    self->drawing_.remove(key);
+                    for (const Id id : self->waiting_.take(key))
+                        if (const int row = self->rowOf_.value(id, -1); row >= 0) self->setThumbnail(row, key, q);
                 },
                 Qt::QueuedConnection);
         }
     });
 }
 
-void ClipStripPanel::markCurrent() {
+void ClipStripPanel::markCurrent(bool scroll) {
     const Sequence* s = state_->sequence();
     if (!s) return;
     // The top picture clip at the playhead (not a track matte's hidden source).
-    Id current = 0;
+    int row = -1;
     const std::vector<bool> mattes = hiddenMatteTracks(*s, state_->playhead());
-    for (int i = int(s->videoTracks.size()) - 1; i >= 0 && !current; --i)
+    for (int i = int(s->videoTracks.size()) - 1; i >= 0 && row < 0; --i)
         if (!mattes[size_t(i)])
-            if (const Clip* c = edit::clipAt(*s, TrackRef{TrackKind::Video, i}, state_->playhead()); c && keys_.contains(c->id)) current = c->id;
+            if (const Clip* c = edit::clipAt(*s, TrackRef{TrackKind::Video, i}, state_->playhead())) row = rowOf_.value(c->id, -1);
+    if (row == list_->currentRow() && (row < 0 || list_->item(row)->isSelected())) {
+        if (scroll && row >= 0) list_->scrollToItem(list_->item(row));
+        return;
+    }
     const QSignalBlocker b(list_);
-    for (int i = 0; i < list_->count(); ++i)
-        if (Id(list_->item(i)->data(Qt::UserRole).toULongLong()) == current) {
-            list_->setCurrentRow(i);
-            list_->scrollToItem(list_->item(i));
-            return;
-        }
-    list_->clearSelection();
+    if (row < 0) {
+        list_->clearSelection();
+        return;
+    }
+    list_->setCurrentRow(row);
+    list_->scrollToItem(list_->item(row));
 }
 
 }  // namespace montage

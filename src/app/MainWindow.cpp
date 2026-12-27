@@ -12248,7 +12248,8 @@ void MainWindow::syncByAudio() {
     AudioBufferPtr refBuf = MediaPool::instance().audio(audioKey(state_->project().findMedia(ref->mediaId)->path, ref->channels), s->sampleRate);
     std::vector<std::pair<std::vector<Id>, FrameTime>> moves;
     QStringList failed;
-    Id refGroup = ref->linkGroup;
+    const Id refGroup = ref->linkGroup;
+    const QString refName = QString::fromStdString(ref->name);  // (the clips move in memory with the edit)
     for (size_t i = 1; i < items.size(); ++i) {
         const Clip* o = edit::clipById(*s, items[i].id);
         if (refGroup && o->linkGroup == refGroup) continue;
@@ -12269,7 +12270,7 @@ void MainWindow::syncByAudio() {
             return true;
         });
     if (!failed.isEmpty()) QMessageBox::information(this, tr("Synchronize"), tr("No reliable audio match for: %1").arg(failed.join(", ")));
-    else state_->message(tr("Synchronized %n clip(s) to %1", "", int(moves.size())).arg(QString::fromStdString(ref->name)), 5000);
+    else state_->message(tr("Synchronized %n clip(s) to %1", "", int(moves.size())).arg(refName), 5000);
 }
 
 void MainWindow::exportInterchange(Interchange format) {

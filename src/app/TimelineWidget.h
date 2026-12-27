@@ -3,9 +3,12 @@
 
 #include <QAbstractScrollArea>
 #include <map>
+#include <QElapsedTimer>
 #include <QMenu>
 #include <QList>
 #include <optional>
+#include <QRegion>
+#include <set>
 #include <vector>
 
 #include "core/EditOps.h"
@@ -144,6 +147,7 @@ public:
     struct IntelligibilitySpan {
         FrameTime first = 0, end = 0;
         int status = 0;
+        bool operator==(const IntelligibilitySpan&) const = default;
     };
     void setIntelligibilityLane(std::vector<IntelligibilitySpan> spans, bool stale);
     const std::vector<IntelligibilitySpan>& intelligibilityLane() const { return intelligibility_; }
@@ -316,6 +320,8 @@ private:
     FrameTime snapDelta(const std::vector<Id>& ids, FrameTime delta);
 
     void paintRuler(QPainter& p);
+    QRegion playheadStrip(int x) const;
+    void playheadMoved();
     void paintHeaders(QPainter& p, const std::vector<Row>& rs, bool band);
     void paintClip(QPainter& p, const Row& row, const Clip& c, const QRect& r);
     void paintWaveform(QPainter& p, const Clip& c, const QRect& r, const QColor& col);
@@ -374,11 +380,17 @@ private:
     bool normalizeWaves_ = false;
     bool showPitch_ = false;
     PitchCurves* pitch_ = nullptr;
+    QRegion painting_;           // the part being drawn: what lies outside it is passed over
+    int playheadDrawn_ = 0;      // where the playhead was drawn last
+    QElapsedTimer drawnWhole_;   // since the whole timeline was drawn
+    std::set<Id> offlineDrawn_;  // the files drawn as missing
     mutable std::map<Id, double> clipPeaks_;  // normalising: each audio clip's loudest sample, until the project changes
     mutable bool duplicatesDirty_ = true;
     mutable bool throughDirty_ = true;
     mutable std::vector<Id> through_;
     mutable bool syncDirty_ = true;
+    bool shotsDirty_ = true;
+    std::vector<FrameTime> shots_;  // the shot changes captions keep clear of
     mutable std::map<Id, double> sync_;
     mutable std::map<Id, std::vector<edit::DuplicateSpan>> duplicates_;
     Id trimOut_ = 0, trimIn_ = 0;

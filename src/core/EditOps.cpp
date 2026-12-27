@@ -3367,14 +3367,20 @@ std::map<Id, std::vector<DuplicateSpan>> duplicateFrames(const Sequence& s) {
         for (const Clip& c : t.clips) {
             if (!c.mediaId || c.isGenerator()) continue;
             const double x = c.sourceAt(0), y = c.sourceAt(double(c.duration));
+            if (!std::isfinite(x) || !std::isfinite(y)) continue;
             if (!byMedia.count(c.mediaId)) order.push_back(c.mediaId);
             byMedia[c.mediaId].push_back({&c, std::min(x, y), std::max(x, y)});
         }
     std::map<Id, std::vector<DuplicateSpan>> out;
     for (size_t g = 0; g < order.size(); ++g) {
-        const std::vector<Use>& uses = byMedia[order[g]];
+        // By where they begin in the file, so that each is compared only with those near enough to share a frame.
+        std::vector<Use>& uses = byMedia[order[g]];
+        std::sort(uses.begin(), uses.end(), [](const Use& x, const Use& y) { return x.a < y.a; });
+        double longest = 0;
+        for (const Use& u : uses) longest = std::max(longest, u.b - u.a);
         for (size_t i = 0; i < uses.size(); ++i)
-            for (size_t j = 0; j < uses.size(); ++j) {
+            for (size_t j = size_t(std::partition_point(uses.begin(), uses.end(), [&](const Use& u) { return u.a < uses[i].a - longest; }) - uses.begin());
+                 j < uses.size() && uses[j].a < uses[i].b; ++j) {
                 if (i == j) continue;
                 const double lo = std::max(uses[i].a, uses[j].a), hi = std::min(uses[i].b, uses[j].b);
                 if (hi - lo < 0.5) continue;  // less than a frame in common

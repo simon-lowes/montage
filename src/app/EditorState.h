@@ -75,6 +75,7 @@ public:
     // Interactive gestures (drag to move / trim...). Every update re-applies
     // `fn` to the state captured at begin, so the result depends only on the
     // total drag distance. end(true) records one undo step if anything changed.
+    // Pointers taken from project() or sequence() before an update don't outlive it.
     void beginGesture(const QString& label);
     void updateGesture(const std::function<void(Project&, Sequence&)>& fn);
     void endGesture(bool commit = true);
@@ -110,7 +111,7 @@ public:
     uint64_t projectGeneration() const { return projectGeneration_; }
     // The active sequence as it was when the current gesture began (or the
     // live one outside gestures): drag maths must be relative to this.
-    const Sequence* gestureBase() const { return gesture_ ? gesture_->origin.active() : sequence(); }
+    const Sequence* gestureBase() const { return gesture_ ? (gesture_->base.id ? &gesture_->base : nullptr) : sequence(); }
 
     void undo();
     void redo();
@@ -413,10 +414,10 @@ private:
     void pruneSelection();
     // Auto Ducks kept up to date are made again where the edit changed the dialogue under them (media/AutoDuck.h), so
     // that they are part of the edit's own undo step. `say`: tell of keyframes moved by hand that were kept.
-    void followDucks(const Project& before, bool say);
+    void followDucks(const std::function<const Sequence*(Id)>& before, bool say);
     // The script's lines looked for again in the takes whose transcripts the edit changed (core/ScriptCut.h
     // findScriptTakesIn), as part of the edit's own undo step.
-    void followScript(const Project& before);
+    void followScript(const ProjectState& before);
     bool refuseReadOnly();     // true, with a message, when the project cannot be changed
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)
@@ -545,7 +546,8 @@ private:
 
     struct Gesture {
         QString label;
-        Project origin;
+        ProjectState origin;
+        Sequence base;  // the active sequence then
         bool changed = false;
     };
     std::optional<Gesture> gesture_;

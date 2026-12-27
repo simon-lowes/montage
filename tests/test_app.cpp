@@ -24336,7 +24336,8 @@ const auto seq = [this] { return state()->sequence(); };
             const MediaItem* m = state.project().findMedia(video);
             return m && analysisDone(*m, AnalysisKind::SceneCuts) && analysisDone(*m, AnalysisKind::Liveliness);
         };
-        // Each state's stored analysis of the file, and how many states have the file (none is changed).
+        // Each stored analysis of the file, and how many hold one: the project, and once what all the states that have the
+        // file share of it (none is changed).
         auto kept = [&](int* states) {
             std::set<const StoredAnalysis*> seen;
             *states = 0;
@@ -24351,9 +24352,17 @@ const auto seq = [this] { return state()->sequence(); };
         QTRY_COMPARE(simple.pending(), 0);
         int states = 0;
         std::set<const StoredAnalysis*> seen = kept(&states);
-        QCOMPARE(states, 41);  // the project, 30 states to undo to after the import and 10 to redo
+        QCOMPARE(states, 2);
         QCOMPARE(seen.size(), size_t(1));
         QCOMPARE(*seen.begin(), state.project().findMedia(video)->analysis.get());
+        // It is there in each of the 41 states: the project, 30 to undo to after the import and 10 to redo.
+        for (int i = 0; i < 10; ++i) state.redo();
+        for (int i = 0; i <= 40; ++i) {
+            QCOMPARE(state.sequence()->markers.size(), size_t(40 - i));
+            QCOMPARE(state.project().findMedia(video)->analysis.get(), *seen.begin());
+            if (i < 40) state.undo();
+        }
+        for (int i = 0; i < 30; ++i) state.redo();
         // Found again after its file changed: shared again.
         emit state.mediaFileChanged(video);
         QCOMPARE(kept(&states), std::set<const StoredAnalysis*>{nullptr});
@@ -44852,9 +44861,31 @@ print("added " + ui["name"])
         QVERIFY(tally[Kind::TimelineLayout] <= paints * 10);
         QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
 
-        // A trim and a ripple trim where the timeline shows them: each one copy of the project (its undo step) and one
-        // comparison, a repaint or two, and in the index only the rows of the clips that moved or changed length (and
-        // their markers) changed in place, not the index made again.
+        // The playhead stepped along: only the clips under where it was and where it is are drawn again.
+        {
+            const FrameTime at = state()->playhead();
+            timeline()->followPlayhead(at);
+            settle();
+            timeline()->viewport()->repaint();
+            tally.restart();
+            clock.restart();
+            for (int k = 1; k <= 12; ++k) {
+                state()->setPlayhead(at + k);
+                settle();
+            }
+            QVERIFY(step("12 steps of the playhead") < 30000);
+            const int64_t painted = tally[Kind::TimelinePaint], drawn = tally[Kind::ClipsDrawn];
+            QVERIFY(painted >= 1 && painted <= 40);
+            // (each row's clip under the playhead, and one beside it; the whole view once in two seconds, on a slow computer)
+            QVERIFY2(drawn <= painted * 2 * (videoTracks + audioTracks) + (clock.elapsed() / 2000 + 1) * 200, qPrintable(QStringLiteral("%1 in %2").arg(drawn).arg(painted)));
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+            QCOMPARE(tally[Kind::ClipsKept], int64_t(0));
+        }
+
+        // A trim and a ripple trim where the timeline shows them: the project itself is not copied (the first undo step
+        // since it was opened keeps every clip, the next only those the edit before it changed), one copy for the
+        // Program monitor to play and one comparison, a repaint or two, and in the index only the rows of the clips that
+        // moved or changed length (and their markers) changed in place, not the index made again.
         const Id middle = state()->sequence()->videoTracks[0].clips[150].id;
         const FrameTime lastStart = state()->sequence()->videoTracks[0].clips.back().start;
         timeline()->followPlayhead(edit::clipById(*state()->sequence(), middle)->end());
@@ -44875,6 +44906,7 @@ print("added " + ui["name"])
                         if (const auto it = was.find(c.id); it == was.end() || it->second != std::pair{c.start, c.duration}) n += 1 + int64_t(c.markers.size());
             return n;
         };
+        int64_t changedBefore = clips;  // clips the undo step holds for itself
         for (const auto& [what, mode, by] : {std::tuple{"trim", edit::TrimMode::Normal, FrameTime(-10)}, std::tuple{"ripple", edit::TrimMode::Ripple, FrameTime(-20)}}) {
             const auto was = placesOf();
             tally.restart();
@@ -44884,7 +44916,12 @@ print("added " + ui["name"])
             timeline()->repaint();
             QCOMPARE(index->rowCount(), rows);
             QVERIFY(step(what) < 30000);
-            QCOMPARE(tally[Kind::ProjectCopies], int64_t(1));
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+            QCOMPARE(tally[Kind::PlayerCopies], int64_t(1));
+            QCOMPARE(tally[Kind::ClipsKept], changedBefore);
+            changedBefore = 0;
+            for (const auto& [id, place] : placesOf())
+                if (was.at(id) != place) ++changedBefore;
             QVERIFY(tally[Kind::RecoveryCopies] <= 1);  // (when the step took a second and more)
             QCOMPARE(tally[Kind::ProjectCompares], int64_t(1));
             QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
@@ -44943,6 +44980,7 @@ print("added " + ui["name"])
         QVERIFY(step("undo") < 30000);
         QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
         QCOMPARE(tally[Kind::ProjectCompares], int64_t(0));
+        QVERIFY2(tally[Kind::ClipsKept] >= 1 && tally[Kind::ClipsKept] <= rowsMoved(beforeUndo) + 1, qPrintable(QString::number(tally[Kind::ClipsKept])));
         QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
         QCOMPARE(tally[Kind::ClipListRowsChanged], int64_t(0));
         QVERIFY(tally[Kind::TimelinePaint] >= 1 && tally[Kind::TimelinePaint] <= 6);
@@ -44955,7 +44993,150 @@ print("added " + ui["name"])
         QVERIFY2(tally[Kind::ClipListRowsChanged] >= 1 && tally[Kind::ClipListRowsChanged] <= moved,
                  qPrintable(QStringLiteral("%1 of %2").arg(tally[Kind::ClipListRowsChanged]).arg(moved)));
         index->setHidden(indexHidden);
+
+        // The Colour page's clip strip: out of sight it is left as it was; in sight an edit writes only the rows of the
+        // clips it changed, and thumbnails are drawn for those in sight and a few beside them.
+        tally.restart();
+        ClipStripPanel strip(state());
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(videoTracks * perVideo));
+        strip.resize(900, 160);
+        auto rename = [&](const char* name) {
+            return state()->edit(QStringLiteral("Rename"), [&](Project&, Sequence& sq) {
+                edit::clipById(sq, middle)->name = name;
+                return true;
+            });
+        };
+        tally.restart();
+        QVERIFY(rename("Out of sight"));
+        QTest::qWait(600);
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(0));
+        QCOMPARE(strip.clips().size(), size_t(videoTracks * perVideo));  // (asked for, it is brought up to date)
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(1));
+        strip.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&strip));
+        QTRY_COMPARE_WITH_TIMEOUT(strip.pending(), 0, 60000);
+        tally.restart();
+        QVERIFY(rename("In sight"));
+        QTRY_COMPARE_WITH_TIMEOUT(tally[Kind::ClipStripRowsWritten], int64_t(1), 30000);
+        QTest::qWait(600);
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(1));
+        // Scrolled to while out of sight, its last rows have their thumbnails once it is in sight again.
+        auto* list = strip.findChild<QListWidget*>(QStringLiteral("clipStrip"));
+        QVERIFY(list);
+        state()->setPlayhead(length / 2);
+        const int current = list->currentRow();
+        QVERIFY(current > 100 && current < list->count() - 100);
+        QTest::qWait(200);  // (the thumbnails around it are asked for)
+        QTRY_COMPARE_WITH_TIMEOUT(strip.pending(), 0, 60000);
+        const qint64 blank = list->item(1000 + (current < 2000 ? 2000 : 0))->icon().cacheKey();
+        QListWidgetItem* last = list->item(list->count() - 1);
+        QCOMPARE(last->icon().cacheKey(), blank);
+        strip.hide();
+        QScrollBar* across = list->horizontalScrollBar();
+        across->setValue(across->maximum());
+        QTest::qWait(300);
+        QCOMPARE(strip.pending(), 0);
+        QCOMPARE(last->icon().cacheKey(), blank);
+        strip.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&strip));
+        QTRY_VERIFY_WITH_TIMEOUT(last->icon().cacheKey() != blank, 60000);
+        // A clip before the current one gone, the current one's row is another: the strip goes to it.
+        QVERIFY(!list->visualItemRect(list->item(current)).intersects(list->viewport()->rect()));
+        QVERIFY(state()->edit(QStringLiteral("Remove"), [&, first = strip.clips().front()](Project&, Sequence& sq) {
+            for (Track& t : sq.videoTracks)
+                if (std::erase_if(t.clips, [&](const Clip& c) { return c.id == first; })) return true;
+            return false;
+        }));
+        QTRY_COMPARE_WITH_TIMEOUT(list->currentRow(), current - 1, 30000);
+        QVERIFY(list->visualItemRect(list->item(current - 1)).intersects(list->viewport()->rect()));
+        strip.hide();
+        state()->undo();
+        state()->undo();
+        state()->undo();
         timeline()->zoomToFit();
+    }
+
+    // The playhead moved redraws only where it was and where it is; what is on screen afterwards is what drawing the
+    // whole timeline would give.
+    void playheadStepsLeaveTheTimelineWhole() {
+        // The demo (two clips and a title over the first), with sound under it and captions, markers and keyframes.
+        Project demo = demoProject();
+        MediaItem sound;
+        sound.id = demo.newId();
+        sound.kind = MediaKind::Audio;
+        sound.name = "jfk.wav";
+        sound.path = std::string(MONTAGE_TEST_DATA_DIR) + "/jfk.wav";
+        sound.duration = 11;
+        sound.hasAudio = true;
+        sound.sampleRate = 16000;
+        sound.channels = 1;
+        sound.audioCodec = "pcm_s16le";
+        demo.media.push_back(sound);
+        Clip words = makeClip(demo, sound, TrackKind::Audio, *demo.active());
+        words.start = 4;
+        words.duration = 90;
+        QVERIFY(edit::overwrite(demo, *demo.active(), A1, words).ok);
+        const QString path = dir_.filePath(QStringLiteral("playhead-steps.montage"));
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        QTRY_VERIFY_WITH_TIMEOUT(MediaPool::instance().peaksIfReady(audioKey(sound.path, words.channels)) != nullptr, 60000);
+        state()->edit("Dress it", [](Project& p, Sequence& s) {
+            s.markers.push_back(Marker{20, 0, "Here"});
+            CaptionTrack ct;
+            ct.id = p.newId();
+            ct.name = "CC1";
+            ct.captions.push_back(Caption{10, 40, "Words over the cut"});
+            s.captionTracks.push_back(ct);
+            for (Track& t : s.videoTracks)
+                for (Clip& c : t.clips) {
+                    c.motion.params["opacity"].keys = {Keyframe{0, 0.2}, Keyframe{std::max<FrameTime>(1, c.duration / 2), 1.0}};
+                    c.markers.push_back(Marker{FrameTime(c.sourceIn) + 5, 0, "Mark"});
+                }
+            return true;
+        });
+        QWidget* view = timeline()->viewport();
+        struct Painted : QObject {
+            QRegion region;
+            bool eventFilter(QObject*, QEvent* e) override {
+                if (e->type() == QEvent::Paint) region += static_cast<QPaintEvent*>(e)->region();
+                return false;
+            }
+        } painted;
+        auto whole = [&] {
+            QImage image(view->size(), QImage::Format_RGB32);
+            image.fill(Qt::black);
+            view->render(&image, {}, view->rect(), QWidget::DrawChildren);
+            return image;
+        };
+        for (const bool close : {false, true}) {
+            if (close) {
+                timeline()->zoomIn();
+                timeline()->zoomIn();
+            }
+            state()->setPlayhead(0);
+            for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+            QImage screen = whole();
+            view->installEventFilter(&painted);
+            int parts = 0;
+            for (const FrameTime at : {1, 2, 3, 9, 30, 29, 28, 60, 61, 5, 20, 21, 0}) {
+                view->repaint();
+                painted.region = {};
+                state()->setPlayhead(at);
+                for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+                const QRegion region = painted.region;
+                QVERIFY(!region.isEmpty());
+                parts += !QRegion(view->rect()).subtracted(region).isEmpty();
+                view->removeEventFilter(&painted);
+                view->render(&screen, region.boundingRect().topLeft(), region, QWidget::DrawChildren);
+                const QImage now = whole();
+                view->installEventFilter(&painted);
+                QVERIFY2(screen == now, qPrintable(QStringLiteral("frame %1").arg(at)));
+            }
+            view->removeEventFilter(&painted);
+            QVERIFY2(parts >= 6, qPrintable(QString::number(parts)));
+        }
+        timeline()->zoomToFit();
+        state()->newProject();
     }
 
     void defaultButtonGivesEveryKeyBack() {

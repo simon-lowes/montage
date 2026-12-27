@@ -84,6 +84,7 @@ add_library(montage_engine STATIC
   core/WorkCount.h core/WorkCount.cpp
   core/ResourceUse.h core/ResourceUse.cpp
   core/ProjectIO.h core/ProjectIO.cpp
+  core/ProjectState.h core/ProjectState.cpp
   core/ProjectCompat.h core/ProjectCompat.cpp
   core/ProjectLock.h core/ProjectLock.cpp
   core/Production.h core/Production.cpp

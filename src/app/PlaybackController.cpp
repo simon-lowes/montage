@@ -31,6 +31,7 @@
 #include <mutex>
 
 #include "core/Surround.h"
+#include "core/WorkCount.h"
 #include "render/AdaptiveHdr.h"
 #include "render/ColorSpace.h"
 #include "audio/PluginHost.h"
@@ -962,6 +963,7 @@ PlaybackController::~PlaybackController() {
 }
 
 void PlaybackController::setProject(const Project& p, Id sequenceId) {
+    work::add(work::Kind::PlayerCopies);
     project_ = std::make_shared<const Project>(p);
     picturePreview_.reset();
     sequenceId_ = sequenceId;
