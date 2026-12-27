@@ -5731,4 +5731,9 @@ Fast on an ordinary computer: playback and export measured on four cores without
   - The processor's time for a 1080p frame: Oil Paint 12.7 to 4.7 s, Contour Smear 2.4 to 1.3 s, Film Look 0.36 to 0.13 s, VHS 0.29 to 0.09 s, Layer and Edge Bevel 0.14 to 0.03 s, Clean Plate 0.24 to 0.09 s, Local Contrast 0.20 to 0.18 s; every blur over a few pixels (glows, soft shadows, sharpening) 0.078 to 0.033 s.
   - A pixel that is not a number no longer stops Local Contrast and the other effects that work in light.
   - Tests: test_render `paintIsTheFormula`, `filmLookAndTheBlurAreTheFormula`, `cleanPlatesAreTheFormula`, `tapeAndLocalContrastAreTheFormula`, `bevelsAreTheFormula`.
-- [ ] 16. Next: start-up.
+- [x] 16. The window opens sooner **Done.**
+  - About 410 to 320 ms until the window answers, on a computer without a graphics card; more where there is one, as its driver is now started once the window has been drawn, beside it. Frames are drawn by the processor until it is ready; an export asked for sooner waits for it, so it is made as before.
+  - Plug-ins' OpenGL is set up only once an OpenFX plug-in has been found, and what was drawn before that is drawn again with it.
+  - The render queue reads a finished job's project when it is retried or sent to the farm, the Sound Library and the Gallery fill as they are first seen, the effects list is built again only when a plug-in or preset is new, and Speed Editors are looked for off the window's thread.
+  - Tests: test_app `theGraphicsDeviceStartsOnceTheWindowIsDrawn`, `framesDrawnBeforeAPluginWasReadyAreDrawnAgain`, `renderQueueReadsEndedJobsWhenNeeded`, `soundLibraryFillsItsTableWhenItIsSeen`, `galleryReadsItsPicturesWhenItIsSeen`, `effectsListIsBuiltAgainOnlyForWhatIsNew`, `speedEditorsAreLookedForOffTheWindowsThread`.
+- [ ] 17. Next: what is still slow on an ordinary computer, measured first.
