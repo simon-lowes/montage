@@ -5687,6 +5687,7 @@ Fast on an ordinary computer: playback and export measured on four cores without
   - Test: test_render `exportScalerOnEveryCore` (the codes one core makes, in six formats, at three sizes).
 - [x] 4. Betas published as such **Done.**
   - The Package workflow marks a version with a hyphen (v0.1.0-beta.1) as a pre-release, with notes on how to open downloads that are not signed (`.github/beta-notes.md`).
+  - A release carries the source of every library it bundles. A Linux library whose version Ubuntu has since replaced is fetched from Launchpad, which keeps them all (`scripts/fetch-ubuntu-source.sh`); and a pull request that changes the packaging gathers the sources as a release does, so that part is no longer tried first on the day.
 - [x] 5. Large pages of memory for new frames, on Linux **Done.**
   - A frame's buffers came in some 4,000 pieces of 4 KB, each fetched from the system as it was first written. Buffers of 4 MB and more now ask for 2 MB pages (`adviseLargePages`): about 500 fetches a frame. Playback at 1080p 28 to 24 ms a frame, export 52 to 48; at 4K 99 to 87, and 187 to 176.
   - Test: test_render `largeFramesAskForLargePages`.
@@ -5736,4 +5737,7 @@ Fast on an ordinary computer: playback and export measured on four cores without
   - Plug-ins' OpenGL is set up only once an OpenFX plug-in has been found, and what was drawn before that is drawn again with it.
   - The render queue reads a finished job's project when it is retried or sent to the farm, the Sound Library and the Gallery fill as they are first seen, the effects list is built again only when a plug-in or preset is new, and Speed Editors are looked for off the window's thread.
   - Tests: test_app `theGraphicsDeviceStartsOnceTheWindowIsDrawn`, `framesDrawnBeforeAPluginWasReadyAreDrawnAgain`, `renderQueueReadsEndedJobsWhenNeeded`, `soundLibraryFillsItsTableWhenItIsSeen`, `galleryReadsItsPicturesWhenItIsSeen`, `effectsListIsBuiltAgainOnlyForWhatIsNew`, `speedEditorsAreLookedForOffTheWindowsThread`.
-- [ ] 17. Next: what is still slow on an ordinary computer, measured first.
+- [x] 17. An H.265 export cannot stop for good at its end, or as it is cancelled **Done.**
+  - The software H.265 encoder (x265, every release up to 4.2) could sleep through the one signal that its last frame had come, or that it was to close, and the export then never finished: rare, and likeliest on busy computers with few cores. The packages' FFmpeg, and spatial video, are now built with an x265 that looks again before it sleeps (`cmake/PatchX265.cmake`); what it encodes is the same to the byte.
+  - Shown by holding the encoder's thread for a thousandth of a second at that moment: without the repair it hung after 2 encodes, with it 284 in a row ended. A Montage built with a system's own FFmpeg uses that system's x265, which may not have the repair.
+- [ ] 18. Next: what is still slow on an ordinary computer, measured first.

@@ -918,6 +918,8 @@ if(MONTAGE_WITH_SPATIAL_VIDEO)
     URL https://download.videolan.org/pub/videolan/x265/x265_4.2.tar.gz
     URL_HASH SHA256=40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210
     ${MONTAGE_X265_TIMESTAMP}
+    # (An encode can hang for ever as it ends: that script says how, and repairs it.)
+    PATCH_COMMAND ${CMAKE_COMMAND} -DX265_SOURCE=<SOURCE_DIR>/source -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PatchX265.cmake
     SOURCE_SUBDIR source
     CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${MONTAGE_X265_PREFIX} -DCMAKE_INSTALL_LIBDIR=lib
                -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}

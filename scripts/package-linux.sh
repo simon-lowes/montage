@@ -23,7 +23,7 @@
 # The licences folder (Help › Licences…, usr/share/montage/licenses) has Montage's and its compiled-in parts'
 # licences (package-licences.sh), then each bundled library's, by the Debian package it came from (or Qt's
 # installation, FFmpeg's build or ONNX Runtime's release), in BUNDLED.txt with its version, licence and source. With
-# MONTAGE_SOURCES_DIR set (a release), each package's source (apt-get source, which needs deb-src in apt's sources),
+# MONTAGE_SOURCES_DIR set (a release), each package's source (fetch-ubuntu-source.sh, which wants deb-src in apt's sources),
 # Qt's and ICU's source archives and the FFmpeg tarball are put there too.
 set -euo pipefail
 
@@ -300,9 +300,11 @@ for group in $groups; do
       {
         echo "ffmpeg $ffversion: GPL-2.0-or-later (this build; its configure line is ffmpeg/configure.txt)"
         echo "  source: https://ffmpeg.org/releases/ffmpeg-$ffversion.tar.xz, built by scripts/build-ffmpeg.sh"
+        echo "  with x265 linked in (GPL-2.0-or-later, ffmpeg/x265-COPYING.txt): x265_*.tar.gz among the release's sources, as"
+        echo "  released, and what is changed in it is cmake/PatchX265.cmake in Montage's source"
         echo "  files: $files"
       } >> "$index"
-      [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$SOURCES/"
+      [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/x265_*.tar.gz "$SOURCES/"
       ;;
     onnxruntime)
       ortversion=$(cat "$ORT_DIR/../VERSION_NUMBER" 2> /dev/null || echo unknown)
@@ -375,7 +377,7 @@ getattr(lib, "u_getVersion_" + sys.argv[2])(v); print("%d.%d" % (v[0], v[1]))' "
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ] && [ ! -e "$SOURCES/$src-$srcversion.done" ]; then
-        (cd "$SOURCES" && apt-get source --download-only -qq "$src=$srcversion" > /dev/null)
+        scripts/fetch-ubuntu-source.sh "$src" "$srcversion" "$SOURCES"
         touch "$SOURCES/$src-$srcversion.done"
       fi
       ;;

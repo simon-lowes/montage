@@ -73,9 +73,11 @@ if [ -n "$FFSHARE" ]; then
   {
     echo "ffmpeg $ffversion: GPL-2.0-or-later (this build; its configure line is ffmpeg/configure.txt)"
     echo "  source: https://ffmpeg.org/releases/ffmpeg-$ffversion.tar.xz, built by scripts/build-ffmpeg.sh"
+    echo "  with x265 linked in (GPL-2.0-or-later, ffmpeg/x265-COPYING.txt): x265_*.tar.gz among the release's sources, as"
+    echo "  released, and what is changed in it is cmake/PatchX265.cmake in Montage's source"
     echo "  files: $(cd "$APP/Contents/Frameworks" && ls -d libav* libsw* 2> /dev/null | tr '\n' ' ')"
   } >> "$index"
-  [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$SOURCES/"
+  [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/x265_*.tar.gz "$SOURCES/"
 fi
 formulae=$(
   {
@@ -101,7 +103,15 @@ for fv in $formulae; do
     # whose source is a git or svn checkout (x264's) is cached as a directory instead.
     c=$(brew --cache --build-from-source "$f")
     [ ! -d "$c" ] || tar -C "$(dirname "$c")" -czf "$SOURCES/$f-${fv#*/}.tar.gz" "$(basename "$c")"
-    brew cat "$f" > "$SOURCES/$f.rb"
+    # Its formula, as the fetch above read it, or else from GitHub (`brew cat` reads only a tap on disk, and Homebrew
+    # on Apple Silicon has none).
+    rb=$(find -L "$(brew --cache)/api-source" -path '*/Formula/*' -name "$f.rb" 2> /dev/null | head -1 || true)
+    if [ -n "$rb" ]; then
+      cp "$rb" "$SOURCES/$f.rb"
+    else
+      at=$(echo "$info" | jq -r '.formulae[0] | "\(.tap_git_head)/\(.ruby_source_path)"')
+      curl -fsSL --retry 3 --max-time 120 -o "$SOURCES/$f.rb" "https://raw.githubusercontent.com/Homebrew/homebrew-core/$at"
+    fi
   fi
 done
 if [ -n "$SOURCES" ]; then
