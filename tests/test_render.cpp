@@ -158,6 +158,7 @@
 #include "render/TurnRelay.h"
 #include "render/HeadlessBrowser.h"
 #include "render/OGraf.h"
+#include "FreePort.h"
 #include "RelayFake.h"
 #include "CcFeed.h"
 #include "PacketCapture.h"
@@ -33646,11 +33647,7 @@ colorspaces:
             if (exe.isEmpty()) QSKIP("Needs coturn's turnserver (MONTAGE_TEST_TURNSERVER, or turnserver on the PATH)");
             if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
             // (a port free for UDP and for TCP: the relay listens on both)
-            for (int tries = 0; tries < 20 && !turnPort; ++tries) {
-                QUdpSocket udp;
-                QTcpServer tcp;
-                if (udp.bind(QHostAddress::LocalHost, 0) && tcp.listen(QHostAddress::LocalHost, udp.localPort())) turnPort = udp.localPort();
-            }
+            turnPort = freeTcpAndUdpPort();
             QVERIFY(turnPort != 0);
             server.setProcessChannelMode(QProcess::MergedChannels);
             server.setStandardOutputFile(dir.path() + "/turnserver.log");
@@ -35517,12 +35514,7 @@ colorspaces:
         if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
         QTemporaryDir dir;
         // (a port free for TCP and UDP both: the endpoint's requests and its media share the number)
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         const std::string token = "a-token-made-up-for-this-test";
         const QString url = QStringLiteral("http://127.0.0.1:%1/whip").arg(port);
@@ -35984,12 +35976,7 @@ colorspaces:
         for (int g = 0; g < 11; ++g) QVERIFY(coded[size_t(g * 25)].key);
 
         // The endpoint, on a port free for TCP and UDP both (its media shares the number).
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         whip::Settings ws;
         ws.port = port;
@@ -36407,12 +36394,7 @@ colorspaces:
         }
         QTemporaryDir dir;
         // (a port free for TCP and UDP both: the endpoint's requests and its media share the number)
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         const std::string token = "another-token-made-up-for-this-test";
         CaptureSettings cs;
@@ -36636,12 +36618,7 @@ colorspaces:
         if (!whip::available(&why)) QSKIP(why.c_str());
         if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
         QTemporaryDir dir;
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         const std::string token = "a-phone-token-made-up-for-this-test";
         CaptureSettings cs;
