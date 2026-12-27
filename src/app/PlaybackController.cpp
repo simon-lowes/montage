@@ -71,6 +71,7 @@ public:
         std::shared_ptr<const GrainAsDecoded> grain;  // Grain as Decoded: the cleaned sequence with its grain put back
         ConformView conform;  // the offline reference in step with the picture (wiped beside it, or their difference)
         bool automatic = false;  // the scale moves with how playback keeps up: frames drawn at another still do, playing
+        int redraws = 0;         // (PlaybackController::redraw: frames kept from before it do not do)
     };
     void request(const Request& r) {
         {
@@ -199,7 +200,8 @@ private:
         return r.project == ctx_.project && r.sequence == ctx_.sequence && r.proxies == ctx_.proxies &&
                r.captions == ctx_.captions && r.stereoView == ctx_.stereoView && r.hdr == ctx_.hdr &&
                r.trim == ctx_.trim && r.gpu == ctx_.gpu && r.hdrCalibration == ctx_.hdrCalibration && r.hdrWhite == ctx_.hdrWhite &&
-               r.hdrHeadroom == ctx_.hdrHeadroom && r.scopeWorking == ctx_.scopeWorking && r.grain == ctx_.grain && r.conform == ctx_.conform;
+               r.hdrHeadroom == ctx_.hdrHeadroom && r.scopeWorking == ctx_.scopeWorking && r.grain == ctx_.grain && r.conform == ctx_.conform &&
+               r.redraws == ctx_.redraws;
     }
 
     // The frame kept, when it does for the request: drawn at its scale; playing, a finer one does too (the one it was
@@ -1228,7 +1230,15 @@ void PlaybackController::requestFrame() {
     const bool preview = picturePreview_ && !isPlaying();
     worker_->request({preview ? picturePreview_ : project_, sequenceId_, preview && picturePreviewAt_ >= 0 ? picturePreviewAt_ : position_, renderScale(),
                       useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_,
-                      hdrHeadroom_, scopesWorking_, grain_, conform_, movingScale()});
+                      hdrHeadroom_, scopesWorking_, grain_, conform_, movingScale(), redraws_});
+}
+
+void PlaybackController::redraw() {
+    ++redraws_;
+    for (const auto& o : {output_, review_})
+        if (o) o->clearFrames();
+    syncOutput();
+    requestFrame();
 }
 
 void PlaybackController::setPicturePreview(std::shared_ptr<const Project> p, FrameTime at) {
@@ -1471,7 +1481,7 @@ void PlaybackController::tick() {
             if (movingScale() && moving_.frame(missed, worker_->costAt(moving_.scale()), 1000 / s->fpsValue())) emit playingScaleChanged();
         }
         position_ = t;
-        worker_->request({project_, sequenceId_, t, renderScale(), useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_, hdrHeadroom_, scopesWorking_, grain_, conform_, movingScale()});
+        worker_->request({project_, sequenceId_, t, renderScale(), useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_, hdrHeadroom_, scopesWorking_, grain_, conform_, movingScale(), redraws_});
         syncOutput();
         emit positionChanged(t);
     }

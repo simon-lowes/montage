@@ -2,15 +2,19 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QFutureWatcher>
 #include <QKeyEvent>
 #include <QTimer>
 #include <QWidget>
+#include <QtConcurrent>
 #include <algorithm>
 #include <cmath>
 
+#include "AfterPaint.h"
 #include "EditorState.h"
 #include "Keymap.h"
 #include "PlaybackController.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
 #include "core/History.h"
@@ -157,6 +161,12 @@ SpeedEditorControl::SpeedEditorControl(EditorState* state, QWidget* window, Hook
         const Key k = std::exchange(deferred_, Key::None);
         if (k != Key::None) run(binding(k), k);
     });
+    // (it is the window's, not this control's: the control may go first)
+    new AfterPaint(window_, [self = QPointer<SpeedEditorControl>(this)] {
+        if (!self) return;
+        self->drawn_ = true;
+        self->poll();
+    });
 }
 
 SpeedEditorControl::~SpeedEditorControl() {
@@ -169,7 +179,8 @@ void SpeedEditorControl::setEnabled(bool on) {
     if (on) {
         refused_.clear();  // (turned on again: everything is tried)
         pollTimer_->start();
-        QTimer::singleShot(0, this, &SpeedEditorControl::poll);
+        // (a window still to be drawn looks once it is, or as the timer comes round)
+        if (drawn_) QTimer::singleShot(0, this, &SpeedEditorControl::poll);
     } else {
         pollTimer_->stop();
         detach();
@@ -177,10 +188,27 @@ void SpeedEditorControl::setEnabled(bool on) {
 }
 
 void SpeedEditorControl::poll() {
-    if (!enabled_ || device_) return;
+    if (!enabled_ || device_ || listing_) return;  // (one listing at a time, however long it takes)
+    // Listed away from the window's thread: Windows opens every one of the maker's devices for it, and macOS makes a
+    // manager of them. Once for both keyboards.
+    listing_ = true;
+    auto* watcher = new QFutureWatcher<std::vector<HidDeviceInfo>>(this);  // (gone with this: a late answer finds nobody)
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        listing_ = false;
+        if (enabled_ && !device_) openOneOf(watcher->result());  // (not turned off or attached to one meanwhile)
+    });
+    watcher->setFuture(QtConcurrent::run(deviceWork(), [list = hooks_.devices] {
+        return list ? list(speed::kVendor, 0) : hidDevices(speed::kVendor);
+    }));
+}
+
+void SpeedEditorControl::openOneOf(const std::vector<HidDeviceInfo>& listed) {
+    // The Speed Editors first, then the Editor Keyboards (the maker's other devices are not for this).
     std::vector<HidDeviceInfo> found;
     for (uint16_t product : {speed::kSpeedEditor, speed::kEditorKeyboard})
-        for (const HidDeviceInfo& d : hidDevices(speed::kVendor, product)) found.push_back(d);
+        for (const HidDeviceInfo& d : listed)
+            if (d.product == product) found.push_back(d);
     // Paths no longer there may be another device next time; ones refused are tried again after a while (the
     // device was busy in another program, or its permission has since been given).
     const qint64 now = clock_.elapsed();

@@ -102,6 +102,8 @@ public:
     void setFrameCacheBudget(size_t bytes);
     size_t frameCacheBytes() const;
     void clear();
+    // Closes the idle decoders, so that each file is opened again as the settings and the devices are now; what is cached stays.
+    void closeIdleDecoders();
     // Drops everything cached for one file (decoded frames, idle decoders, audio and peaks), after it changed on disk;
     // `sound` false keeps its audio and peaks (a file still growing, whose sound refreshAudio replaces when read).
     void forget(const std::string& path, bool sound = true);

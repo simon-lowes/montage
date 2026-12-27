@@ -14,6 +14,7 @@
 #include <QString>
 #include <QTimer>
 #include <atomic>
+#include <functional>
 #include <list>
 #include <memory>
 #include <vector>
@@ -23,8 +24,13 @@
 
 namespace montage {
 
-// Whether exports draw their frames on the GPU: while GPU Rendering is on (Playback menu) and there is one.
+// Whether exports draw their frames on the GPU: while GPU Rendering is on (Playback menu) and there is one. An export
+// asked for before the window has started it (readyForExports) starts it, or waits for it, so that it is made the same way
+// whenever it is asked for. (The window's thread.)
 bool exportsOnGpu();
+// `ready` starts at once what `window` put off when it opened and an export draws with, or waits for the rest of it; empty
+// as the window goes.
+void readyForExports(const QObject* window, std::function<void()> ready);
 // Whether GPU rendering is left off though its setting is on: the only graphics device here is a renderer on the
 // processor (gpu::onProcessor), where a frame takes about twice what the CPU's own rendering takes, and nobody asked for
 // it (the setting is at its default, and neither a facility file nor MONTAGE_GPU keeps it on). Asked once it is set up.
@@ -41,6 +47,7 @@ public:
         int id = 0;
         QString name;  // sequence and preset
         QString preset;
+        // Null for a job that had ended when the queue was read back, until something needs it: projectOf() reads it.
         std::shared_ptr<const Project> project;
         Id sequence = 0;
         ExportSettings settings;
@@ -67,6 +74,9 @@ public:
             int stems = 0);
     const std::vector<Job>& jobs() const { return jobs_; }
     const Job* job(int id) const;
+    // The project the job renders, read from the store first where that has not been done; null (and why) when it
+    // cannot be read.
+    std::shared_ptr<const Project> projectOf(int id, std::string* error = nullptr);
 
     // Renders the waiting jobs in order, up to atOnce() of them at a time, until none is left (or stop()).
     void start();
@@ -86,7 +96,8 @@ public:
     void suspend();
     bool remove(int id);  // not while it renders
     void clearFinished();
-    // Puts a finished, failed or cancelled job back to waiting.
+    // Puts a finished, failed or cancelled job back to waiting. One whose project can no longer be read says so as its
+    // error, and stays out.
     bool retry(int id);
     // The job's id in the store (render/BackgroundJobs.h), as montage_job names it.
     static QString storeId(int id) { return QStringLiteral("queue-%1").arg(id); }
@@ -116,6 +127,10 @@ private:
     void load();
     void store(const Job& j, bool withProject = false);
     void storeQueue();
+    // A job that had ended when the queue was read back is made this process's in the store: false when another
+    // Montage has taken it since, or it was removed there, and it is gone from the list.
+    bool take(int id);
+    void takeNext();
 
     std::vector<Job> jobs_;
     int nextId_ = 1;
@@ -125,6 +140,8 @@ private:
     std::list<std::unique_ptr<Run>> runs_;
     std::vector<std::unique_ptr<Run>> spent_;
     QTimer poll_;
+    std::vector<int> toTake_;  // the jobs take() has still to see to, one at a time by `taking_`
+    QTimer taking_;
     QDateTime stored_;  // when the rendering jobs' progress was last written
 };
 

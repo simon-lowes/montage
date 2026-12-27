@@ -4,9 +4,9 @@
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QIcon>
-#include <QTimer>
 #include <optional>
 
+#include "AfterPaint.h"
 #include "EditorState.h"
 #include "core/CrashReport.h"
 #include "core/StartupTimes.h"
@@ -25,23 +25,6 @@ public:
     bool notify(QObject* receiver, QEvent* event) override {
         montage::clearWideRegisters();
         return QApplication::notify(receiver, event);
-    }
-};
-
-// Tells when the window answers: it has been drawn, and everything asked for as it was shown has been done.
-class Answers : public QObject {
-public:
-    explicit Answers(QWidget* w) : QObject(w) { w->installEventFilter(this); }
-    bool eventFilter(QObject* w, QEvent* e) override {
-        if (e->type() == QEvent::Paint) {
-            w->removeEventFilter(this);
-            QTimer::singleShot(0, this, [this] {
-                montage::startup::answered();
-                if (montage::startup::quitWhenPrinted()) qApp->quit();
-                deleteLater();
-            });
-        }
-        return false;
     }
 };
 
@@ -94,7 +77,11 @@ int main(int argc, char** argv) {
     part.emplace("Window");
     montage::MainWindow w;
     part.emplace("Showing the window");
-    new Answers(&w);
+    // (The window answers once it has been drawn, and everything asked for as it was shown has been done.)
+    new montage::AfterPaint(&w, [] {
+        montage::startup::answered();
+        if (montage::startup::quitWhenPrinted()) qApp->quit();
+    });
     w.show();
     part.reset();
     if (parser.isSet(workspace) && !w.applyWorkspace(parser.value(workspace)))

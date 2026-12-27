@@ -7,6 +7,7 @@
 #include <QSaveFile>
 #include <QtConcurrent>
 #include <algorithm>
+#include <map>
 
 #include "Settings.h"
 #include "WorkThreads.h"
@@ -35,9 +36,44 @@ const char* statusName(RenderQueue::Status s) {
     return "waiting";
 }
 
+// A job's project as it was kept with it; `check`: brought up to date for this Montage, as one that is to be rendered.
+std::shared_ptr<const Project> readProject(const QString& file, bool check, std::string* error) {
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (error) *error = (QDir::toNativeSeparators(file) + QStringLiteral(": ") + f.errorString()).toStdString();
+        return nullptr;
+    }
+    auto project = std::make_shared<Project>();
+    if (!projectFromJson(f.readAll().toStdString(), *project, error)) return nullptr;
+    // (queued with an older Montage: it renders as it would have there)
+    if (check) checkStereoMedia(*project);
+    return project;
+}
+
+QString projectFile(const QString& storeId, const QString& folder) {
+    return jobs::jobFolder(storeId, folder) + QStringLiteral("/project.json");
+}
+
+// The jobs read back that had ended are written to the store as this process's once the window has had time to show,
+// one at a time: each write goes to the disk before it returns, and a queue never cleared holds a great many.
+constexpr int kTakeFirstMs = 1500, kTakeNextMs = 50;
+
 }  // namespace
 
-bool exportsOnGpu() { return prefs::toggle(QStringLiteral("playback/gpuRendering")) && gpu::available() && !gpuLeftOff(); }
+static std::map<const QObject*, std::function<void()>>& readying() {
+    static std::map<const QObject*, std::function<void()>> all;
+    return all;
+}
+
+void readyForExports(const QObject* window, std::function<void()> ready) {
+    if (ready) readying()[window] = std::move(ready);
+    else readying().erase(window);
+}
+
+bool exportsOnGpu() {
+    for (const auto& [window, ready] : readying()) ready();
+    return prefs::toggle(QStringLiteral("playback/gpuRendering")) && gpu::available() && !gpuLeftOff();
+}
 
 bool gpuLeftOff() {
     const QString key = QStringLiteral("playback/gpuRendering");
@@ -55,6 +91,8 @@ QString soundLeftOutNote(const UnreadFootage& watch) {
 RenderQueue::RenderQueue(QObject* parent, const QString& folder) : QObject(parent), atOnce_(jobs::atOnce()), folder_(folder) {
     poll_.setInterval(200);
     connect(&poll_, &QTimer::timeout, this, &RenderQueue::poll);
+    taking_.setSingleShot(true);
+    connect(&taking_, &QTimer::timeout, this, &RenderQueue::takeNext);
     if (!folder_.isEmpty()) load();
 }
 
@@ -64,6 +102,7 @@ void RenderQueue::suspend() {
     // (what renders now is stopped, but stays "running" in the store, so it is rendered again next time, as after a
     // crash; its half-written file is written over then)
     poll_.stop();
+    taking_.stop();
     for (auto& r : runs_) {
         QObject::disconnect(&r->watcher, nullptr, this, nullptr);
         r->cancel = true;
@@ -92,11 +131,6 @@ void RenderQueue::load() {
         j.stems = r.data.value("stems").toInt();
         std::string err;
         if (!exportSettingsFromJson(r.data.value("settings").toObject(), j.settings, &err)) continue;
-        QFile pf(jobs::jobFolder(r.id, folder_) + QStringLiteral("/project.json"));
-        if (!pf.open(QIODevice::ReadOnly)) continue;
-        auto project = std::make_shared<Project>();
-        if (!projectFromJson(pf.readAll().toStdString(), *project, &err)) continue;
-        j.project = project;
         j.error = r.error;
         j.encoder = r.data.value("encoder").toString();
         j.note = r.data.value("note").toString();
@@ -108,8 +142,15 @@ void RenderQueue::load() {
         else if (st == QLatin1String("failed")) j.status = Status::Failed;
         else if (st == QLatin1String("cancelled")) j.status = Status::Cancelled;
         else j.status = Status::Waiting;
-        // (queued with an older Montage: it renders as it would have there)
-        if (j.status != Status::Done) checkStereoMedia(*project);
+        // One still to render has its project read now. One that has ended is only listed: its project, which can be
+        // large, is read when it is rendered again or sent to the farm (projectOf). Without the file neither is listed.
+        const QString kept = projectFile(r.id, folder_);
+        if (j.status == Status::Waiting) {
+            j.project = readProject(kept, true, &err);
+            if (!j.project) continue;
+        } else if (QFile there(kept); !there.open(QIODevice::ReadOnly) || there.size() == 0) {
+            continue;
+        }
         // A render under way when Montage stopped (or crashed) waits to be rendered again from its start.
         if (st == QLatin1String("running") || st == QLatin1String("interrupted")) {
             j.resumed = true;
@@ -118,11 +159,58 @@ void RenderQueue::load() {
         }
         nextId_ = std::max(nextId_, j.id + 1);
         jobs_.push_back(std::move(j));
-        store(jobs_.back());  // (held by this queue now: another Montage leaves it alone)
+        // Held by this queue from now on, so another Montage leaves it alone: written at once for one that will be
+        // rendered, a little later for one that has ended (take). A record that says so already is not written again.
+        const Job& listed = jobs_.back();
+        if (listed.status != Status::Waiting) {
+            if (!jobs::runningHere(r)) toTake_.push_back(listed.id);
+        } else if (!jobs::runningHere(r) || st != QLatin1String(statusName(listed.status))) {
+            store(listed);
+        }
     }
+    if (!toTake_.empty()) taking_.start(kTakeFirstMs);
     std::sort(jobs_.begin(), jobs_.end(), [](const Job& a, const Job& b) { return a.id < b.id; });
     if (wasRunning && std::any_of(jobs_.begin(), jobs_.end(), [](const Job& j) { return j.status == Status::Waiting; }))
         QTimer::singleShot(0, this, [this] { start(); });
+}
+
+void RenderQueue::takeNext() {
+    if (!toTake_.empty()) take(toTake_.front());
+    if (!toTake_.empty()) taking_.start(kTakeNextMs);
+}
+
+bool RenderQueue::take(int id) {
+    const auto it = std::find(toTake_.begin(), toTake_.end(), id);
+    if (it == toTake_.end()) return true;  // (this queue's already)
+    toTake_.erase(it);
+    const Job* j = job(id);
+    if (!j) return false;
+    // (Another Montage started within the same moment lists it too: the first to write it has it. Nor is one removed
+    // from the store meanwhile written there again.)
+    jobs::Record r;
+    const bool there = QFileInfo::exists(projectFile(storeId(id), folder_)), kept = jobs::load(storeId(id), r, folder_);
+    if (!there || (kept && jobs::runningElsewhere(r, folder_))) {
+        std::erase_if(jobs_, [id](const Job& one) { return one.id == id; });
+        emit changed();
+        return false;
+    }
+    if (!kept) {
+        store(*j);
+    } else if (!jobs::runningHere(r)) {
+        // (Only whose it is changes: the rest stays as it is there now, also what a newer Montage kept with it.)
+        r.pid = jobs::thisProcess();
+        r.process = jobs::thisProcessToken();
+        jobs::save(r, folder_);
+    }
+    return true;
+}
+
+std::shared_ptr<const Project> RenderQueue::projectOf(int id, std::string* error) {
+    Job* j = find(id);
+    if (!j) return nullptr;
+    // (one that is done is read as it was kept: retry() brings it up to date)
+    if (!j->project && !folder_.isEmpty()) j->project = readProject(projectFile(storeId(id), folder_), j->status != Status::Done, error);
+    return j->project;
 }
 
 void RenderQueue::store(const Job& j, bool withProject) {
@@ -130,7 +218,7 @@ void RenderQueue::store(const Job& j, bool withProject) {
     const QString id = storeId(j.id);
     if (withProject) {
         if (!QDir().mkpath(jobs::jobFolder(id, folder_))) return;
-        QSaveFile f(jobs::jobFolder(id, folder_) + QStringLiteral("/project.json"));
+        QSaveFile f(projectFile(id, folder_));
         if (!f.open(QIODevice::WriteOnly)) return;
         f.write(QByteArray::fromStdString(projectToJson(*j.project)));
         if (!f.commit()) return;
@@ -249,7 +337,7 @@ void RenderQueue::waitForIdle() {
 
 bool RenderQueue::remove(int id) {
     const Job* j = job(id);
-    if (!j || j->status == Status::Rendering) return false;
+    if (!j || j->status == Status::Rendering || !take(id)) return false;
     std::erase_if(jobs_, [id](const Job& j) { return j.id == id; });
     if (!folder_.isEmpty()) jobs::remove(storeId(id), folder_);
     emit changed();
@@ -261,6 +349,7 @@ void RenderQueue::clearFinished() {
     for (const Job& j : jobs_)
         if (j.status == Status::Done) gone.push_back(j.id);
     for (int id : gone) {
+        if (!take(id)) continue;  // (another Montage's by now)
         std::erase_if(jobs_, [id](const Job& j) { return j.id == id; });
         if (!folder_.isEmpty()) jobs::remove(storeId(id), folder_);
     }
@@ -269,7 +358,15 @@ void RenderQueue::clearFinished() {
 
 bool RenderQueue::retry(int id) {
     Job* j = find(id);
-    if (!j || j->status == Status::Waiting || j->status == Status::Rendering) return false;
+    if (!j || j->status == Status::Waiting || j->status == Status::Rendering || !take(id)) return false;
+    std::string err;
+    if (!projectOf(id, &err)) {
+        // (shown in the list; the store keeps what became of its last render)
+        j->status = Status::Failed;
+        j->error = QString::fromStdString(err);
+        emit changed();
+        return false;
+    }
     if (const Project& p = *j->project; !p.footageChecked || !p.chromaChecked || !p.stereoChecked) {  // (done already when it was loaded)
         auto looked = std::make_shared<Project>(p);
         checkStereoMedia(*looked);

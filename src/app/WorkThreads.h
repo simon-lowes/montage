@@ -17,4 +17,9 @@ QThreadPool* longWork();
 // threads as there are processors; the rest of the files wait their turn.
 QThreadPool* fileWork();
 
+// For asking the system which devices there are, every few seconds (a moment each, but one that can take long to answer
+// must hold nothing else up). A thread ends once it has had nothing to do for a second: what macOS's own libraries
+// leave to be freed on a thread is freed only then.
+QThreadPool* deviceWork();
+
 }  // namespace montage

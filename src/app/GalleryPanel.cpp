@@ -13,6 +13,7 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -171,6 +172,7 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
 
 namespace {
 constexpr int kAlbumShared = Qt::UserRole + 1;
+constexpr int kPictureToRead = Qt::UserRole + 1;  // of a still listed: its picture's file, until it is read
 
 int albumIndex(const QComboBox* albums, const QString& name, bool shared) {
     for (int i = 0; i < albums->count(); ++i)
@@ -218,10 +220,9 @@ void GalleryPanel::refresh() {
     const QSignalBlocker b(list_);
     list_->clear();
     for (const GalleryStill& s : galleryStills(folder().toStdString(), album().toStdString())) {
-        QPixmap pm(QString::fromStdString(s.picture));
-        if (!pm.isNull()) pm = pm.scaled(list_->iconSize(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        auto* item = new QListWidgetItem(QIcon(pm), QString::fromStdString(s.label + "  " + s.clip), list_);
+        auto* item = new QListWidgetItem(QString::fromStdString(s.label + "  " + s.clip), list_);
         item->setData(Qt::UserRole, QString::fromStdString(s.id));
+        item->setData(kPictureToRead, QString::fromStdString(s.picture));
         item->setToolTip(tr("%1 at %2 in %3\nGrabbed %4\n%n grade effect(s)", "", int(s.effects.size()))
                              .arg(QString::fromStdString(s.clip), QString::fromStdString(s.timecode), QString::fromStdString(s.sequence),
                                   QString::fromStdString(s.created).left(16).replace('T', ' ')));
@@ -230,6 +231,30 @@ void GalleryPanel::refresh() {
     }
     for (int i = 0; i < list_->count(); ++i)
         if (pickedAll.contains(list_->item(i)->data(Qt::UserRole).toString())) list_->item(i)->setSelected(true);
+    // (The pictures are kept at full size, so reading an album's takes a while: not before the panel is seen.)
+    if (isVisible()) showPictures();
+}
+
+void GalleryPanel::showPictures() {
+    const QSignalBlocker b(list_);
+    bool read = false;
+    for (int i = 0; i < list_->count(); ++i) {
+        QListWidgetItem* item = list_->item(i);
+        const QString file = item->data(kPictureToRead).toString();
+        if (file.isEmpty()) continue;
+        QPixmap pm(file);
+        if (!pm.isNull()) pm = pm.scaled(list_->iconSize(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        item->setIcon(QIcon(pm));
+        item->setData(kPictureToRead, QVariant());
+        read = true;
+    }
+    // (Laid out while the stills were words only: again with their pictures, which take more room.)
+    if (read) list_->doItemsLayout();
+}
+
+void GalleryPanel::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    showPictures();
 }
 
 QStringList GalleryPanel::selectedStills() const {

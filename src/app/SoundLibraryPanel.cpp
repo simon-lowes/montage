@@ -30,6 +30,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
+#include <QShowEvent>
 #include <QTableWidget>
 #include <QTimer>
 #include <QUrl>
@@ -318,7 +319,6 @@ SoundLibraryPanel::SoundLibraryPanel(EditorState* state, std::shared_ptr<SoundLi
         return;
     }
     refreshStatus();
-    search(QString());
     // Brought up to date once Montage has started (folders may have changed while it was closed); that also starts
     // watching them.
     if (!library_->folders().empty()) QTimer::singleShot(0, this, [this] { rescan(); });
@@ -399,7 +399,7 @@ void SoundLibraryPanel::rescan(bool wait) {
             if (!self || self->run_ != run) return;
             self->scanning_ = false;
             self->listening_ = true;
-            if (self->mode_->currentIndex() == Words) self->search(self->query_->text());
+            if (self->filled_ && self->mode_->currentIndex() == Words) self->search(self->query_->text());
             self->refreshStatus();
         });
         *heard = 0;
@@ -412,7 +412,7 @@ void SoundLibraryPanel::rescan(bool wait) {
         if (run != run_) return;  // (one started since)
         scanning_ = listening_ = false;
         refreshStatus();
-        if (mode_->currentIndex() == Words) search(query_->text());
+        if (filled_ && mode_->currentIndex() == Words) search(query_->text());
         watchFolders(*dirs);
     });
     watch->setFuture(work_);
@@ -440,6 +440,21 @@ void SoundLibraryPanel::refreshStatus() {
 }
 
 void SoundLibraryPanel::setMode(Mode m) { mode_->setCurrentIndex(int(m)); }
+
+void SoundLibraryPanel::fillOnce() {
+    // (every sound where the box asks for one by what it sounds like: that search waits for Return)
+    if (!filled_) search(mode_->currentIndex() == Words ? query_->text() : QString());
+}
+
+const std::vector<SoundLibraryEntry>& SoundLibraryPanel::results() {
+    fillOnce();
+    return results_;
+}
+
+void SoundLibraryPanel::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    fillOnce();
+}
 
 int SoundLibraryPanel::search(const QString& text) {
     if (!library_) return 0;
@@ -511,6 +526,7 @@ bool SoundLibraryPanel::ensureHeard() {
 }
 
 void SoundLibraryPanel::showResults() {
+    filled_ = true;
     const QSignalBlocker block(table_);
     table_->setRowCount(int(results_.size()));
     for (size_t i = 0; i < results_.size(); ++i) {
@@ -533,6 +549,7 @@ void SoundLibraryPanel::showResults() {
 }
 
 void SoundLibraryPanel::select(int row) {
+    fillOnce();
     stop();
     if (row < 0 || row >= int(results_.size())) {
         currentRow_ = -1;

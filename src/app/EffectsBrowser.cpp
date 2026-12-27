@@ -24,6 +24,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <functional>
+#include <utility>
 
 #include "Theme.h"
 #include "audio/PluginEffect.h"
@@ -181,6 +182,27 @@ protected:
 
 }  // namespace
 
+// populate() shows these and Montage's own effects, and reads nothing else: what is equal here makes the same tree.
+struct EffectsBrowser::Listed {
+    struct VideoPlugin {
+        std::string id, label, group, description;
+        int versionMajor = 1, versionMinor = 0;
+        bool transition = false, generator = false, temporal = false, overlay = false, gpu = false;
+        bool operator==(const VideoPlugin&) const = default;
+    };
+    struct Preset {
+        QString file, name;
+        bool video = true;
+        std::vector<std::string> effects;  // their types
+        bool operator==(const Preset&) const = default;
+    };
+    QString language;  // the names are written in it
+    std::vector<plugins::Descriptor> audio;
+    std::vector<VideoPlugin> video;
+    std::vector<Preset> presets;
+    bool operator==(const Listed&) const = default;
+};
+
 EffectsBrowser::EffectsBrowser(QWidget* parent) : QWidget(parent) {
     search_ = new QLineEdit(this);
     search_->setPlaceholderText(tr("Search effects"));
@@ -203,7 +225,7 @@ EffectsBrowser::EffectsBrowser(QWidget* parent) : QWidget(parent) {
     layout->addWidget(search_);
     layout->addWidget(tree_, 1);
 
-    populate();
+    reload();
 
     // What the pointer rests on is shown on the Program monitor (the main window does that), until it moves off.
     tree_->setMouseTracking(true);
@@ -237,7 +259,7 @@ EffectsBrowser::EffectsBrowser(QWidget* parent) : QWidget(parent) {
             const QString file = type.mid(7);
             menu.addAction(tr("Delete Preset"), this, [this, file] {
                 presets::remove(file);
-                populate();
+                reload();
             });
         }
         menu.addAction(tr("Import Preset..."), this, [this] {
@@ -247,7 +269,7 @@ EffectsBrowser::EffectsBrowser(QWidget* parent) : QWidget(parent) {
             if (file.isEmpty()) return;
             if (!presets::load(file, p, &error) || presets::save(p, &error).isEmpty())
                 QMessageBox::warning(this, tr("Import Preset"), error);
-            populate();
+            reload();
         });
         menu.addAction(tr("Show Presets Folder"), this, [] { QDesktopServices::openUrl(QUrl::fromLocalFile(presets::folder())); });
         menu.exec(tree_->viewport()->mapToGlobal(pos));
@@ -257,11 +279,38 @@ EffectsBrowser::EffectsBrowser(QWidget* parent) : QWidget(parent) {
     });
 }
 
+EffectsBrowser::~EffectsBrowser() = default;
+
 void EffectsBrowser::setFilterText(const QString& text) { search_->setText(text); }
 
 QString EffectsBrowser::filterText() const { return search_->text(); }
 
-void EffectsBrowser::populate() {
+EffectsBrowser::Listed EffectsBrowser::listedNow() {
+    Listed now;
+    now.language = language::installed();
+    // The audio plugins this build can run, those turned off left out.
+    const plugins::Registry& installed = plugins::Registry::instance();
+    for (plugins::Descriptor& d : installed.plugins())
+        if (plugins::canHost(d.format) && !d.instrument && !installed.isPluginDisabled(d.id)) now.audio.push_back(std::move(d));
+    for (const ofx::PluginDesc& d : ofx::Registry::instance().plugins())
+        now.video.push_back({d.id, d.label, d.group, d.description, d.versionMajor, d.versionMinor, d.transition(), d.generator(), d.temporal,
+                             d.overlay != 0, d.openGL != "false" || d.openCL});
+    for (const auto& [file, preset] : presets::all()) {
+        Listed::Preset p{file, QString::fromStdString(preset.name), preset.video, {}};
+        for (const Effect& e : preset.effects) p.effects.push_back(e.type);
+        now.presets.push_back(std::move(p));
+    }
+    return now;
+}
+
+void EffectsBrowser::reload() {
+    auto now = std::make_unique<Listed>(listedNow());
+    if (listed_ && *now == *listed_) return;
+    listed_ = std::move(now);
+    populate(*listed_);
+}
+
+void EffectsBrowser::populate(const Listed& now) {
     struct Section {
         EffectCategory category;
         QString title;
@@ -312,12 +361,11 @@ void EffectsBrowser::populate() {
         }
         top->setExpanded(true);
     }
-    // Installed audio plugins this build can run, by vendor, after "Audio Effects".
+    // Installed audio plugins, by vendor, after "Audio Effects".
     QTreeWidgetItem* pluginsTop = nullptr;
     QHash<QString, QTreeWidgetItem*> vendors;
     const QIcon pluginIcon = categoryIcon(EffectCategory::AudioFilter);
-    for (const plugins::Descriptor& d : plugins::Registry::instance().plugins()) {
-        if (!plugins::canHost(d.format) || d.instrument || plugins::Registry::instance().isPluginDisabled(d.id)) continue;
+    for (const plugins::Descriptor& d : now.audio) {
         if (!pluginsTop) {
             pluginsTop = new QTreeWidgetItem(QStringList{tr("Audio Plugins")});
             pluginsTop->setIcon(0, folderIcon);
@@ -349,7 +397,7 @@ void EffectsBrowser::populate() {
     // Installed OpenFX video plugins, by the plugin's own grouping, after the video effects.
     QTreeWidgetItem* ofxTop = nullptr;
     QHash<QString, QTreeWidgetItem*> ofxGroups;
-    for (const ofx::PluginDesc& d : ofx::Registry::instance().plugins()) {
+    for (const Listed::VideoPlugin& d : now.video) {
         if (!ofxTop) {
             ofxTop = new QTreeWidgetItem(QStringList{tr("Video Plugins")});
             ofxTop->setIcon(0, folderIcon);
@@ -369,42 +417,41 @@ void EffectsBrowser::populate() {
         leaf->setData(0, language::kUntranslatedRole, true);
         leaf->setFlags(leafFlags);
         // (a transition goes among the transitions' kind, a generator makes a clip)
-        const EffectCategory kind = d.transition() ? EffectCategory::VideoTransition : d.generator() ? EffectCategory::Generator : EffectCategory::VideoFilter;
+        const EffectCategory kind = d.transition ? EffectCategory::VideoTransition : d.generator ? EffectCategory::Generator : EffectCategory::VideoFilter;
         leaf->setIcon(0, categoryIcon(kind));
         QStringList details{QStringLiteral("OpenFX"), group, tr("version %1.%2").arg(d.versionMajor).arg(d.versionMinor)};
-        if (d.transition()) details << tr("transition");
-        if (d.generator()) details << tr("generator");
+        if (d.transition) details << tr("transition");
+        if (d.generator) details << tr("generator");
         if (d.temporal) details << tr("uses neighbouring frames");
         if (d.overlay) details << tr("on-screen controls");
-        if (d.openGL != "false" || d.openCL) details << tr("renders on the GPU");
+        if (d.gpu) details << tr("renders on the GPU");
         leaf->setToolTip(0, QStringLiteral("<b>%1</b><br>%2%3")
                                 .arg(name.toHtmlEscaped(), details.join(QStringLiteral(" · ")).toHtmlEscaped(),
                                      d.description.empty() ? QString() : "<br>" + QString::fromStdString(d.description).toHtmlEscaped()));
         leaf->setData(0, kTypeRole, QString::fromStdString(ofx::kTypePrefix + d.id));
         leaf->setData(0, kCategoryRole, int(kind));
-        leaf->setData(0, kSearchRole, QStringList{name, group, QStringLiteral("openfx ofx plugin"), d.transition() ? tr("transition") : QString(),
-                                                  d.generator() ? tr("generator") : QString()}
+        leaf->setData(0, kSearchRole, QStringList{name, group, QStringLiteral("openfx ofx plugin"), d.transition ? tr("transition") : QString(),
+                                                  d.generator ? tr("generator") : QString()}
                                           .join(' '));
     }
     if (ofxTop) ofxTop->setExpanded(true);
     // Effect presets saved on this computer, first.
-    const auto saved = presets::all();
-    if (!saved.empty()) {
+    if (!now.presets.empty()) {
         auto* top = new QTreeWidgetItem(QStringList{tr("Presets")});
         top->setIcon(0, folderIcon);
         top->setFlags(folderFlags);
         tree_->insertTopLevelItem(0, top);
-        for (const auto& [file, preset] : saved) {
-            const QString name = QString::fromStdString(preset.name);
+        for (const Listed::Preset& preset : now.presets) {
+            const QString& name = preset.name;
             auto* leaf = new QTreeWidgetItem(top, QStringList{name});
             leaf->setData(0, language::kUntranslatedRole, true);
             leaf->setFlags(leafFlags);
             leaf->setIcon(0, categoryIcon(preset.video ? EffectCategory::VideoFilter : EffectCategory::AudioFilter));
             QStringList inside;
-            for (const Effect& e : preset.effects)
-                if (const EffectInfo* info = findEffectInfo(e.type)) inside << language::engine(info->displayName);
+            for (const std::string& type : preset.effects)
+                if (const EffectInfo* info = findEffectInfo(type)) inside << language::engine(info->displayName);
             leaf->setToolTip(0, QStringLiteral("<b>%1</b><br>%2").arg(name.toHtmlEscaped(), inside.join(QStringLiteral(", ")).toHtmlEscaped()));
-            leaf->setData(0, kTypeRole, QStringLiteral("preset:") + file);
+            leaf->setData(0, kTypeRole, QStringLiteral("preset:") + preset.file);
             leaf->setData(0, kCategoryRole, int(preset.video ? EffectCategory::VideoFilter : EffectCategory::AudioFilter));
             leaf->setData(0, kSearchRole, QStringList{name, tr("preset"), inside.join(' ')}.join(' '));
         }

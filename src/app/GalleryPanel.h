@@ -57,7 +57,12 @@ signals:
     // Where the Program monitor's divider should go (1: the comparison over the whole picture).
     void dividerRequested(double at);
 
+protected:
+    void showEvent(QShowEvent* e) override;
+
 private:
+    // Puts the pictures still to be read on the stills listed.
+    void showPictures();
     bool still(const QString& id, GalleryStill& out) const;
 
     EditorState* state_;

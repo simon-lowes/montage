@@ -211,6 +211,9 @@ public slots:
     void seek(montage::FrameTime t);  // also renders the frame when paused
     void step(int frames);
     void requestFrame();          // re-render the current frame (after edits)
+    // The frames drawn so far dropped and the current one drawn again, where the same project would now look different
+    // (its plug-ins' OpenGL is there since). requestFrame shows a frame it has kept of an unchanged project.
+    void redraw();
     // Starts the loudness measurement again (it otherwise runs on across plays of a sequence).
     void resetLoudness();
 
@@ -301,6 +304,7 @@ private:
     double hdrWhite_ = 203;
     double hdrHeadroom_ = 1;
     bool gpu_ = false;
+    int redraws_ = 0;
     double speed_ = 0;
     bool loop_ = false;
     std::pair<int64_t, double> audioLoop_{-1, -1.0};  // (the sound's loop, as last given to it)

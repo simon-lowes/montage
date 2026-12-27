@@ -122,6 +122,8 @@ bool initialize(std::string* why) {
     if (why) *why = kNoGpu;
     return false;
 }
+bool settled() { return true; }
+void readyForThread() {}
 bool startsSlowly() { return standIn() && !gStandDone; }
 bool prepareShaders(const std::atomic<bool>& stop, std::string* why) {
     if (const auto stand = standIn()) return standsIn(stand, stop, why);
@@ -228,6 +230,9 @@ QShader shader(const unsigned char* data, size_t size) {
 
 constexpr int kUniformBytes = 16 * 16;  // vec4 p[16]
 
+bool onGuiThread() { return qGuiApp && QThread::currentThread() == qGuiApp->thread(); }
+bool switchedOff(const QByteArray& choice) { return choice == "off" || choice == "0" || choice == "none"; }  // (MONTAGE_GPU's)
+
 // What a texture takes, by the compositor's count (its texels; the device may pad them).
 size_t texelBytes(QRhiTexture::Format format) {
     using T = QRhiTexture;
@@ -304,6 +309,8 @@ public:
     ~Device() { stop(); }
 
     bool start(std::string* why);
+    void readyForThread();  // (gpu::readyForThread)
+    bool onOpenGl() const { return backend_ == QRhi::OpenGLES2; }
     // A further device (openDevices), numbered `number`: the first's backend, sharing nothing with decoders or plug-ins;
     // on Vulkan on a GPU the first is not on, while there is one.
     bool startFurther(const Device& first, int number, std::string* why);
@@ -407,6 +414,7 @@ private:
     void loop();
     void letGoIdle();  // (on the GPU's thread, between jobs: the pool let go once nothing has been drawn for idleMs)
     bool launch();  // the instance or surface backend_ needs, the GPU's thread and its device
+    void makeSurface();  // (OpenGL, on the GUI thread: the version there is, and the surface)
     bool create();  // on the GPU's thread
     void keepWhatIsBuilt();
     void announceMapped();
@@ -672,7 +680,7 @@ bool Device::start(std::string* why) {
         return false;
     }
     const QByteArray choice = qgetenv("MONTAGE_GPU").toLower();
-    if (choice == "off" || choice == "0" || choice == "none") {
+    if (switchedOff(choice)) {
         problem_ = "switched off (MONTAGE_GPU=off)";
         if (why) *why = problem_;
         return false;
@@ -684,7 +692,7 @@ bool Device::start(std::string* why) {
 #if defined(MONTAGE_GPU_VULKAN) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
     vulkanAfter = backend_ == QRhi::OpenGLES2 && (choice.isEmpty() || choice == "auto");
 #endif
-    if (backend_ == QRhi::OpenGLES2 && (!qGuiApp || QThread::currentThread() != qGuiApp->thread())) {
+    if (backend_ == QRhi::OpenGLES2 && !onGuiThread() && !fallback_) {  // (its surface not made ahead: readyForThread)
         if (!vulkanAfter || !qGuiApp) {
             if (why) *why = "not set up (OpenGL is set up from the GUI thread)";
             return false;  // (not remembered: initialize() from the GUI thread can still)
@@ -709,6 +717,13 @@ bool Device::start(std::string* why) {
     ready_ = ok;
     if (why && !ok) *why = problem_;
     return ok;
+}
+
+void Device::readyForThread() {
+    const QByteArray choice = qgetenv("MONTAGE_GPU").toLower();
+    if (ready_ || !problem_.empty() || fallback_ || switchedOff(choice)) return;
+    backend_ = backendFor(choice);
+    if (backend_ == QRhi::OpenGLES2) makeSurface();
 }
 
 bool Device::prepare(const std::atomic<bool>& stop, std::string* why) {
@@ -785,17 +800,7 @@ bool Device::launch() {
         return false;
 #endif
     }
-    if (backend_ == QRhi::OpenGLES2) {
-        QSurfaceFormat format = QSurfaceFormat::defaultFormat();
-        format.setProfile(QSurfaceFormat::CoreProfile);
-        // OpenGL 4.3 where the driver has it (compute shaders: splats are sorted there), else 3.3. (Qt's OpenGL
-        // backend goes by the version the context was made for, not the driver's own.)
-        format.setVersion(4, 3);
-        if (QOpenGLContext probe; probe.setFormat(format), !probe.create() || probe.format().version() < qMakePair(4, 3))
-            format.setVersion(3, 3);
-        glFormat_ = format;
-        fallback_ = QRhiGles2InitParams::newFallbackSurface(format);
-    }
+    if (backend_ == QRhi::OpenGLES2 && !fallback_) makeSurface();
     thread_ = std::thread([this] { loop(); });
     const bool ok = run([this] { return create(); });
     if (!ok) {
@@ -809,6 +814,18 @@ bool Device::launch() {
         if (problem_.empty()) problem_ = "no graphics device";
     }
     return ok;
+}
+
+void Device::makeSurface() {
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    // OpenGL 4.3 where the driver has it (compute shaders: splats are sorted there), else 3.3. (Qt's OpenGL
+    // backend goes by the version the context was made for, not the driver's own.)
+    format.setVersion(4, 3);
+    if (QOpenGLContext probe; probe.setFormat(format), !probe.create() || probe.format().version() < qMakePair(4, 3))
+        format.setVersion(3, 3);
+    glFormat_ = format;
+    fallback_ = QRhiGles2InitParams::newFallbackSurface(format);
 }
 
 void Device::stop() {
@@ -825,7 +842,9 @@ void Device::stop() {
         thread_.join();
         quit_ = false;
     }
-    delete fallback_;
+    // (The surface goes on the thread it was made on, the GUI's, where the start that failed was on another.)
+    if (fallback_ && fallback_->thread() != QThread::currentThread()) fallback_->deleteLater();
+    else delete fallback_;
     fallback_ = nullptr;
 #ifdef MONTAGE_GPU_VULKAN
     delete vulkan_;
@@ -3226,24 +3245,41 @@ bool waitedFor(const Device& d) { return tServingDevice || (ofx::gl::servingOpen
 
 }  // namespace
 
+// The first device, made (not started) where there is none. (gDeviceMutex held, not shared.)
+static Device& firstDevice() {
+    if (!gDevice) {
+        gDevice = std::make_unique<Device>();
+        // Gone before the application is (an OpenGL context outliving it crashes at exit).
+        static bool once = [] {
+            qAddPostRoutine(shutdown);
+            return true;
+        }();
+        (void)once;
+    }
+    return *gDevice;
+}
+
+bool settled() {
+    if (switchedOff(qgetenv("MONTAGE_GPU").toLower())) return true;
+    DeviceLock lock;
+    return gDevice && (gDevice->ready() || !gDevice->problem().empty());
+}
+
+void readyForThread() {
+    std::unique_lock lock(gDeviceMutex);
+    firstDevice().readyForThread();
+}
+
 bool initialize(std::string* why) {
-    bool ok;
+    bool ok, opensFurther;
     {
         std::unique_lock lock(gDeviceMutex);
-        if (!gDevice) {
-            gDevice = std::make_unique<Device>();
-            // Gone before the application is (an OpenGL context outliving it crashes at exit).
-            static bool once = [] {
-                qAddPostRoutine(shutdown);
-                return true;
-            }();
-            (void)once;
-        }
-        ok = gDevice->start(why);
+        ok = firstDevice().start(why);
+        opensFurther = ok && (!gDevice->onOpenGl() || onGuiThread());  // (OpenGL's are opened from the GUI thread)
     }
     // (and the further devices the setting asks for, once)
     static std::atomic<bool> furtherOpened{false};
-    if (ok && !furtherOpened.exchange(true)) {
+    if (opensFurther && !furtherOpened.exchange(true)) {
         const int wanted = prefs::whole(QStringLiteral("playback/gpuDevices"));
         if (wanted > 1) {
             std::string whyNot;
@@ -3419,7 +3455,7 @@ void shutdown() {
 bool startsSlowly() {
     if (standIn()) return !gStandDone;
     const QByteArray choice = qgetenv("MONTAGE_GPU").toLower();
-    if (choice == "off" || choice == "0" || choice == "none") return false;
+    if (switchedOff(choice)) return false;
     const QRhi::Implementation backend = backendFor(choice);
     if (backend != QRhi::D3D11 && backend != QRhi::D3D12) return false;
     {
