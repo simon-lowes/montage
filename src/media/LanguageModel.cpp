@@ -5,7 +5,10 @@
 #include <exception>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#include "ModelRest.h"
 
 #ifdef MONTAGE_WITH_LLAMA
 #include <llama.h>
@@ -45,6 +48,7 @@ struct LanguageModel::Impl {
     llama_model* model = nullptr;
     std::string path;
     mutable std::mutex busy;
+    mutable LastUse used;
     ~Impl() {
         if (model) llama_model_free(model);
     }
@@ -58,7 +62,13 @@ void quietLog(ggml_log_level level, const char* text, void*) {
 
 std::shared_ptr<LanguageModel> LanguageModel::load(const std::string& path, std::string* error) {
     static std::mutex m;
-    static auto* cached = new std::shared_ptr<LanguageModel>();  // the last one loaded, kept for the session
+    // The last one loaded, kept until nothing has held or asked it for a while (ModelRest.h).
+    static auto* cached = new std::shared_ptr<LanguageModel>();
+    static ModelRest rest([](std::chrono::milliseconds unused) -> std::shared_ptr<void> {
+        std::unique_lock lock(m, std::try_to_lock);
+        if (!lock || !*cached || cached->use_count() > 1 || !(*cached)->d_->used.before(unused)) return nullptr;
+        return std::exchange(*cached, nullptr);
+    });
     std::lock_guard lock(m);
     std::string file = path;
     if (file.empty()) {
@@ -69,7 +79,10 @@ std::shared_ptr<LanguageModel> LanguageModel::load(const std::string& path, std:
         }
         file = pack.path(pack.files[0]);
     }
-    if (*cached && (*cached)->d_->path == file) return *cached;
+    if (*cached && (*cached)->d_->path == file) {
+        (*cached)->d_->used.now();
+        return *cached;
+    }
     static std::once_flag init;
     std::call_once(init, [] {
         llama_log_set(quietLog, nullptr);
@@ -106,6 +119,7 @@ std::string LanguageModel::write(const WriteRequest& r, std::string* error, cons
         return std::string();
     };
     std::lock_guard lock(d_->busy);
+    const InUse use(d_->used);
     // (llama.cpp throws in places, its chat templates and grammar sampler among them, on a state it did not foresee:
     // an answer that fails, not a crash.)
     try {

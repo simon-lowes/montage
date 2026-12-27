@@ -12,6 +12,7 @@
 #include <iterator>
 #include <mutex>
 #include <set>
+#include <utility>
 
 #include "ModelFiles.h"
 
@@ -166,7 +167,7 @@ std::string lastInferenceLibraryError() {
     return gLibraryError;
 }
 
-bool inferenceCheck(std::string* error) {
+bool inferenceCheck(std::string* error, const std::function<void()>& between) {
 #ifdef MONTAGE_WITH_ONNXRUNTIME
     if (!ortUsable(error)) return false;
     // y = Identity(x) over two floats, as ONNX's protocol buffer (IR 8, opset 13), opened from memory.
@@ -182,15 +183,24 @@ bool inferenceCheck(std::string* error) {
         Ort::Value x = Ort::Value::CreateTensor<float>(mem, in, 2, shape, 1);
         const char* inputs[] = {"x"};
         const char* outputs[] = {"y"};
-        auto out = model.Run(Ort::RunOptions{nullptr}, inputs, &x, 1, outputs, 1);
-        const float* y = out.front().GetTensorData<float>();
-        if (y[0] == in[0] && y[1] == in[1]) return true;
+        auto right = [&] {
+            auto out = model.Run(Ort::RunOptions{nullptr}, inputs, &x, 1, outputs, 1);
+            const float* y = out.front().GetTensorData<float>();
+            return y[0] == in[0] && y[1] == in[1];
+        };
+        bool ok = right();
+        if (ok && between) {
+            between();
+            ok = right();
+        }
+        if (ok) return true;
         if (error) *error = "The test model gave the wrong answer";
     } catch (const std::exception& e) {
         if (error) *error = e.what();
     }
     return false;
 #else
+    (void)between;
     if (error) *error = "This build has no AI runtime";
     return false;
 #endif
@@ -207,11 +217,13 @@ std::string lastInferenceFallback() {
 OrtModel::OrtModel(Ort::Env& env, const ORTCHAR_T* path, const Ort::SessionOptions& options, ModelRuns where)
     : env_(env), path_(path), options_(options.Clone()), where_(where) {
     session_ = open(true);
+    rest_.emplace([this](std::chrono::milliseconds unused) { return letGo(unused); });
 }
 
 OrtModel::OrtModel(Ort::Env& env, std::vector<unsigned char> bytes, const Ort::SessionOptions& options, ModelRuns where)
     : env_(env), bytes_(std::move(bytes)), options_(options.Clone()), where_(where) {
     session_ = open(true);
+    rest_.emplace([this](std::chrono::milliseconds unused) { return letGo(unused); });
 }
 
 std::shared_ptr<Ort::Session> OrtModel::open(bool device) {
@@ -248,7 +260,7 @@ std::shared_ptr<Ort::Session> OrtModel::open(bool device) {
         // device's fault).
         auto s = make(options_);
         noteFallback(why);
-        accelerated_ = false;
+        accelerated_ = device_ = false;
         return s;
     }
 #else
@@ -259,11 +271,33 @@ std::shared_ptr<Ort::Session> OrtModel::open(bool device) {
     return make(options_);
 }
 
+const std::shared_ptr<Ort::Session>& OrtModel::session() {
+    if (generation_ != gGeneration) {  // (the mode changed since it opened)
+        device_ = true;
+        session_ = open(true);
+    } else if (!session_) {
+        session_ = open(device_);
+    }
+    used_.now();
+    return session_;
+}
+
+void OrtModel::ready() {
+    std::unique_lock lock(mutex_, std::try_to_lock);
+    if (lock) session();  // (else another thread is running or opening it: on a GPU that can take seconds)
+}
+
+std::shared_ptr<void> OrtModel::letGo(std::chrono::milliseconds unused) {
+    std::unique_lock lock(mutex_, std::try_to_lock);
+    if (!lock || !session_ || session_.use_count() > 1 || !used_.before(unused)) return nullptr;  // (a run holds it too)
+    return std::exchange(session_, nullptr);
+}
+
 std::vector<Ort::Value> OrtModel::Run(const Ort::RunOptions& run, const char* const* inputNames, const Ort::Value* inputs, size_t inputCount,
                                       const char* const* outputNames, size_t outputCount) {
     std::unique_lock lock(mutex_);
-    if (generation_ != gGeneration) session_ = open(true);  // (the mode changed since it opened)
-    std::shared_ptr<Ort::Session> s = session_;
+    std::shared_ptr<Ort::Session> s = session();
+    const InUse use(used_);
     if (!accelerated_) {
         lock.unlock();
         return s->Run(run, inputNames, inputs, inputCount, outputNames, outputCount);
@@ -284,29 +318,30 @@ std::vector<Ort::Value> OrtModel::Run(const Ort::RunOptions& run, const char* co
             throw;
         }
         session_ = cpu;
+        device_ = false;
         noteFallback(why);
         return out;
     }
 }
 
-size_t OrtModel::GetInputCount() const {
+size_t OrtModel::GetInputCount() {
     std::lock_guard lock(mutex_);
-    return session_->GetInputCount();
+    return session()->GetInputCount();
 }
 
-size_t OrtModel::GetOutputCount() const {
+size_t OrtModel::GetOutputCount() {
     std::lock_guard lock(mutex_);
-    return session_->GetOutputCount();
+    return session()->GetOutputCount();
 }
 
-Ort::AllocatedStringPtr OrtModel::GetInputNameAllocated(size_t i, OrtAllocator* allocator) const {
+Ort::AllocatedStringPtr OrtModel::GetInputNameAllocated(size_t i, OrtAllocator* allocator) {
     std::lock_guard lock(mutex_);
-    return session_->GetInputNameAllocated(i, allocator);
+    return session()->GetInputNameAllocated(i, allocator);
 }
 
-Ort::AllocatedStringPtr OrtModel::GetOutputNameAllocated(size_t i, OrtAllocator* allocator) const {
+Ort::AllocatedStringPtr OrtModel::GetOutputNameAllocated(size_t i, OrtAllocator* allocator) {
     std::lock_guard lock(mutex_);
-    return session_->GetOutputNameAllocated(i, allocator);
+    return session()->GetOutputNameAllocated(i, allocator);
 }
 
 bool OrtModel::accelerated() const {

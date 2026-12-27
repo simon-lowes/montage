@@ -302,7 +302,8 @@ std::shared_ptr<OrtModel> loadModel(const BweCheckpoint& c, std::string* error) 
     static std::mutex m;
     static auto* cached = new std::map<std::pair<int, int>, std::shared_ptr<OrtModel>>;
     std::lock_guard lock(m);
-    if (auto it = cached->find({c.low, c.high}); it != cached->end()) return it->second;
+    std::shared_ptr<OrtModel>& kept = (*cached)[{c.low, c.high}];
+    if (keptReady(kept, [](OrtModel& k) { return std::vector{&k}; })) return kept;
     if (!ortUsable(error)) return nullptr;
     const ModelPack& pack = bweModel(c);
     if (!pack.installed()) {
@@ -321,7 +322,7 @@ std::shared_ptr<OrtModel> loadModel(const BweCheckpoint& c, std::string* error) 
         const std::string& path = graph;
 #endif
         std::shared_ptr<OrtModel> model = openModel(ortEnv(), path.c_str(), so);
-        (*cached)[{c.low, c.high}] = model;
+        kept = model;
         return model;
     } catch (const Ort::Exception& e) {
         if (error) *error = std::string("The speech bandwidth model could not be loaded: ") + e.what();

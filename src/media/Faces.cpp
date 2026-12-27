@@ -128,7 +128,7 @@ std::shared_ptr<FaceModel> FaceModel::load(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<FaceModel>();  // kept for the session, never torn down
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.d_->detector.get(), k.d_->recogniser.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     const ModelPack& pack = faceModel();
     if (!pack.installed()) {

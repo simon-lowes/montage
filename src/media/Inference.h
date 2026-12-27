@@ -5,6 +5,7 @@
 // processor only; MONTAGE_INFERENCE=cpu|auto|efficient overrides it for headless runs.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,7 @@ std::string lastInferenceLibraryError();
 int inferenceFallbacks();
 std::string lastInferenceFallback();
 // A tiny model opened and run as the real ones are (with the chosen device); false with the reason if it fails.
-bool inferenceCheck(std::string* error = nullptr);
+// `between`, for tests: called with the model open, which is then run again.
+bool inferenceCheck(std::string* error = nullptr, const std::function<void()>& between = {});
 
 }  // namespace montage

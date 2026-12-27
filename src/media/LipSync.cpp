@@ -299,7 +299,7 @@ std::shared_ptr<Models> loadModels(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<Models>;  // kept for the session, never torn down
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.unet.get(), k.encoder.get(), k.decoder.get(), k.audio.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     if (!lipSyncModel().installed()) {
         if (error) *error = "The " + lipSyncModel().title + " is not downloaded";

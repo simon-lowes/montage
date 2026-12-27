@@ -283,9 +283,11 @@ const ClapTokenizer& SoundModel::tokenizer() const { return d_->tokenizer; }
 std::shared_ptr<SoundModel> SoundModel::load(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<SoundModel>();  // kept for the session
+    static auto* from = new std::string();  // the file it was opened from (the models folder can be changed)
     std::lock_guard lock(m);
-    if (*cached) return *cached;
     const ModelPack& pack = soundModel();
+    // (A half that was let go opens again when it is run: a search needs only one of them.)
+    if (*cached && *from == pack.path(pack.files[0]) && pack.installed()) return *cached;
     if (!pack.installed()) {
         if (error) *error = "The sound search model is not downloaded";
         return nullptr;
@@ -319,6 +321,7 @@ std::shared_ptr<SoundModel> SoundModel::load(std::string* error) {
     if (error) *error = "This build of Montage cannot search sound: it was built without ONNX Runtime";
     return nullptr;
 #endif
+    *from = pack.path(pack.files[0]);
     *cached = model;
     return model;
 }

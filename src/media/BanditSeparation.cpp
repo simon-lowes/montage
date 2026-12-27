@@ -748,7 +748,7 @@ std::shared_ptr<Model> loadModel(const std::string& language, std::string* error
     static auto* cached = new std::pair<std::string, std::shared_ptr<Model>>;
     std::lock_guard lock(m);
     const ModelPack& pack = dmeModel(language);
-    if (cached->second && cached->first == pack.id) return cached->second;
+    if (cached->first == pack.id && keptReady(cached->second, [](auto& k) { return std::vector{k.session.get()}; })) return cached->second;
     if (!ortUsable(error)) return nullptr;
     if (!pack.installed()) {
         if (error) *error = "The " + pack.title + " is not downloaded";

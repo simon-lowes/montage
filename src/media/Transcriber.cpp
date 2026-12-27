@@ -10,8 +10,10 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #ifdef MONTAGE_WITH_WHISPER
 #include <whisper.h>
@@ -20,6 +22,7 @@
 #include "core/TranscriptCorrect.h"
 #include "Decoder.h"
 #include "Diarizer.h"
+#include "ModelRest.h"
 #include "core/Preferences.h"
 
 namespace montage {
@@ -199,10 +202,12 @@ bool transcribeSamples(const std::vector<float>&, const TranscribeOptions&, Tran
 
 namespace {
 
-// Loading a model takes a moment; keep the last one.
+// Loading a model takes a moment; keep the last one (until unused for a while: ModelRest.h).
 std::mutex gModelMutex;
-whisper_context* gContext = nullptr;
+// (never freed as the program ends: by then what a graphics card runs it with may have ended)
+std::shared_ptr<whisper_context>& gContext = *new std::shared_ptr<whisper_context>;
 std::string gContextPath;
+LastUse gUsed;
 
 void quietLog(ggml_log_level, const char*, void*) {}
 
@@ -230,17 +235,23 @@ bool transcribeSamples(const std::vector<float>& mono16k, const TranscribeOption
     if (modelPath.empty()) return fail("Speech model not found: " + options.model + " (download it first)");
     if (mono16k.size() < 1600) return fail("Not enough audio to transcribe");
 
+    static ModelRest rest([](std::chrono::milliseconds unused) -> std::shared_ptr<void> {
+        std::unique_lock lock(gModelMutex, std::try_to_lock);
+        if (!lock || !gUsed.before(unused)) return nullptr;
+        return std::exchange(gContext, nullptr);
+    });
     std::lock_guard lock(gModelMutex);  // one transcription at a time per process
+    const InUse use(gUsed);
     whisper_log_set(&quietLog, nullptr);
     if (!gContext || gContextPath != modelPath) {
-        if (gContext) whisper_free(gContext);
+        gContext.reset();  // (before the other is loaded)
         whisper_context_params cparams = whisper_context_default_params();
         cparams.use_gpu = true;
-        gContext = whisper_init_from_file_with_params(modelPath.c_str(), cparams);
+        if (whisper_context* c = whisper_init_from_file_with_params(modelPath.c_str(), cparams)) gContext.reset(c, whisper_free);
         gContextPath = gContext ? modelPath : std::string();
         if (!gContext) return fail("Could not load the speech model " + modelPath);
     }
-    whisper_context* ctx = gContext;
+    whisper_context* ctx = gContext.get();
 
     whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.n_threads = options.threads > 0 ? options.threads

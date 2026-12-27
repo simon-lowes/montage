@@ -183,7 +183,9 @@ std::shared_ptr<SentenceModel> SentenceModel::load(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<SentenceModel>();
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+#ifdef MONTAGE_WITH_ONNXRUNTIME
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.d_->session.get()}; })) return *cached;
+#endif
     const ModelPack& pack = sentenceModel();
     if (!pack.installed()) {
         if (error) *error = "The speech search model is not downloaded";

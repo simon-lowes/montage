@@ -95,7 +95,10 @@ std::shared_ptr<TextReader> TextReader::load(const std::string& language, std::s
     static auto* cached = new std::map<bool, std::shared_ptr<TextReader>>();
     const bool latin = latinLanguage(language);
     std::lock_guard lock(m);
-    if (auto it = cached->find(latin); it != cached->end()) return it->second;
+    std::shared_ptr<TextReader>& kept = (*cached)[latin];
+#ifdef MONTAGE_WITH_ONNXRUNTIME
+    if (keptReady(kept, [](auto& k) { return std::vector{k.d_->det.get(), k.d_->rec.get()}; })) return kept;
+#endif
     const ModelPack& pack = ocrModel();
     if (!pack.installed()) {
         if (error) *error = "The text reading model is not downloaded";
@@ -137,7 +140,7 @@ std::shared_ptr<TextReader> TextReader::load(const std::string& language, std::s
     if (error) *error = "This build of Montage cannot read text in pictures (it was built without ONNX Runtime)";
     return nullptr;
 #endif
-    (*cached)[latin] = r;
+    kept = r;
     return r;
 }
 

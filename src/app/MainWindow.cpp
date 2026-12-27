@@ -230,6 +230,7 @@ extern "C" {
 #include "VfxShotsDialog.h"
 #include "render/FootageWords.h"
 #include "media/LanguageModel.h"
+#include "media/ModelRest.h"
 #include "CaptionsPanel.h"
 #include "MaskOverlay.h"
 #include "OfxOverlay.h"
@@ -521,6 +522,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                                                    : QString()));
     });
     cacheTimer->start(1000);
+    // On-device models nothing has used for some minutes give their memory back (freed on a thread of their own).
+    auto* modelTimer = new QTimer(this);
+    connect(modelTimer, &QTimer::timeout, this, [] {
+        auto taken = std::make_shared<std::vector<std::shared_ptr<void>>>(takeUnusedModels(kModelKept));
+        if (!taken->empty()) longWork()->start([taken] { freeModels(std::move(*taken)); });
+    });
+    modelTimer->start(30'000);
 
     if (!crash::safeStart().on) timed("Saved layout", [this] { restoreLayout(); });  // (safe mode: the default layout, the saved one kept for next time)
     timed("Monitors", [this] {
