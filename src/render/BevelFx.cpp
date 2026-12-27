@@ -4,6 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <limits>
+
+#include "Deconvolve.h"
+#include "media/Float4.h"
 
 namespace montage::bevel {
 
@@ -12,155 +17,172 @@ namespace {
 constexpr double kDeg = M_PI / 180;
 constexpr float kFull = 1.0f - 1.0f / 512, kNone = 1.0f / 512;
 
-// One line of the distance transform (the lower envelope of parabolas): for each place q the source p for which
-// (q - p)^2 + f[p] is least, and that value. `v` and `z` are scratch of n and n + 1.
-void nearestOnLine(const double* f, int n, double* d, int* arg, int* v, double* z) {
-    constexpr double kFar = 1e30;
-    int k = 0;
-    v[0] = 0;
-    z[0] = -kFar, z[1] = kFar;
-    for (int q = 1; q < n; ++q) {
-        double s = 0;
-        for (;;) {
-            const int p = v[k];
-            s = ((f[q] + double(q) * q) - (f[p] + double(p) * p)) / (2.0 * q - 2.0 * p);
-            if (s <= z[k]) --k;  // (never past the first: its start is further off than any crossing)
-            else break;
-        }
-        ++k;
-        v[k] = q;
-        z[k] = s, z[k + 1] = kFar;
-    }
-    k = 0;
-    for (int q = 0; q < n; ++q) {
-        while (z[k + 1] < q) ++k;
-        const int p = v[k];
-        d[q] = double(q - p) * (q - p) + f[p];
-        arg[q] = p;
-    }
+Int4 loadInt4(const int32_t* p) {
+    Int4 v;
+    std::memcpy(&v, p, sizeof v);
+    return v;
 }
 
-// For every pixel of a w x h grid, the nearest pixel for which `source` holds (its index; -1 when there is none).
-void nearest(const std::vector<float>& alpha, int w, int h, bool inside, std::vector<int>& at) {
-    constexpr double kBig = 1e18;
-    auto source = [&](size_t i) { return inside ? alpha[i] < kFull : alpha[i] > kNone; };
-    std::vector<double> g(size_t(w) * size_t(h));
-    std::vector<int> row(size_t(w) * size_t(h));
+// For every pixel of a w x h grid that is not a source itself, the nearest pixel that is one (its index): the leftmost
+// of several as near, and of those the uppermost. -1 where there is none nearer than `within`. The sources are the
+// pixels less than full (`inside`), or those with anything in them.
+PixelVector<int32_t> nearest(const PixelVector<float>& alpha, int w, int h, bool inside, double within) {
+    // Down and up every column first: the row of the nearest source in it. A column without one has a row far off.
+    constexpr int kNowhere = 1 << 29;
+    PixelVector<int32_t> row(alpha.size());
     parallelRows(w, [&](int x0, int x1) {
-        const size_t n = size_t(h);
-        std::vector<double> f(n), d(n), z(n + 1);
-        std::vector<int> arg(n), v(n);
-        for (int x = x0; x < x1; ++x) {
-            for (int y = 0; y < h; ++y) f[size_t(y)] = source(size_t(y) * size_t(w) + size_t(x)) ? 0.0 : kBig;
-            nearestOnLine(f.data(), h, d.data(), arg.data(), v.data(), z.data());
-            for (int y = 0; y < h; ++y) {
-                g[size_t(y) * size_t(w) + size_t(x)] = d[size_t(y)];
-                row[size_t(y) * size_t(w) + size_t(x)] = arg[size_t(y)];
+        std::vector<int32_t> last(size_t(x1 - x0), -kNowhere);  // (the row of the last source met, in each column)
+        for (int y = 0; y < h; ++y) {
+            const float* a = alpha.data() + size_t(y) * size_t(w) + x0;
+            int32_t* to = row.data() + size_t(y) * size_t(w) + x0;
+            const Int4 here = {y, y, y, y};
+            size_t x = 0;
+            for (; x + 4 <= last.size(); x += 4) {
+                const Float4 v = load4(a + x);
+                const Int4 best = (inside ? v < all4(kFull) : v > all4(kNone)) ? here : loadInt4(&last[x]);
+                store4(&last[x], best), store4(to + x, best);
+            }
+            for (; x < last.size(); ++x) to[x] = last[x] = (inside ? a[x] < kFull : a[x] > kNone) ? y : last[x];
+        }
+        std::fill(last.begin(), last.end(), kNowhere);
+        for (int y = h - 1; y >= 0; --y) {
+            int32_t* to = row.data() + size_t(y) * size_t(w) + x0;
+            const Int4 here = {y, y, y, y};
+            size_t x = 0;
+            for (; x + 4 <= last.size(); x += 4) {
+                const Int4 above = loadInt4(to + x), below = above == here ? here : loadInt4(&last[x]);
+                store4(&last[x], below), store4(to + x, below - here < here - above ? below : above);
+            }
+            for (; x < last.size(); ++x) {
+                const int above = to[x], below = last[x] = above == y ? y : last[x];
+                to[x] = below - y < y - above ? below : above;
             }
         }
     });
-    at.assign(size_t(w) * size_t(h), -1);
+    // Then along every row: of its columns' nearest sources, the nearest (the lower envelope of parabolas). Those too
+    // far off are left out from the start, so a row far from every edge costs next to nothing.
+    const double limit = std::min(within * within, 1e17);  // (below what a column without a source comes to)
+    PixelVector<int32_t> at(alpha.size());
     parallelRows(h, [&](int y0, int y1) {
         const size_t n = size_t(w);
-        std::vector<double> d(n), z(n + 1);
-        std::vector<int> arg(n), v(n);
+        std::vector<double> f(n), z(n);  // (each parabola's height, and where it starts to be the lowest)
+        std::vector<int> v(n);           // (its column)
         for (int y = y0; y < y1; ++y) {
-            const size_t o = size_t(y) * size_t(w);
-            nearestOnLine(g.data() + o, w, d.data(), arg.data(), v.data(), z.data());
-            for (int x = 0; x < w; ++x) {
-                if (d[size_t(x)] >= kBig) continue;
-                const int sx = arg[size_t(x)], sy = row[o + size_t(sx)];
-                at[o + size_t(x)] = sy * w + sx;
+            const int32_t* from = row.data() + size_t(y) * n;
+            int32_t* to = at.data() + size_t(y) * n;
+            size_t count = 0;
+            for (int q = 0; q < w; ++q) {
+                const double fq = double(from[q] - y) * (from[q] - y);
+                if (fq >= limit) continue;
+                // (a source between two others in its row is nobody's nearest)
+                if (from[q] == y && q > 0 && q < w - 1 && from[q - 1] == y && from[q + 1] == y) continue;
+                double s = -1e30;
+                while (count > 0) {
+                    const int p = v[count - 1];
+                    s = ((fq + double(q) * q) - (f[count - 1] + double(p) * p)) / (2.0 * q - 2.0 * p);
+                    if (s > z[count - 1]) break;  // (always so for the first, which starts further off than any crossing)
+                    --count;
+                }
+                f[count] = fq, z[count] = s, v[count] = q;
+                ++count;
+            }
+            if (count == 0) {
+                std::fill(to, to + n, -1);
+                continue;
+            }
+            size_t k = 0;
+            for (int q = 0; q < w; ++q) {
+                while (k + 1 < count && z[k + 1] < q) ++k;
+                const int p = v[k];
+                to[q] = double(q - p) * (q - p) + f[k] < limit ? from[p] * w + p : -1;
             }
         }
     });
+    return at;
 }
 
 // The signed distance on the frame with a ring of empty pixels round it (the frame's border is an edge), the ring
-// included: (width + 2) x (height + 2) values.
-std::vector<float> signedDistance(const Image& img, bool wantInside, bool wantOutside) {
+// included: (width + 2) x (height + 2) values. What lies further from the edge than `reach` may be given as 1e9 (or -1e9):
+// a bevel is level there, and most of a picture is.
+std::vector<float> signedDistance(const Image& img, bool wantInside, bool wantOutside,
+                                  double reach = std::numeric_limits<double>::infinity()) {
     const int w = img.width, h = img.height, pw = w + 2, ph = h + 2;
-    std::vector<float> alpha(size_t(pw) * size_t(ph), 0.0f);
-    for (int y = 0; y < h; ++y) {
-        const float* s = img.row(y);
-        float* a = alpha.data() + size_t(y + 1) * size_t(pw) + 1;
-        for (int x = 0; x < w; ++x) a[x] = std::clamp(s[x * 4 + 3], 0.0f, 1.0f);
-    }
-    std::vector<int> in, out;
-    if (wantInside) nearest(alpha, pw, ph, true, in);
-    if (wantOutside) nearest(alpha, pw, ph, false, out);
+    PixelVector<float> alpha(size_t(pw) * size_t(ph));
+    parallelRows(ph, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            float* a = alpha.data() + size_t(y) * size_t(pw);
+            a[0] = a[pw - 1] = 0;
+            if (y == 0 || y == ph - 1) std::fill(a, a + pw, 0.0f);
+            else
+                for (int x = 1; x <= w; ++x) a[x] = std::clamp(img.row(y - 1)[x * 4 - 1], 0.0f, 1.0f);
+        }
+    });
+    // (the edge runs through a pixel at most 0.5 across and 0.75 along from its centre, 0.902 together: a pixel whose
+    // nearest such pixel is `reach` + 1 away is further than `reach` from the edge)
+    PixelVector<int32_t> in, out;
+    if (wantInside) in = nearest(alpha, pw, ph, true, reach + 1);
+    if (wantOutside) out = nearest(alpha, pw, ph, false, reach + 1);
     auto al = [&](int x, int y) { return alpha[size_t(std::clamp(y, 0, ph - 1)) * size_t(pw) + size_t(std::clamp(x, 0, pw - 1))]; };
-    // How far pixel (x, y) is from the edge as it runs through pixel q, the nearest the edge touches: the edge lies in
-    // q as far across as q's alpha says, at right angles to the way the alpha climbs there, and is taken as straight
-    // for three quarters of a pixel either way (beyond that, round its end: a corner).
-    auto fromEdge = [&](int x, int y, int q) {
-        const int qx = q % pw, qy = q / pw;
-        const double a = al(qx, qy);
-        // (the way the alpha climbs: into the layer)
-        double nx = (al(qx + 1, qy - 1) + 2 * al(qx + 1, qy) + al(qx + 1, qy + 1)) - (al(qx - 1, qy - 1) + 2 * al(qx - 1, qy) + al(qx - 1, qy + 1));
-        double ny = (al(qx - 1, qy + 1) + 2 * al(qx, qy + 1) + al(qx + 1, qy + 1)) - (al(qx - 1, qy - 1) + 2 * al(qx, qy - 1) + al(qx + 1, qy - 1));
-        const double len = std::hypot(nx, ny), dx = x - qx, dy = y - qy;
-        if (len < 1e-9) return std::hypot(dx, dy) + std::fabs(a - 0.5);
-        nx /= len, ny /= len;
-        const double across = dx * nx + dy * ny + (a - 0.5), along = std::max(0.0, std::fabs(dx * ny - dy * nx) - 0.75);
-        return std::hypot(across, along);
+    // The edge as it runs through a pixel it touches, q: it lies in q as far across as q's alpha says, at right angles to
+    // the way the alpha climbs there (into the layer; `level` where it climbs no way at all).
+    struct Edge {
+        int q = -1;
+        bool level = false;
+        double nx = 0, ny = 0, across = 0;
+    };
+    auto edgeAt = [&](int qx, int qy) {
+        Edge e;
+        e.q = qy * pw + qx;
+        e.across = double(al(qx, qy)) - 0.5;
+        e.nx = (al(qx + 1, qy - 1) + 2 * al(qx + 1, qy) + al(qx + 1, qy + 1)) - (al(qx - 1, qy - 1) + 2 * al(qx - 1, qy) + al(qx - 1, qy + 1));
+        e.ny = (al(qx - 1, qy + 1) + 2 * al(qx, qy + 1) + al(qx + 1, qy + 1)) - (al(qx - 1, qy - 1) + 2 * al(qx, qy - 1) + al(qx + 1, qy - 1));
+        const double len = std::hypot(e.nx, e.ny);
+        e.level = len < 1e-9;
+        e.nx /= len, e.ny /= len;
+        return e;
+    };
+    // (pixels side by side have the same few edge pixels nearest: each band keeps the last it worked out, by their place)
+    constexpr int kKept = 16;
+    // How far pixel (x, y) is from the edge through (qx, qy), taken as straight for three quarters of a pixel either way
+    // (beyond that, round its end: a corner).
+    auto fromEdge = [&](int x, int y, int qx, int qy, std::vector<Edge>& kept) {
+        Edge& e = kept[size_t(qy % kKept * kKept + qx % kKept)];
+        if (e.q != qy * pw + qx) e = edgeAt(qx, qy);
+        const double dx = x - qx, dy = y - qy;
+        if (e.level) return std::hypot(dx, dy) + std::fabs(e.across);
+        const double across = dx * e.nx + dy * e.ny + e.across, along = std::fabs(dx * e.ny - dy * e.nx) - 0.75;
+        return along > 0 ? std::hypot(across, along) : std::fabs(across);
     };
     // The nearest pixel the edge touches is found on whole pixels, and the edge may pass closer through one beside it
     // (where it runs at a slant, or its pixel there is nearly empty or nearly full): the least over it and the pixels
     // round it that the edge crosses.
-    auto nearEdge = [&](int x, int y, int q) {
-        double best = fromEdge(x, y, q);
+    auto nearEdge = [&](int x, int y, int q, std::vector<Edge>& kept) {
         const int qx = q % pw, qy = q / pw;
+        double best = fromEdge(x, y, qx, qy, kept);
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
                 const int nx = qx + dx, ny = qy + dy;
                 if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= pw || ny >= ph) continue;
                 const float an = alpha[size_t(ny) * size_t(pw) + size_t(nx)];
-                if (an > kNone && an < kFull) best = std::min(best, fromEdge(x, y, ny * pw + nx));
+                if (an > kNone && an < kFull) best = std::min(best, fromEdge(x, y, nx, ny, kept));
             }
         return best;
     };
     std::vector<float> sd(size_t(pw) * size_t(ph));
     parallelRows(ph, [&](int y0, int y1) {
+        std::vector<Edge> kept(size_t(kKept * kKept));
         for (int y = y0; y < y1; ++y)
             for (int x = 0; x < pw; ++x) {
                 const size_t i = size_t(y) * size_t(pw) + size_t(x);
                 const float a = alpha[i];
                 float d;
-                if (a >= kFull) d = !wantInside ? 1e9f : in[i] < 0 ? 1e9f : float(nearEdge(x, y, in[i]));
-                else if (a <= kNone) d = !wantOutside ? -1e9f : out[i] < 0 ? -1e9f : -float(nearEdge(x, y, out[i]));
+                if (a >= kFull) d = !wantInside ? 1e9f : in[i] < 0 ? 1e9f : float(nearEdge(x, y, in[i], kept));
+                else if (a <= kNone) d = !wantOutside ? -1e9f : out[i] < 0 ? -1e9f : -float(nearEdge(x, y, out[i], kept));
                 else d = a - 0.5f;
                 sd[i] = d;
             }
     });
     return sd;
-}
-
-// A height field blurred (a Gaussian of `sigma` pixels, edges repeated).
-void soften(std::vector<float>& z, int w, int h, double sigma) {
-    if (sigma < 0.25) return;
-    const int r = std::max(1, int(std::ceil(sigma * 3)));
-    std::vector<float> k(size_t(r) * 2 + 1);
-    double sum = 0;
-    for (int i = -r; i <= r; ++i) sum += k[size_t(i + r)] = float(std::exp(-0.5 * i * i / (sigma * sigma)));
-    for (float& v : k) v = float(v / sum);
-    std::vector<float> tmp(z.size());
-    parallelRows(h, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y)
-            for (int x = 0; x < w; ++x) {
-                float acc = 0;
-                for (int i = -r; i <= r; ++i) acc += k[size_t(i + r)] * z[size_t(y) * size_t(w) + size_t(std::clamp(x + i, 0, w - 1))];
-                tmp[size_t(y) * size_t(w) + size_t(x)] = acc;
-            }
-    });
-    parallelRows(h, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y)
-            for (int x = 0; x < w; ++x) {
-                float acc = 0;
-                for (int i = -r; i <= r; ++i) acc += k[size_t(i + r)] * tmp[size_t(std::clamp(y + i, 0, h - 1)) * size_t(w) + size_t(x)];
-                z[size_t(y) * size_t(w) + size_t(x)] = acc;
-            }
-    });
 }
 
 // How much more (above 0) or less (below) light a height field's surface gets at a pixel than level ground does, each
@@ -190,6 +212,17 @@ struct Light {
         return float(std::clamp((-gx * ax - gy * ay) / std::sqrt(gx * gx + gy * gy + 1) * M_SQRT2, -1.0, 1.0));
     }
 };
+
+// Whether the surface is level at four of the frame's pixels from (x, y): the light changes nothing there, as in most of
+// a picture.
+bool level4(const std::vector<float>& z, int w, int x, int y) {
+    const size_t pw = size_t(w) + 2;
+    const float* at = z.data() + size_t(y + 1) * pw + size_t(x + 1);
+    const Int4 off = (load4(at + 1) != load4(at - 1)) | (load4(at + pw) != load4(at - pw));
+    int64_t half[2];
+    std::memcpy(half, &off, sizeof half);
+    return (half[0] | half[1]) == 0;
+}
 
 float blendChannel(int mode, float base, float over) {
     switch (mode) {
@@ -223,9 +256,12 @@ std::vector<float> edgeBevelSurface(const Effect& e, FrameTime t, const Image& i
     const float strength = float(std::clamp(e.p("strength", t, 40) / 100, 0.0, 1.0));
     if (height <= 0 || strength <= 0) return {};
     // The chamfer: it climbs from the edge to `height` over `thickness`, and is level from there in.
-    std::vector<float> z = signedDistance(img, true, false);
+    std::vector<float> z = signedDistance(img, true, false, thickness);
     const float slope = float(height / thickness), top = float(height);
-    for (float& v : z) v = std::clamp(v * slope, 0.0f, top);
+    parallelRows(img.height + 2, [&](int y0, int y1) {
+        const size_t pw = size_t(img.width) + 2;
+        for (size_t i = size_t(y0) * pw; i < size_t(y1) * pw; ++i) z[i] = std::clamp(z[i] * slope, 0.0f, top);
+    });
     return z;
 }
 
@@ -242,6 +278,10 @@ void edgeBevel(const Effect& e, FrameTime t, Image& img, double pixelScale) {
         for (int y = y0; y < y1; ++y) {
             float* px = img.row(y);
             for (int x = 0; x < w; ++x, px += 4) {
+                if (x + 4 <= w && level4(z, w, x, y)) {
+                    x += 3, px += 12;
+                    continue;
+                }
                 if (px[3] <= 0) continue;
                 const float s = sun.lean(z, w, x, y, ax, ay);
                 if (s > 0) {
@@ -266,17 +306,23 @@ std::vector<float> layerBevelSurface(const Effect& e, FrameTime t, const Image& 
     if (hiOp <= 0 && shOp <= 0) return {};
     const int w = img.width, h = img.height;
     const bool outside = style != 0;  // (what it draws beyond the layer's edge)
-    std::vector<float> z = signedDistance(img, style != 1, outside);
+    std::vector<float> z = signedDistance(img, style != 1, outside, style < 2 ? size : size / 2);
     // The surface, in pixels of height: a climb from the edge inwards, a climb up to the edge from outside, one across
     // the edge, or a groove along it. Depth makes it steeper.
     const float sz = float(size), k = float(depth);
-    for (float& v : z) switch (style) {
-            case 0: v = std::clamp(v, 0.0f, sz) * k; break;
-            case 1: v = std::clamp(v + sz, 0.0f, sz) * k; break;
-            case 2: v = std::clamp(v + sz * 0.5f, 0.0f, sz) * k; break;
-            default: v = std::min(std::fabs(v), sz * 0.5f) * k; break;
+    parallelRows(h + 2, [&](int y0, int y1) {
+        for (size_t i = size_t(y0) * size_t(w + 2); i < size_t(y1) * size_t(w + 2); ++i) {
+            float& v = z[i];
+            switch (style) {
+                case 0: v = std::clamp(v, 0.0f, sz) * k; break;
+                case 1: v = std::clamp(v + sz, 0.0f, sz) * k; break;
+                case 2: v = std::clamp(v + sz * 0.5f, 0.0f, sz) * k; break;
+                default: v = std::min(std::fabs(v), sz * 0.5f) * k; break;
+            }
         }
-    soften(z, w + 2, h + 2, e.p("soften", t, 0) * pixelScale);
+    });
+    const double sigma = e.p("soften", t, 0) * pixelScale;
+    if (sigma >= 0.25) gaussianPlane(z, w + 2, h + 2, sigma);
     return z;
 }
 
@@ -296,6 +342,10 @@ void layerBevel(const Effect& e, FrameTime t, Image& img, double pixelScale) {
         for (int y = y0; y < y1; ++y) {
             float* px = img.row(y);
             for (int x = 0; x < w; ++x, px += 4) {
+                if (x + 4 <= w && level4(z, w, x, y)) {
+                    x += 3, px += 12;
+                    continue;
+                }
                 const float a = std::clamp(px[3], 0.0f, 1.0f);
                 if (a <= 0 && !outside) continue;
                 const float s = sun.shade(z, w, x, y);

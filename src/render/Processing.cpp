@@ -930,35 +930,27 @@ void dropShadow(const Effect& e, FrameTime t, Image& img, double pixelScale) {
     img = std::move(sh);
 }
 
-void boxBlurH(const Image& src, Image& dst, int r) {
-    int w = src.width;
-    parallelRows(src.height, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y) {
-            const float* s = src.row(y);
-            float* d = dst.row(y);
-            float acc[4] = {0, 0, 0, 0};
-            float norm = 1.0f / float(2 * r + 1);
-            for (int i = -r; i <= r; ++i) {
-                int xi = std::clamp(i, 0, w - 1);
-                for (int c = 0; c < 4; ++c) acc[c] += s[xi * 4 + c];
-            }
-            for (int x = 0; x < w; ++x) {
-                for (int c = 0; c < 4; ++c) d[x * 4 + c] = acc[c] * norm;
-                int xo = std::clamp(x - r, 0, w - 1), xn = std::clamp(x + r + 1, 0, w - 1);
-                for (int c = 0; c < 4; ++c) acc[c] += s[xn * 4 + c] - s[xo * 4 + c];
-            }
-        }
-    });
-}
+// Lines (rows or columns) of a picture that a blur takes side by side.
+constexpr int kBlurLines = 8;
 
-void transpose(const Image& src, Image& dst) {
-    dst.width = src.height;
-    dst.height = src.width;
-    dst.px.resize(src.px.size());
-    parallelRows(src.height, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y)
-            for (int x = 0; x < src.width; ++x) std::copy(src.at(x, y), src.at(x, y) + 4, dst.at(y, x));
-    });
+// One box pass of 2r + 1 pixels along `across` (up to kBlurLines) lines of `n` pixels held side by side, the edges
+// held: a running sum for each line, so its cost does not grow with r.
+void boxBlur(const float* in, float* out, int n, int across, int r) {
+    const size_t stride = size_t(across) * 4;
+    const Float4 norm = all4(1.0f / float(2 * r + 1));
+    Float4 acc[kBlurLines] = {};
+    auto at = [&](int i) { return in + size_t(std::clamp(i, 0, n - 1)) * stride; };
+    for (int i = -r; i <= r; ++i) {
+        const float* p = at(i);
+        for (int k = 0; k < across; ++k) acc[k] += load4(p + k * 4);
+    }
+    for (int i = 0; i < n; ++i, out += stride) {
+        const float *enters = at(i + r + 1), *leaves = at(i - r);
+        for (int k = 0; k < across; ++k) {
+            store4(out + k * 4, acc[k] * norm);
+            acc[k] += load4(enters + k * 4) - load4(leaves + k * 4);
+        }
+    }
 }
 
 }  // namespace
@@ -986,20 +978,31 @@ std::vector<int> gaussianBoxRadii(double radius) {
 void gaussianBlur(Image& img, double radius, bool horizontal, bool vertical) {
     if (radius < 0.5 || img.empty()) return;
     const std::vector<int> radii = gaussianBoxRadii(radius);
-    Image tmp(img.width, img.height);
-    auto passes = [&](Image& a) {
-        Image t2(a.width, a.height);
-        for (int r : radii) {
-            boxBlurH(a, t2, r);
-            std::swap(a.px, t2.px);
-        }
+    if (radii.empty()) return;
+    // A few lines at a time are copied out, given every pass while they stay in the processor's cache, and put back:
+    // columns read straight from the picture for each pass would fetch every row again for each.
+    auto along = [&](bool columns) {
+        const int n = columns ? img.height : img.width;
+        parallelRows(columns ? img.width : img.height, [&](int l0, int l1) {
+            PixelVector<float> from(size_t(n) * kBlurLines * 4), to(from.size());
+            for (int l = l0; l < l1; l += kBlurLines) {
+                const int across = std::min(kBlurLines, l1 - l);
+                auto pixel = [&](int i, int k) { return columns ? img.at(l + k, i) : img.at(i, l + k); };
+                float* p = from.data();
+                for (int i = 0; i < n; ++i)
+                    for (int k = 0; k < across; ++k, p += 4) store4(p, load4(pixel(i, k)));
+                for (int r : radii) {
+                    boxBlur(from.data(), to.data(), n, across, r);
+                    std::swap(from, to);
+                }
+                p = from.data();
+                for (int i = 0; i < n; ++i)
+                    for (int k = 0; k < across; ++k, p += 4) store4(pixel(i, k), load4(p));
+            }
+        });
     };
-    if (horizontal) passes(img);
-    if (vertical) {
-        transpose(img, tmp);
-        passes(tmp);
-        transpose(tmp, img);
-    }
+    if (horizontal) along(false);
+    if (vertical) along(true);
 }
 
 Effect autoColorCorrection(const Image& img, Id effectId) {
@@ -1181,24 +1184,29 @@ void edt1d(const double* f, double* d, int n, int* v, double* z) {
 }  // namespace
 
 std::vector<float> distanceTransform(const std::vector<uint8_t>& seed, int w, int h) {
-    std::vector<double> g(size_t(w) * size_t(h));
-    for (size_t i = 0; i < g.size(); ++i) g[i] = seed[i] ? 0.0 : kFar;
-    // Columns, then rows.
+    // Along each column, the nearest seed's distance is counted from the row above, then from the row below, whole rows at
+    // a time; along each row, the envelope of what the columns gave.
+    constexpr int kNone = 1 << 30;  // (no seed in the column)
+    PixelVector<int> away(size_t(w) * size_t(h));
     parallelRows(w, [&](int x0, int x1) {
-        std::vector<double> f(static_cast<size_t>(h)), d(static_cast<size_t>(h)), z(static_cast<size_t>(h) + 1);
-        std::vector<int> v(static_cast<size_t>(h));
-        for (int x = x0; x < x1; ++x) {
-            for (int y = 0; y < h; ++y) f[size_t(y)] = g[size_t(y) * size_t(w) + size_t(x)];
-            edt1d(f.data(), d.data(), h, v.data(), z.data());
-            for (int y = 0; y < h; ++y) g[size_t(y) * size_t(w) + size_t(x)] = d[size_t(y)];
+        for (int y = 0; y < h; ++y) {
+            int* row = away.data() + size_t(y) * size_t(w);
+            const uint8_t* seeds = seed.data() + size_t(y) * size_t(w);
+            for (int x = x0; x < x1; ++x) row[x] = seeds[x] ? 0 : y > 0 ? std::min(row[x - w] + 1, kNone) : kNone;
+        }
+        for (int y = h - 2; y >= 0; --y) {
+            int* row = away.data() + size_t(y) * size_t(w);
+            for (int x = x0; x < x1; ++x) row[x] = std::min(row[x], row[x + w] + 1);
         }
     });
-    std::vector<float> out(g.size());
+    std::vector<float> out(away.size());
     parallelRows(h, [&](int y0, int y1) {
-        std::vector<double> d(static_cast<size_t>(w)), z(static_cast<size_t>(w) + 1);
+        std::vector<double> f(static_cast<size_t>(w)), d(static_cast<size_t>(w)), z(static_cast<size_t>(w) + 1);
         std::vector<int> v(static_cast<size_t>(w));
         for (int y = y0; y < y1; ++y) {
-            edt1d(&g[size_t(y) * size_t(w)], d.data(), w, v.data(), z.data());
+            const int* column = away.data() + size_t(y) * size_t(w);
+            for (int x = 0; x < w; ++x) f[size_t(x)] = column[x] >= kNone ? kFar : double(column[x]) * column[x];
+            edt1d(f.data(), d.data(), w, v.data(), z.data());
             for (int x = 0; x < w; ++x) out[size_t(y) * size_t(w) + size_t(x)] = float(d[size_t(x)] >= kFar ? 1e15 : std::sqrt(d[size_t(x)]));
         }
     });
@@ -3341,13 +3349,20 @@ int blendModeIndex(const std::string& mode) { return modeIndex(mode); }
 float blendModeChannel(int mode, float backdrop, float source) { return blendChannel(mode, backdrop, source); }
 
 void blendOnto(Image& dst, const Image& src, const std::string& mode, float opacity) {
-    if (src.width != dst.width || src.height != dst.height || opacity <= 0) return;
-    int m = modeIndex(mode);
-    parallelRows(dst.height, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y) {
-            float* d = dst.row(y);
-            const float* s = src.row(y);
-            for (int x = 0; x < dst.width; ++x, d += 4, s += 4) {
+    if (src.width != dst.width || src.height != dst.height) return;
+    blendPartOnto(dst, src, 0, 0, mode, opacity);
+}
+
+void blendPartOnto(Image& dst, const Image& part, int left, int top, const std::string& mode, float opacity) {
+    const int x0 = std::max(0, left), x1 = std::min(dst.width, left + part.width);
+    const int first = std::max(0, top), rows = std::min(dst.height, top + part.height) - first;
+    if (part.empty() || x1 <= x0 || rows <= 0 || opacity <= 0) return;
+    const int m = modeIndex(mode);
+    parallelRows(rows, [&](int r0, int r1) {
+        for (int y = first + r0; y < first + r1; ++y) {
+            float* d = dst.row(y) + size_t(x0) * 4;
+            const float* s = part.row(y - top) + size_t(x0 - left) * 4;
+            for (int x = x0; x < x1; ++x, d += 4, s += 4) {
                 float as = s[3] * opacity;
                 if (as <= 0) continue;
                 if (m == 0) {

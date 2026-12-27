@@ -4,6 +4,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 
@@ -11,6 +12,7 @@
 #include "audio/RoomResponse.h"
 #include "core/MaskPath.h"
 #include "core/Numbers.h"
+#include "media/Double2.h"
 #include "media/Sample4.h"
 
 namespace montage::sfx {
@@ -61,6 +63,7 @@ void remap(Image& img, Edge edge, F from) {
 }
 
 float lumaOf(const float* p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; }
+Float4 lumaOf(Float4 r, Float4 g, Float4 b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; }
 
 uint32_t hash(uint32_t x) {
     x ^= x >> 16;
@@ -346,6 +349,69 @@ void duotone(const Effect& e, FrameTime t, Image& img) {
     });
 }
 
+namespace {
+
+// One row of a picture, sampled along it for four neighbouring pixels at once, as sample4 at the row's middle does for
+// one: a plane to each channel, its end pixels held on past both ends.
+struct HeldRow {
+    static constexpr int kPast = 5;  // (what four neighbours that start there read)
+    int width;
+    size_t stride;
+    std::vector<float> planes;
+    bool opaque = false;
+
+    explicit HeldRow(int w) : width(w), stride(size_t(w) + 2 * kPast + 3), planes(stride * 4) {}
+    float* plane(int c) { return planes.data() + stride * size_t(c) + kPast; }
+    const float* plane(int c) const { return planes.data() + stride * size_t(c) + kPast; }
+
+    void take(const Image& img, int y) {
+        // At its rows' middles between4 takes none of the row below, unless something infinite is there: so here.
+        const float *p = img.row(y), *below = img.row(std::min(y + 1, img.height - 1));
+        auto pixel = [&](size_t i) { return load4(p + i) + (load4(below + i) - load4(p + i)) * 0.0f; };
+        float *r = plane(0), *g = plane(1), *b = plane(2), *a = plane(3);
+        Int4 solid = Int4{-1, -1, -1, -1};
+        for (int x = 0; x < width; x += 4) {
+            Float4 v[4];
+            for (int i = 0; i < 4; ++i) v[i] = pixel(size_t(std::min(x + i, width - 1)) * 4);
+            const Pixels4 four = transposed({v[0], v[1], v[2], v[3]});
+            store4(r + x, four.r), store4(g + x, four.g), store4(b + x, four.b), store4(a + x, four.a);
+            solid &= four.a == 1.0f;
+        }
+        opaque = solid[0] && solid[1] && solid[2] && solid[3];
+        for (int c = 0; c < 4; ++c) std::fill_n(plane(c) - kPast, kPast, plane(c)[0]), std::fill_n(plane(c) + width, kPast, plane(c)[width - 1]);
+    }
+
+    // Where four neighbours read: the pixel before each, and how far on from it to the next.
+    struct Spots {
+        int before[4];
+        bool inOrder;
+        Float4 along;
+    };
+    Spots spots(Double2 x01, Double2 x23) const {
+        const int first = floorToInt(x01[0]);
+        const Double2 f01 = x01 - Double2{double(first), first + 1.0}, f23 = x23 - Double2{first + 2.0, first + 3.0};
+        const auto in = (f01 >= 0.0) & (f01 < 1.0) & (f23 >= 0.0) & (f23 < 1.0);
+        if (in[0] && in[1]) return {{std::clamp(first, -kPast, width)}, true, Float4{float(f01[0]), float(f01[1]), float(f23[0]), float(f23[1])}};
+        // Rounding has taken one over a pixel's edge.
+        Spots s{{}, false, {}};
+        for (int i = 0; i < 4; ++i) {
+            const double x = i < 2 ? x01[i] : x23[i - 2];
+            const int before = floorToInt(x);
+            s.before[i] = std::clamp(before, -kPast, width), s.along[i] = float(x - before);
+        }
+        return s;
+    }
+    Float4 at(int c, const Spots& s) const {
+        const float *p = plane(c) + s.before[0], *q = plane(c);
+        const Float4 a = s.inOrder ? load4(p) : Float4{*p, q[s.before[1]], q[s.before[2]], q[s.before[3]]};
+        const Float4 b = s.inOrder ? load4(p + 1) : Float4{p[1], q[s.before[1] + 1], q[s.before[2] + 1], q[s.before[3] + 1]};
+        return a + (b - a) * s.along;
+    }
+    Float4 luma(const Spots& s) const { return lumaOf(at(0, s), at(1, s), at(2, s)); }
+};
+
+}  // namespace
+
 bool vhsSetup(const Effect& e, FrameTime t, int W, int H, double pixelScale, VhsSetup& out) {
     const float amount = float(std::clamp(e.p("amount", t, 100) / 100, 0.0, 1.0));
     if (amount <= 0 || W <= 0 || H <= 0) return false;
@@ -380,50 +446,75 @@ void vhs(const Effect& e, FrameTime t, Image& img, double pixelScale) {
     const int W = img.width, H = img.height;
     const Image src = img;
     const uint32_t seed = setup.seed;
-    const std::vector<double>& shift = setup.shift;
-    const std::vector<float>& torn = setup.torn;
     // Tape's narrow bandwidth: soft brightness, and colour smeared and lagging behind it.
     const double soft = 1.2 * pixelScale * amount;
+    const int taps = std::max(1, int(std::ceil(bleed)));
+    std::vector<double> lag;
+    for (int k = 0; k <= 2 * taps; ++k) lag.push_back(bleed * double(k) / taps);
+    const int streak = std::max(1, int(3 * pixelScale));
+    const float sat = 1 - 0.2f * amount;
     parallelRows(H, [&](int y0, int y1) {
-        for (int y = y0; y < y1; ++y)
-            for (int x = 0; x < W; ++x) {
-                float* p = img.at(x, y);
-                const double sx = x + 0.5 - shift[size_t(y)];
-                float here[4], l0[4], l1[4];
-                sample(src, sx, y + 0.5, here, Edge::Clamp);
-                const float a = here[3];
-                if (a <= 0) {
-                    std::copy_n(here, 4, p);
-                    continue;
-                }
-                sample(src, sx - soft, y + 0.5, l0, Edge::Clamp);
-                sample(src, sx + soft, y + 0.5, l1, Edge::Clamp);
-                float l = (lumaOf(here) * 2 + lumaOf(l0) + lumaOf(l1)) / 4 / a;
-                float cb = 0, cr = 0, wsum = 0;
-                const int taps = std::max(1, int(std::ceil(bleed)));
-                for (int k = 0; k <= 2 * taps; ++k) {
-                    float q[4];
-                    sample(src, sx - bleed * double(k) / taps, y + 0.5, q, Edge::Clamp);
-                    const float qa = q[3] > 0 ? q[3] : 1, ql = lumaOf(q) / qa;
-                    cb += q[2] / qa - ql, cr += q[0] / qa - ql, wsum += 1;
-                }
-                cb /= wsum, cr /= wsum;
-                // Streaky noise (a few pixels long), stronger where the tracking is bad.
-                const uint32_t h = hash(seed ^ (uint32_t(y) * 2246822519U + uint32_t(x / std::max(1, int(3 * pixelScale)))));
+        HeldRow row(W);
+        // The noise at each pixel, and the least brightness a dropout there leaves it.
+        std::vector<float> grain(size_t(W) + 3, 0.0f), least(size_t(W) + 3, 0.0f);
+        for (int y = y0; y < y1; ++y) {
+            row.take(src, y);
+            const float torn = setup.torn[size_t(y)];
+            // Streaky noise (a few pixels long), stronger where the tracking is bad.
+            for (int x = 0; x < W; x += streak) {
+                const uint32_t h = hash(seed ^ (uint32_t(y) * 2246822519U + uint32_t(x / streak)));
                 const float n = float(h & 0xffff) / 65535.0f - 0.5f;
-                l += n * noise * (0.35f + torn[size_t(y)] * 1.5f);
-                if (torn[size_t(y)] > 0.3f && (h >> 16) % 7 == 0) l = std::max(l, 0.85f);  // dropouts
-                // Lifted blacks, a little less contrast and colour.
-                l = 0.04f * amount + l * (1 - 0.1f * amount);
-                const float row = setup.line[size_t(y)];
-                const float sat = 1 - 0.2f * amount;
-                const float r = l + cr * sat, b = l + cb * sat;
-                const float g = (l - 0.2126f * r - 0.0722f * b) / 0.7152f;
-                p[0] = std::max(0.0f, r * row) * a;
-                p[1] = std::max(0.0f, g * row) * a;
-                p[2] = std::max(0.0f, b * row) * a;
-                p[3] = a;
+                const bool dropout = torn > 0.3f && (h >> 16) % 7 == 0;
+                const int end = std::min(W, x + streak);
+                std::fill(grain.begin() + x, grain.begin() + end, n * noise * (0.35f + torn * 1.5f));
+                std::fill(least.begin() + x, least.begin() + end, dropout ? 0.85f : -std::numeric_limits<float>::infinity());
             }
+            // Four pixels at once (those past the row's end are worked out and not kept).
+            const Double2 shift = all2(setup.shift[size_t(y)]), half = all2(0.5);
+            const Float4 line = all4(setup.line[size_t(y)]), zero = all4(0);
+            for (int x = 0; x < W; x += 4) {
+                const Double2 s01 = Double2{x + 0.5, x + 1.5} - shift, s23 = Double2{x + 2.5, x + 3.5} - shift;
+                auto spots = [&](Double2 back) { return row.spots(s01 - back - half, s23 - back - half); };
+                const HeldRow::Spots here = spots(all2(0));
+                const Float4 a = row.at(3, here);
+                const Int4 clear = a <= zero;
+                const int n = std::min(4, W - x);
+                float* p = img.at(x, y);
+                if (!(clear[0] && clear[1] && clear[2] && clear[3])) {
+                    Float4 l = (row.luma(here) * 2 + row.luma(spots(all2(soft))) + row.luma(spots(all2(-soft)))) / 4 / a;
+                    Float4 cb = zero, cr = zero;
+                    for (const double back : lag) {
+                        const HeldRow::Spots q = spots(all2(back));
+                        Float4 r = row.at(0, q), g = row.at(1, q), b = row.at(2, q), ql = lumaOf(r, g, b);
+                        if (!row.opaque) {
+                            Float4 qa = row.at(3, q);
+                            qa = qa > zero ? qa : all4(1);
+                            ql = ql / qa, r = r / qa, b = b / qa;
+                        }
+                        cb += b - ql, cr += r - ql;
+                    }
+                    cb = cb / float(lag.size()), cr = cr / float(lag.size());
+                    l += load4(&grain[size_t(x)]);
+                    const Float4 floor = load4(&least[size_t(x)]);
+                    l = l < floor ? floor : l;
+                    // Lifted blacks, a little less contrast and colour.
+                    l = 0.04f * amount + l * (1 - 0.1f * amount);
+                    Pixels4 out;
+                    out.r = l + cr * sat, out.b = l + cb * sat;
+                    out.g = (l - 0.2126f * out.r - 0.0722f * out.b) / 0.7152f;
+                    for (Float4* v : {&out.r, &out.g, &out.b}) {
+                        const Float4 lit = *v * line;
+                        *v = (zero < lit ? lit : zero) * a;
+                    }
+                    out.a = a;
+                    float four[16];
+                    storePixels4(four, out);
+                    std::copy_n(four, n * 4, p);
+                }
+                for (int i = 0; i < n; ++i)
+                    if (clear[i]) sample(src, x + i + 0.5 - setup.shift[size_t(y)], y + 0.5, p + i * 4, Edge::Clamp);
+            }
+        }
     });
 }
 

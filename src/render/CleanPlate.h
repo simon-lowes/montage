@@ -12,13 +12,6 @@ namespace montage {
 
 struct ColorSpace;
 
-// Fills the holes in `v` (`channels` values a pixel, 1 to 4, w x h) where `known` is zero: pulled down a pyramid of
-// half-size levels (the mean of the known values below each cell) and pushed back up, each level's unknown cells
-// then relaxed towards the mean of their neighbours `sweeps` times (an eighth of that on the finest level, a quarter
-// on the next): a smooth, harmonic fill, so a straight ramp across a hole comes back straight. False, with `v`
-// unchanged, when nothing is known.
-bool fillHoles(std::vector<float>& v, int channels, const std::vector<uint8_t>& known, int w, int h, int sweeps);
-
 // How a clean plate is made from the footage (the parameters plate_* of the Keyer and of Clean Plate): the pixels
 // whose screen colour dominates by at least `threshold` of the screen's own (`key`) are screen, shrunk by `erode` px
 // so edges mixed with the subject are left out; over `frames` frames `spacing` apart (this one in the middle, the

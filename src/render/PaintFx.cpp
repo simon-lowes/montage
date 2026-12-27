@@ -1,5 +1,7 @@
 #include "PaintFx.h"
 
+#include "media/Double2.h"
+#include "media/Sample4.h"
 #include "render/Compositor.h"
 #include "render/Deconvolve.h"
 #include "render/Processing.h"
@@ -7,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 namespace montage {
@@ -100,8 +103,22 @@ struct Bounds {
 void sampleAt(const Image& img, const Bounds& b, double x, double y, DisplaceEdge edge, bool bicubic, float out[4]) {
     x -= 0.5;
     y -= 0.5;
-    const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+    const int x0 = floorToInt(x), y0 = floorToInt(y);
     const double fx = x - x0, fy = y - y0;
+    if (!bicubic && x0 >= b.x0 && x0 < b.x1 - 1 && y0 >= b.y0 && y0 < b.y1 - 1) {
+        // (all four within the picture, as nearly always: two channels at once, and no edge to ask about)
+        Double2 rg = all2(0), ba = all2(0);
+        auto add = [&](const float* p, double w) {
+            if (w != 0) rg += all2(w) * load2(p), ba += all2(w) * load2(p + 2);
+        };
+        const float *upper = img.at(x0, y0), *lower = img.at(x0, y0 + 1);
+        add(upper, (1 - fx) * (1 - fy));
+        add(upper + 4, fx * (1 - fy));
+        add(lower, (1 - fx) * fy);
+        add(lower + 4, fx * fy);
+        out[0] = float(rg[0]), out[1] = float(rg[1]), out[2] = float(ba[0]), out[3] = float(ba[1]);
+        return;
+    }
     double acc[4] = {0, 0, 0, 0};
     auto pixel = [&](int xi, int yi) -> const float* {
         const int X = edgeIndex(xi, b.x0, b.x1, edge), Y = edgeIndex(yi, b.y0, b.y1, edge);
@@ -175,7 +192,7 @@ float channelOf(const float* p, DisplaceChannel ch) {
 // gradient) and the anisotropy (0 where there is no direction, towards 1 along a clean edge), from the structure
 // tensor of its luma (Sobel), smoothed by a Gaussian of `sigma`.
 struct Flow {
-    std::vector<float> tx, ty, anisotropy;
+    std::vector<float> tangent, anisotropy;  // (the tangent across and down, one after the other)
 };
 Flow structureFlow(const Image& img, double sigma) {
     const int W = img.width, H = img.height;
@@ -198,9 +215,8 @@ Flow structureFlow(const Image& img, double sigma) {
     });
     gaussian(tensor, W, H, 3, sigma);
     Flow f;
-    f.tx.resize(size_t(W) * size_t(H));
-    f.ty.resize(f.tx.size());
-    f.anisotropy.resize(f.tx.size());
+    f.tangent.resize(size_t(W) * size_t(H) * 2);
+    f.anisotropy.resize(size_t(W) * size_t(H));
     parallelRows(H, [&](int y0, int y1) {
         for (int y = y0; y < y1; ++y)
             for (int x = 0; x < W; ++x) {
@@ -216,7 +232,7 @@ Flow structureFlow(const Image& img, double sigma) {
                     // (no direction, or an edge straight across: the tangent then runs down when it is vertical)
                     tx = E >= G && E > 0 ? 0 : 1, ty = E >= G && E > 0 ? 1 : 0;
                 }
-                f.tx[i] = float(tx), f.ty[i] = float(ty);
+                f.tangent[i * 2] = float(tx), f.tangent[i * 2 + 1] = float(ty);
                 f.anisotropy[i] = l1 + l2 > 1e-12 ? float((l1 - l2) / (l1 + l2)) : 0.0f;
             }
     });
@@ -363,6 +379,50 @@ GaussianPlan gaussianPlan(double sigma) {
     return plan;
 }
 
+namespace {
+
+// One pixel's brush as anisotropicKuwahara works it out: where its samples lie, their colours, and how much each counts
+// in the eight sectors, two of these at a time (0 and 1, 2 and 3, 4 and 5, 6 and 7).
+struct Brush {
+    // (up to kKuwaharaSamples along the radius, twice that along the structure, and one for rounding, each way)
+    static constexpr int kAcross = 2 * (int(2 * kKuwaharaSamples) + 1) + 1, kMost = kAcross * kAcross;
+    struct Place {
+        Double2 at;   // in the ellipse's frame, scaled to the disc of radius 1/2
+        double fade;  // the Gaussian's there (until that is worked out, how far off it is, squared)
+        int across, down;
+    };
+    struct Sample {
+        Double2 channel[4], square[3];  // (each value twice, once for each of two sectors)
+    };
+    struct Sums {
+        Double2 channel[4], square[3], weight;
+    };
+    Place places[kMost / 2 + 1];
+    Sample samples[kMost];
+    Double2 weights[4][kMost];
+};
+
+// The brush's `count` samples added up for each sector: their colours, these squared (kSquares: the squares are given, of
+// a picture averaged over boxes) and their weights. (Every sector is added to, those a sample has no weight in nothing:
+// quicker than asking of each.)
+template <bool kSquares>
+void addUp(const Brush& brush, int count, Brush::Sums out[4]) {
+    for (int pair = 0; pair < 4; ++pair) {
+        Double2 r = all2(0), g = r, b = r, a = r, weight = r, rr = r, gg = r, bb = r;
+        for (int n = 0; n < count; ++n) {
+            const Double2 w = brush.weights[pair][n];
+            const Brush::Sample& s = brush.samples[n];
+            const Double2 wr = w * s.channel[0], wg = w * s.channel[1], wb = w * s.channel[2];
+            r += wr, g += wg, b += wb, a += w * s.channel[3], weight += w;
+            if constexpr (kSquares) rr += w * s.square[0], gg += w * s.square[1], bb += w * s.square[2];
+            else rr += wr * s.channel[0], gg += wg * s.channel[1], bb += wb * s.channel[2];
+        }
+        out[pair] = {{r, g, b, a}, {rr, gg, bb}, weight};
+    }
+}
+
+}  // namespace
+
 bool anisotropicKuwahara(Image& img, const KuwaharaSettings& s, const std::atomic<bool>* cancel) {
     if (img.empty() || s.radius <= 0) return true;
     const int W = img.width, H = img.height;
@@ -390,8 +450,12 @@ bool anisotropicKuwahara(Image& img, const KuwaharaSettings& s, const std::atomi
         }
     }
     const float* P = step > 1 ? boxMean.data() : src.px.data();
+    const auto add = step > 1 ? addUp<true> : addUp<false>;
+    const Double2 rootHalf = all2(std::sqrt(0.5));
     std::atomic<bool> stopped{false};
     parallelRows(H, [&](int y0, int y1) {
+        const auto held = std::make_unique<Brush>();
+        Brush& brush = *held;
         for (int y = y0; y < y1; ++y) {
             if (cancel && cancel->load(std::memory_order_relaxed)) {
                 stopped = true;
@@ -402,57 +466,70 @@ bool anisotropicKuwahara(Image& img, const KuwaharaSettings& s, const std::atomi
                 const double A = flow.anisotropy[i];
                 const double a = s.radius * std::clamp((alpha + A) / alpha, 0.1, 2.0);
                 const double b = s.radius * std::clamp(alpha / (alpha + A), 0.1, 2.0);
-                const double c = flow.tx[i], sn = flow.ty[i];
-                const int maxX = int(std::sqrt(a * a * c * c + b * b * sn * sn)) / step * step;
-                const int maxY = int(std::sqrt(a * a * sn * sn + b * b * c * c)) / step * step;
-                double m[8][5] = {}, sq[8][3] = {};
-                for (int j = -maxY; j <= maxY; j += step)
-                    for (int k = -maxX; k <= maxX; k += step) {
-                        // The offset in the ellipse's frame, scaled to the disc of radius 1/2.
-                        double vx = (c * k + sn * j) * 0.5 / a, vy = (-sn * k + c * j) * 0.5 / b;
-                        const double d2 = vx * vx + vy * vy;
-                        if (d2 > 0.25) continue;
-                        const size_t at = size_t(std::clamp(y + j, 0, H - 1)) * size_t(W) + size_t(std::clamp(x + k, 0, W - 1));
-                        const float* p = P + at * 4;
-                        // Polynomial sector weights: four sectors on the axes, four between them.
-                        double w[8], n = 0;
-                        for (int half = 0; half < 2; ++half) {
-                            if (half) {
-                                const double rx = std::sqrt(0.5) * (vx - vy), ry = std::sqrt(0.5) * (vx + vy);
-                                vx = rx, vy = ry;
-                            }
-                            const double xx = 0.33 - 0.84 * vx * vx, yy = 0.33 - 0.84 * vy * vy;
-                            double z;
-                            z = std::max(0.0, vy + xx), n += w[half] = z * z;
-                            z = std::max(0.0, -vx + yy), n += w[2 + half] = z * z;
-                            z = std::max(0.0, -vy + xx), n += w[4 + half] = z * z;
-                            z = std::max(0.0, vx + yy), n += w[6 + half] = z * z;
-                        }
-                        if (n <= 0) continue;
-                        const double g = std::exp(-3.125 * d2) / n;
-                        for (int sct = 0; sct < 8; ++sct) {
-                            const double ws = w[sct] * g;
-                            if (ws == 0) continue;
-                            for (int ch = 0; ch < 4; ++ch) m[sct][ch] += ws * p[ch];
-                            if (step > 1)
-                                for (int ch = 0; ch < 3; ++ch) sq[sct][ch] += ws * boxSq[at * 3 + size_t(ch)];
-                            else
-                                for (int ch = 0; ch < 3; ++ch) sq[sct][ch] += ws * double(p[ch]) * p[ch];
-                            m[sct][4] += ws;
-                        }
+                const double c = flow.tangent[i * 2], sn = flow.tangent[i * 2 + 1];
+                const double reachX = std::sqrt(a * a * c * c + b * b * sn * sn), reachY = std::sqrt(a * a * sn * sn + b * b * c * c);
+                if (!(reachX >= 0 && reachY >= 0)) continue;  // (near what is not a number: left as it was)
+                const int maxX = int(reachX) / step * step, maxY = int(reachY) / step * step;
+                // The places within the ellipse, row by row, up to the pixel itself: the rest lie across from these, the
+                // last of all from the first.
+                int half = 0;
+                const Double2 turn = {c, -sn}, axes = {a, b};
+                for (int j = -maxY; j <= 0; j += step) {
+                    const Double2 down = {sn * j, c * j};
+                    for (int k = -maxX; k <= (j < 0 ? maxX : 0); k += step) {
+                        const Double2 v = (turn * all2(k) + down) * all2(0.5) / axes, vv = v * v;
+                        const double d2 = vv[0] + vv[1];
+                        brush.places[half] = {v, d2, k, j};
+                        half += !(d2 > 0.25);
                     }
+                }
+                const int count = 2 * half - 1;
+                for (int n = 0; n < half; ++n) brush.places[n].fade = std::exp(-3.125 * brush.places[n].fade);
+                for (int n = 0; n < half; ++n) {
+                    // Polynomial sector weights: four sectors on the axes and, side by side with them, the four between
+                    // (the place turned by an eighth).
+                    const Brush::Place& p = brush.places[n];
+                    const Double2 other = swapped2(p.at), between = rootHalf * firsts2(p.at - other, p.at + other);
+                    const Double2 vx = firsts2(p.at, between), vy = seconds2(p.at, between);
+                    const Double2 xx = all2(0.33) - all2(0.84) * vx * vx, yy = all2(0.33) - all2(0.84) * vy * vy;
+                    auto squared = [](Double2 z) { return z = all2(0) < z ? z : all2(0), z * z; };
+                    const Double2 w0 = squared(vy + xx), w2 = squared(yy - vx), w4 = squared(xx - vy), w6 = squared(vx + yy);
+                    // Across from here each sector has the weight that the one facing it has here. The eight added up,
+                    // here and there, each in the order of its own sectors (within the ellipse always more than 0):
+                    const Double2 on0 = firsts2(w0, w4), on2 = firsts2(w2, w6), by1 = seconds2(w0, w4), by3 = seconds2(w2, w6);
+                    const Double2 eight = on0 + on2 + swapped2(on0) + swapped2(on2) + by1 + by3 + swapped2(by1) + swapped2(by3);
+                    const Double2 scale = all2(p.fade) / eight, here = firsts2(scale, scale), there = seconds2(scale, scale);
+                    const int m = count - 1 - n;
+                    brush.weights[0][n] = w0 * here, brush.weights[1][n] = w2 * here, brush.weights[2][n] = w4 * here, brush.weights[3][n] = w6 * here;
+                    brush.weights[0][m] = w4 * there, brush.weights[1][m] = w6 * there, brush.weights[2][m] = w0 * there, brush.weights[3][m] = w2 * there;
+                }
+                auto take = [&](Brush::Sample& to, int across, int down) {
+                    const size_t at = size_t(std::clamp(y + down, 0, H - 1)) * size_t(W) + size_t(std::clamp(x + across, 0, W - 1));
+                    for (int ch = 0; ch < 4; ++ch) to.channel[ch] = all2(P[at * 4 + size_t(ch)]);
+                    if (step > 1)
+                        for (int ch = 0; ch < 3; ++ch) to.square[ch] = all2(boxSq[at * 3 + size_t(ch)]);
+                };
+                for (int n = 0; n < half; ++n) {
+                    const Brush::Place& p = brush.places[n];
+                    take(brush.samples[n], p.across, p.down);
+                    take(brush.samples[count - 1 - n], -p.across, -p.down);
+                }
+                Brush::Sums sums[4];
+                add(brush, count, sums);
                 double out[4] = {0, 0, 0, 0}, total = 0;
-                for (int sct = 0; sct < 8; ++sct) {
-                    const double ws = m[sct][4];
-                    if (ws <= 0) continue;
-                    double sigma2 = 0;
+                for (const Brush::Sums& of : sums) {
+                    Double2 sigma2 = all2(0);
                     for (int ch = 0; ch < 3; ++ch) {
-                        const double mean = m[sct][ch] / ws;
-                        sigma2 += std::fabs(sq[sct][ch] / ws - mean * mean);
+                        const Double2 mean = of.channel[ch] / of.weight;
+                        sigma2 += size2(of.square[ch] / of.weight - mean * mean);
                     }
-                    const double weight = 1 / (1 + std::pow(255 * sigma2, 0.5 * q));
-                    for (int ch = 0; ch < 4; ++ch) out[ch] += weight * m[sct][ch] / ws;
-                    total += weight;
+                    sigma2 *= all2(255);
+                    const Double2 weight = all2(1) / (all2(1) + Double2{std::pow(sigma2[0], 0.5 * q), std::pow(sigma2[1], 0.5 * q)});
+                    for (int ch = 0; ch < 4; ++ch) {
+                        const Double2 v = weight * of.channel[ch] / of.weight;
+                        out[ch] = out[ch] + v[0] + v[1];
+                    }
+                    total = total + weight[0] + weight[1];
                 }
                 if (total <= 0) continue;
                 float* d = img.at(x, y);
@@ -472,48 +549,68 @@ bool contourSmear(Image& img, const SmearSettings& s, const std::atomic<bool>* c
     const Image src = img;
     const int steps = std::max(1, int(std::lround(s.length)));
     const double sigma = std::max(0.5, s.length / 2);
+    std::vector<double> weights;  // (of each step along)
+    for (int k = 1; k <= steps; ++k) weights.push_back(std::exp(-0.5 * k * k / (sigma * sigma)));
     const Bounds whole{0, 0, W, H};
     auto tangent = [&](double x, double y, double& tx, double& ty) {
-        const int X = std::clamp(int(std::floor(x)), 0, W - 1), Y = std::clamp(int(std::floor(y)), 0, H - 1);
-        const size_t i = size_t(Y) * size_t(W) + size_t(X);
-        tx = flow.tx[i], ty = flow.ty[i];
+        const int X = std::clamp(floorToInt(x), 0, W - 1), Y = std::clamp(floorToInt(y), 0, H - 1);
+        const float* at = &flow.tangent[(size_t(Y) * size_t(W) + size_t(X)) * 2];
+        tx = at[0], ty = at[1];
     };
     std::atomic<bool> stopped{false};
+    struct Place {
+        double x, y;
+    };
+    struct Walk {
+        double x, y, lx, ly;  // (where it is, and which way it goes)
+        int steps = 0;        // (those within the picture)
+    };
     parallelRows(H, [&](int y0, int y1) {
+        std::vector<Place> places[2] = {std::vector<Place>(size_t(steps)), std::vector<Place>(size_t(steps))};
         for (int y = y0; y < y1; ++y) {
             if (cancel && cancel->load(std::memory_order_relaxed)) {
                 stopped = true;
                 return;
             }
             for (int x = 0; x < W; ++x) {
-                double acc[4] = {0, 0, 0, 0}, total = 0;
-                {
-                    const float* p = src.at(x, y);
-                    for (int c = 0; c < 4; ++c) acc[c] += p[c];
-                    total += 1;
+                const float* here = src.at(x, y);
+                Double2 rg = all2(0) + load2(here), ba = all2(0) + load2(here + 2);
+                double total = 1;
+                // Where the smear goes, both ways at once: a step waits for the one before it, and the processor takes
+                // the other way's meanwhile.
+                Walk ways[2];
+                for (Walk& way : ways) {
+                    way.x = x + 0.5, way.y = y + 0.5;
+                    tangent(way.x, way.y, way.lx, way.ly);
                 }
-                for (int dir = -1; dir <= 1; dir += 2) {
-                    double px = x + 0.5, py = y + 0.5, lx = 0, ly = 0;
-                    tangent(px, py, lx, ly);
-                    lx *= dir, ly *= dir;
-                    for (int k = 1; k <= steps; ++k) {
+                ways[0].lx = -ways[0].lx, ways[0].ly = -ways[0].ly;
+                for (int k = 0; k < steps; ++k)
+                    for (int dir = 0; dir < 2; ++dir) {
+                        Walk& way = ways[dir];
+                        if (way.steps < k) continue;  // (it has left the picture)
                         // A step of a pixel along the flow, its direction kept from turning back (a tangent has no
                         // sign), at the midpoint's tangent.
                         double tx, ty;
-                        tangent(px + lx * 0.5, py + ly * 0.5, tx, ty);
-                        if (tx * lx + ty * ly < 0) tx = -tx, ty = -ty;
-                        px += tx, py += ty;
-                        lx = tx, ly = ty;
-                        if (px < 0 || py < 0 || px >= W || py >= H) break;
-                        const double w = std::exp(-0.5 * k * k / (sigma * sigma));
+                        tangent(way.x + way.lx * 0.5, way.y + way.ly * 0.5, tx, ty);
+                        if (tx * way.lx + ty * way.ly < 0) tx = -tx, ty = -ty;
+                        way.x += tx, way.y += ty;
+                        way.lx = tx, way.ly = ty;
+                        if (way.x < 0 || way.y < 0 || way.x >= W || way.y >= H) continue;
+                        places[dir][size_t(k)] = {way.x, way.y};
+                        ++way.steps;
+                    }
+                for (int dir = 0; dir < 2; ++dir)
+                    for (int k = 0; k < ways[dir].steps; ++k) {
+                        const Place& p = places[dir][size_t(k)];
+                        const double w = weights[size_t(k)];
                         float c[4];
-                        sampleAt(src, whole, px, py, DisplaceEdge::Clamp, false, c);
-                        for (int ch = 0; ch < 4; ++ch) acc[ch] += w * c[ch];
+                        sampleAt(src, whole, p.x, p.y, DisplaceEdge::Clamp, false, c);
+                        rg += all2(w) * load2(c), ba += all2(w) * load2(c + 2);
                         total += w;
                     }
-                }
                 float* d = img.at(x, y);
-                for (int ch = 0; ch < 4; ++ch) d[ch] = float(acc[ch] / total);
+                rg /= all2(total), ba /= all2(total);
+                d[0] = float(rg[0]), d[1] = float(rg[1]), d[2] = float(ba[0]), d[3] = float(ba[1]);
                 if (s.levels >= 2 && d[3] > 0) {
                     const float n = float(s.levels - 1);
                     for (int ch = 0; ch < 3; ++ch) {

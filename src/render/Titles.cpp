@@ -2139,23 +2139,36 @@ QImage paintScene(const Effect& g, double t, const TitleScene& s, int h, double 
     return qi;
 }
 
+// A whole scene's picture on the w x h frame, as last drawn where that is the same.
+std::shared_ptr<const DrawnTitle> drawnScene(const Effect& g, double t, const TitleScene& s, int w, int h, double scale) {
+    PaintedValues values;
+    for (size_t i = 0; i < values.size(); ++i) values[i] = g.pAt(kPainted[i], t, 1e300);  // (not set: a value no title has)
+    if (const std::shared_ptr<const DrawnTitle> was = drawnTitles().find(s, values, w, h, scale)) return was;
+    auto now = std::make_shared<DrawnTitle>();
+    now->scene = s, now->values = values, now->w = w, now->h = h, now->scale = scale;
+    now->scene.glyphs.clear();  // (not drawn from)
+    const QRect frame(0, 0, w, h);
+    now->picture = paintScene(g, t, s, h, scale, nullptr, frame);
+    now->at = drawnPart(now->picture);
+    // (only the part it reaches is kept, unless that is most of the frame)
+    if (qint64(now->at.width()) * now->at.height() < qint64(w) * h / 2) now->picture = now->at.isEmpty() ? QImage() : now->picture.copy(now->at);
+    else now->at = frame;
+    drawnTitles().keep(now);
+    return now;
+}
+
 Image drawScene(const Effect& g, double t, const TitleScene& s, int w, int h, double scale, const std::vector<char>* keep, QRect area) {
     area = area.intersected(QRect(0, 0, w, h));
     if (area.isEmpty() || s.hidden) return Image(std::max(0, area.width()), std::max(0, area.height()));
     if (keep || area != QRect(0, 0, w, h)) return onClearFrame(paintScene(g, t, s, h, scale, keep, area), QRect(QPoint(0, 0), area.size()), area.width(), area.height());
-    PaintedValues values;
-    for (size_t i = 0; i < values.size(); ++i) values[i] = g.pAt(kPainted[i], t, 1e300);  // (not set: a value no title has)
-    if (const std::shared_ptr<const DrawnTitle> was = drawnTitles().find(s, values, w, h, scale)) return onClearFrame(was->picture, was->at, w, h);
-    auto now = std::make_shared<DrawnTitle>();
-    now->scene = s, now->values = values, now->w = w, now->h = h, now->scale = scale;
-    now->scene.glyphs.clear();  // (not drawn from)
-    now->picture = paintScene(g, t, s, h, scale, nullptr, area);
-    now->at = drawnPart(now->picture);
-    // (only the part it reaches is kept, unless that is most of the frame)
-    if (qint64(now->at.width()) * now->at.height() < qint64(w) * h / 2) now->picture = now->at.isEmpty() ? QImage() : now->picture.copy(now->at);
-    else now->at = area;
-    drawnTitles().keep(now);
-    return onClearFrame(now->picture, now->at, w, h);
+    const std::shared_ptr<const DrawnTitle> drawn = drawnScene(g, t, s, w, h, scale);
+    return onClearFrame(drawn->picture, drawn->at, w, h);
+}
+
+// How long a letter is seen through the shutter, in frames (0: no motion blur).
+double shutterFrames(const Effect& g, FrameTime t) {
+    if (g.p("letter_blur", t) <= 0.5 || motionBlurOff()) return 0;
+    return std::clamp(g.p("letter_shutter", t, 180), 0.0, 720.0) / 360.0;
 }
 
 }  // namespace
@@ -2166,9 +2179,9 @@ long svgBentPoints() { return gSvgBent.load(); }
 
 Image renderTitle(const Effect& g, FrameTime t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path,
                   const TitleLayerFn& layer) {
-    const double shutter = std::clamp(g.p("letter_shutter", t, 180), 0.0, 720.0) / 360.0;
+    const double shutter = shutterFrames(g, t);
     const int n = std::clamp(int(std::lround(g.p("letter_samples", t, 16))), 2, 64);
-    if (g.p("letter_blur", t) <= 0.5 || shutter <= 0 || motionBlurOff()) return renderTitleAt(g, double(t), w, h, scale, duration, fps, path, layer);
+    if (shutter <= 0) return renderTitleAt(g, double(t), w, h, scale, duration, fps, path, layer);
     // (the frame's text laid out once for all its times: see FrameLayouts)
     FrameLayouts layouts;
     struct Scope {
@@ -2272,6 +2285,19 @@ Image renderTitleAt(const Effect& g, double t, int w, int h, double scale, Frame
     const TitleScene s = buildTitle(g, t, w, h, scale, duration, fps, path, layer);
     if (s.hidden) return Image(w, h);
     return drawScene(g, t, s, w, h, scale, nullptr, QRect(0, 0, w, h));
+}
+
+bool renderTitlePart(const Effect& g, FrameTime t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path,
+                     const TitleLayerFn& layer, PlacedPicture& out) {
+    if (shutterFrames(g, t) > 0) return false;
+    out = {};
+    const TitleScene s = buildTitle(g, double(t), w, h, scale, duration, fps, path, layer);
+    if (s.hidden || w <= 0 || h <= 0) return true;
+    const std::shared_ptr<const DrawnTitle> drawn = drawnScene(g, double(t), s, w, h, scale);
+    if (drawn->at.isEmpty()) return true;
+    out.x = drawn->at.x(), out.y = drawn->at.y();
+    out.picture = onClearFrame(drawn->picture, QRect(QPoint(0, 0), drawn->at.size()), drawn->at.width(), drawn->at.height());
+    return true;
 }
 
 std::vector<TitleCharOutline> titleCharOutlines(const Effect& g, double t, double px, double defaultSize, double lineSpacing,
