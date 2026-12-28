@@ -87,13 +87,34 @@ formulae=$(
       while read -r n; do find "$BREW"/Cellar/qt* -path '*/plugins/*' -name "$n" -print -quit; done
   } | sed "s|^$BREW/Cellar/||" | cut -d/ -f1,2 | sort -u
 )
-# A formula's source, resources and patches into Homebrew's downloads, each checked by its formula's SHA-256; else what
-# came instead is told. (With --retry: five times, half a minute in all.)
+# A formula's source, resources and patches into Homebrew's downloads, each checked by its formula's SHA-256. (With
+# --retry: five times, half a minute in all.)
 fetch_source() {
   brew fetch --build-from-source --retry "$@" > /dev/null && return
-  got=$(brew --cache --build-from-source "${!#}" 2> /dev/null || true)
-  [ ! -f "$got" ] || echo "Not the source of ${!#}: $(wc -c < "$got" | tr -d ' ') bytes, $(file -bL "$got" | cut -c1-120)"
-  return 1
+  from_tag "${!#}"
+}
+# from_tag <formula>: a source its server did not give. GitLab makes a release's archive from its tag when asked, and
+# code.videolan.org gave GitHub's Macs the same other file for hours (28 Dec, librist) while it let them clone: so the
+# same archive is made here, and kept only if it is, byte for byte, the one the formula's SHA-256 names.
+from_tag() {
+  read -r url sum <<< "$(brew info --json=v2 "$1" | jq -r '.formulae[0].urls.stable | "\(.url) \(.checksum)"')"
+  echo "$1: its server gave another file than its source. Now it gives: $(curl -sSL --max-time 60 -o /dev/null -w '%{http_code}, %{content_type}, %{size_download} bytes' "$url" 2>&1)"
+  if [[ ! $url =~ ^(https://.+)/-/archive/([^/]+)/([^/]+)\.tar\.gz$ ]]; then return 1; fi
+  repo=${BASH_REMATCH[1]} tag=${BASH_REMATCH[2]} name=${BASH_REMATCH[3]}
+  # Resources and patches would be other files, of which nothing is known here.
+  formula=$(brew info --json=v2 "$1" | jq -r '.formulae[0] | "\(.tap_git_head)/\(.ruby_source_path)"') || return 1
+  formula=$(curl -fsSL --retry 8 --retry-all-errors --max-time 120 "https://raw.githubusercontent.com/Homebrew/homebrew-core/$formula") || return 1
+  if grep -qE '^ *(resource|patch)\b' <<< "$formula"; then echo "$1 has resources or patches too"; return 1; fi
+  made=$(mktemp -d)
+  # GNU's gzip, as the server's: macOS's own packs the same files into other bytes.
+  if git clone -q --bare --depth 1 --branch "$tag" "$repo.git" "$made/git" &&
+     git -C "$made/git" archive --format=tar --prefix="$name/" "$tag" | "$BREW/opt/gzip/bin/gzip" -n > "$made/$name.tar.gz" &&
+     echo "$sum  $made/$name.tar.gz" | shasum -a 256 -c -; then
+    cp "$made/$name.tar.gz" "$SOURCES/" && rm -rf "$made" && echo "The source of $1 made from its tag $tag"
+  else
+    rm -rf "$made"
+    return 1
+  fi
 }
 # keep_source <formula> <version>: what is not copied from Homebrew's downloads below.
 keep_source() {
@@ -126,8 +147,8 @@ for fv in $formulae; do
     if fetch_source "$f"; then keep_source "$f" "${fv#*/}"; else later="$later $fv"; fi
   fi
 done
-# What a server did not give (librist's gave another file than its release for over a minute, 28 Dec) is asked for again
-# after the others, for a quarter of an hour: a release should not have to be built anew for it.
+# What a server did not give is asked for again after the others, for a quarter of an hour: a release should not have to
+# be built anew for it.
 for pause in 60 120 240 480; do
   [ -n "$later" ] || break
   echo "Asked for again in $pause s:$later"

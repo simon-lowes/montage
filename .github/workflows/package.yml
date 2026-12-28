@@ -59,8 +59,8 @@ jobs:
           fi
       - name: Install dependencies
         # Only the Qt modules Montage uses; the "qt" formula installs all of Qt.
-        # FFmpeg itself is built below, from the libraries it uses.
-        run: brew install qtbase qtmultimedia qtshadertools qttools qttranslations opencolorio lilv libraw openjpeg jpeg-xl libmysofa onnxruntime openssl@3 ninja pkgconf x264 libvpx svt-av1 dav1d opus lame srt librist gnutls
+        # FFmpeg itself is built below, from the libraries it uses. (gzip: GNU's, for package-macos.sh's sources.)
+        run: brew install gzip qtbase qtmultimedia qtshadertools qttools qttranslations opencolorio lilv libraw openjpeg jpeg-xl libmysofa onnxruntime openssl@3 ninja pkgconf x264 libvpx svt-av1 dav1d opus lame srt librist gnutls
       - name: FFmpeg's libraries (part of its cache key)
         id: ffdeps
         run: echo "versions=$(brew list --versions x264 libvpx svt-av1 dav1d opus lame openjpeg srt librist gnutls | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
