@@ -35354,6 +35354,14 @@ colorspaces:
             const bool viaHost = pair == QStringLiteral("relay host %1").arg(transport);
             const quint64 before = viaHost ? fake->fromPeers.load() : fake->sendIndications.load();
             const quint64 presented = quint64(tab.js("__montage.presented").toDouble());
+            // How many pictures reached Chrome whole: those it decoded. It paints fewer where it draws without a
+            // graphics card (18 of the 51 it decoded in two seconds, on a Mac).
+            auto chromeDecoded = [&] {
+                return quint64(tab.js("__montage.pc.getStats().then(r => { let n = 0; r.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video')"
+                                      " n += s.framesDecoded || 0; }); return n; })")
+                                   .toDouble());
+            };
+            const quint64 decodedBefore = chromeDecoded();
             // (for a failure, each way the pictures go, every quarter second: what Chrome showed, and Firefox
             // with it, what Montage encoded, what each bridge carried each way, and what the relay passed on; and
             // before and after, what Chrome's video received, decoded and asked for again)
@@ -35387,11 +35395,12 @@ colorspaces:
                                                                .arg(now.probes)
                                                                .arg(now.queueMoves);
             }
-            const quint64 shown = quint64(tab.js("__montage.presented").toDouble());
+            const quint64 decoded = chromeDecoded(), shown = quint64(tab.js("__montage.presented").toDouble());
             // (told beside the failure, whose message is cut short)
-            if (shown <= presented + 20)
-                for (const QString& line : trace) qInfo("Chrome showed too few: %s", qPrintable(line));
-            QVERIFY2(shown > presented + 20, qPrintable(QStringLiteral("%1 shown before, %2 after").arg(presented).arg(shown)));
+            if (decoded <= decodedBefore + 20 || shown <= presented)
+                for (const QString& line : trace) qInfo("Too few reached Chrome: %s", qPrintable(line));
+            QVERIFY2(decoded > decodedBefore + 20, qPrintable(QStringLiteral("%1 decoded before, %2 after").arg(decodedBefore).arg(decoded)));
+            QVERIFY2(shown > presented, qPrintable(QStringLiteral("%1 shown before, %2 after").arg(presented).arg(shown)));
             const quint64 carried = (viaHost ? fake->fromPeers.load() : fake->sendIndications.load()) - before;
             QVERIFY2(carried > 40, std::to_string(carried).c_str());
             // (those from the bridges' own addresses at the relay, the ones the browsers chose to send to: Chrome's own, from
