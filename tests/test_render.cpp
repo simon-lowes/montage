@@ -48337,6 +48337,7 @@ private slots:
         LiveOrigin origin;
         std::string err;
         QVERIFY2(origin.start(dir.path().toStdString(), 0, [](const std::string& rel) { return rel == "seg_7.m4s"; }, &err), err.c_str());
+        std::vector<std::unique_ptr<QTcpSocket>> idle;
         auto ask = [&](QTcpSocket& s, const QByteArray& path) {
             s.setReadBufferSize(1024);
             s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
@@ -48345,25 +48346,35 @@ private slots:
             s.write("GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n");
             return s.flush() || s.bytesToWrite() == 0;
         };
-        // What waits in the origin, once it has stopped rising (the largest seen over a second and a half).
+        // What waits in the origin, once it has stopped rising (the largest seen over a second and a half), from when it
+        // has taken all the clients there are and counted what waits for them. (It counts on a timer, which on Windows
+        // comes behind the clients' sockets: with 256 answers begun at once nothing was counted yet for that second and a
+        // half, and 0 was seen, 28 Dec.)
+        QString told;
         auto waiting = [&] {
             qint64 most = 0;
             QElapsedTimer t;
             t.start();
+            while (t.elapsed() < 10000 && (origin.connectionsKept() < int(idle.size()) || origin.bytesWaiting() == 0)) QTest::qWait(20);
+            told = QStringLiteral("%1 clients: %2 taken and counted after %3 ms, %4 failed (%5)")
+                       .arg(idle.size()).arg(origin.connectionsKept()).arg(t.elapsed()).arg(origin.connectionsFailed())
+                       .arg(QString::fromStdString(origin.lastConnectionError()));
+            t.restart();
             while (t.elapsed() < 1500) {
                 QTest::qWait(50);
                 most = std::max<qint64>(most, origin.bytesWaiting());
             }
+            told += QStringLiteral(", at most %1 bytes waiting").arg(most);
+            qInfo("Unread answers: %s", qPrintable(told));
             return most;
         };
         // Forty clients that take nothing of a 24 MB file: what waits for each is a piece of it.
-        std::vector<std::unique_ptr<QTcpSocket>> idle;
         for (int i = 0; i < 40; ++i) {
             idle.push_back(std::make_unique<QTcpSocket>());
             QVERIFY(ask(*idle.back(), "/big.mp4"));
         }
         const qint64 forFiles = waiting();
-        QVERIFY2(forFiles > 0 && forFiles <= 40 * ((256 << 10) + 4096), qPrintable(QString::number(forFiles)));
+        QVERIFY2(forFiles > 0 && forFiles <= 40 * ((256 << 10) + 4096), qPrintable(told));
         idle.clear();
         QTest::qWait(300);
         // 256 that ask for the segment being made and read nothing: the same, and the next client is answered.
@@ -48372,7 +48383,7 @@ private slots:
             QVERIFY(ask(*idle.back(), "/seg_7.m4s"));
         }
         const qint64 forSegments = waiting();
-        QVERIFY2(forSegments > 0 && forSegments <= 256 * ((256 << 10) + 4096), qPrintable(QString::number(forSegments)));
+        QVERIFY2(forSegments > 0 && forSegments <= 256 * ((256 << 10) + 4096), qPrintable(told));
         for (int i = 0; i < 3; ++i) {
             QTcpSocket s;
             s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));

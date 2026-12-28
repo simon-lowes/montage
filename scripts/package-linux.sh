@@ -318,7 +318,7 @@ for group in $groups; do
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ]; then
-        curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/onnxruntime-$ortversion.tar.gz" \
+        curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/onnxruntime-$ortversion.tar.gz" \
           "https://github.com/microsoft/onnxruntime/archive/refs/tags/v$ortversion.tar.gz"
       fi
       ;;
@@ -336,7 +336,7 @@ for group in $groups; do
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ] && [ ! -e "$SOURCES/$(basename "$url")" ]; then
-        curl -fsSL --retry 3 --max-time 1800 -o "$SOURCES/$(basename "$url")" "$url"
+        curl -fsSL --retry 8 --retry-all-errors --max-time 1800 -o "$SOURCES/$(basename "$url")" "$url"
       fi
       ;;
     icu)
@@ -347,14 +347,14 @@ lib = ctypes.CDLL(sys.argv[1]); v = (ctypes.c_uint8 * 4)()
 getattr(lib, "u_getVersion_" + sys.argv[2])(v); print("%d.%d" % (v[0], v[1]))' "$QT_LIBS/libicuuc.so.$major" "$major")
       tag="release-${icuversion/./-}"
       mkdir -p "$LIC/icu"
-      curl -fsSL --retry 3 --max-time 120 -o "$LIC/icu/LICENSE" "https://raw.githubusercontent.com/unicode-org/icu/$tag/LICENSE"
+      curl -fsSL --retry 8 --retry-all-errors --max-time 120 -o "$LIC/icu/LICENSE" "https://raw.githubusercontent.com/unicode-org/icu/$tag/LICENSE"
       {
         echo "icu $icuversion: Unicode-3.0 / ICU (icu/LICENSE), as Qt's binary release ships it"
         echo "  source: https://github.com/unicode-org/icu/releases/tag/$tag"
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ]; then
-        curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/icu4c-${icuversion/./_}-src.tgz" \
+        curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/icu4c-${icuversion/./_}-src.tgz" \
           "https://github.com/unicode-org/icu/releases/download/$tag/icu4c-${icuversion/./_}-src.tgz"
       fi
       ;;
@@ -402,9 +402,9 @@ if [ -n "${MONTAGE_APPIMAGE_RUNTIME:-}" ]; then
     echo "  $fusesource, $squashfusesource"
   } >> "$index"
   if [ -n "$SOURCES" ]; then
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/type2-runtime-$rtversion.tar.gz" "$rtsource"
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/fuse-3.15.0.tar.xz" "$fusesource"
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/squashfuse-0.5.2.tar.gz" "$squashfusesource"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/type2-runtime-$rtversion.tar.gz" "$rtsource"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/fuse-3.15.0.tar.xz" "$fusesource"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/squashfuse-0.5.2.tar.gz" "$squashfusesource"
   fi
 fi
 

@@ -127,7 +127,7 @@ for pkg in $(cut -d' ' -f1 "$owners" | sort -u); do
       echo "  source: $url (MSYS2 package $PKGPREFIX-abseil-cpp)"
       echo "  files: $files"
     } >> "$index"
-    [ -z "$SOURCES" ] || curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
+    [ -z "$SOURCES" ] || curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
     continue
   fi
   if [ "$pkg" = unknown ]; then
@@ -146,7 +146,7 @@ for pkg in $(cut -d' ' -f1 "$owners" | sort -u); do
     echo "  files: $files"
   } >> "$index"
   if [ -n "$SOURCES" ] && [ ! -e "$SOURCES/$(basename "$url")" ]; then
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
   fi
 done
 rm -f "$owners"

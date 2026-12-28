@@ -87,6 +87,31 @@ formulae=$(
       while read -r n; do find "$BREW"/Cellar/qt* -path '*/plugins/*' -name "$n" -print -quit; done
   } | sed "s|^$BREW/Cellar/||" | cut -d/ -f1,2 | sort -u
 )
+# A formula's source, resources and patches into Homebrew's downloads, each checked by its formula's SHA-256; else what
+# came instead is told. (With --retry: five times, half a minute in all.)
+fetch_source() {
+  brew fetch --build-from-source --retry "$@" > /dev/null && return
+  got=$(brew --cache --build-from-source "${!#}" 2> /dev/null || true)
+  [ ! -f "$got" ] || echo "Not the source of ${!#}: $(wc -c < "$got" | tr -d ' ') bytes, $(file -bL "$got" | cut -c1-120)"
+  return 1
+}
+# keep_source <formula> <version>: what is not copied from Homebrew's downloads below.
+keep_source() {
+  # The source archives, resources and patches it fetches are copied from the downloads; a formula whose source is a
+  # git or svn checkout (x264's) is cached as a directory instead.
+  c=$(brew --cache --build-from-source "$1")
+  [ ! -d "$c" ] || tar -C "$(dirname "$c")" -czf "$SOURCES/$1-$2.tar.gz" "$(basename "$c")"
+  # Its formula, as the fetch read it, or else from GitHub (`brew cat` reads only a tap on disk, and Homebrew on
+  # Apple Silicon has none).
+  rb=$(find -L "$(brew --cache)/api-source" -path '*/Formula/*' -name "$1.rb" 2> /dev/null | head -1 || true)
+  if [ -n "$rb" ]; then
+    cp "$rb" "$SOURCES/$1.rb"
+  else
+    at=$(brew info --json=v2 "$1" | jq -r '.formulae[0] | "\(.tap_git_head)/\(.ruby_source_path)"')
+    curl -fsSL --retry 8 --retry-all-errors --max-time 120 -o "$SOURCES/$1.rb" "https://raw.githubusercontent.com/Homebrew/homebrew-core/$at"
+  fi
+}
+later=""
 for fv in $formulae; do
   f=${fv%%/*}
   mkdir -p "$LIC/$f"
@@ -98,22 +123,22 @@ for fv in $formulae; do
     echo "  source: $(echo "$info" | jq -r '.formulae[0].urls.stable.url') (Homebrew formula $f)"
   } >> "$index"
   if [ -n "$SOURCES" ]; then
-    brew fetch --build-from-source --retry "$f" > /dev/null
-    # The source archives, resources and patches it fetches are copied below, from Homebrew's downloads; a formula
-    # whose source is a git or svn checkout (x264's) is cached as a directory instead.
-    c=$(brew --cache --build-from-source "$f")
-    [ ! -d "$c" ] || tar -C "$(dirname "$c")" -czf "$SOURCES/$f-${fv#*/}.tar.gz" "$(basename "$c")"
-    # Its formula, as the fetch above read it, or else from GitHub (`brew cat` reads only a tap on disk, and Homebrew
-    # on Apple Silicon has none).
-    rb=$(find -L "$(brew --cache)/api-source" -path '*/Formula/*' -name "$f.rb" 2> /dev/null | head -1 || true)
-    if [ -n "$rb" ]; then
-      cp "$rb" "$SOURCES/$f.rb"
-    else
-      at=$(echo "$info" | jq -r '.formulae[0] | "\(.tap_git_head)/\(.ruby_source_path)"')
-      curl -fsSL --retry 3 --max-time 120 -o "$SOURCES/$f.rb" "https://raw.githubusercontent.com/Homebrew/homebrew-core/$at"
-    fi
+    if fetch_source "$f"; then keep_source "$f" "${fv#*/}"; else later="$later $fv"; fi
   fi
 done
+# What a server did not give (librist's gave another file than its release for over a minute, 28 Dec) is asked for again
+# after the others, for a quarter of an hour: a release should not have to be built anew for it.
+for pause in 60 120 240 480; do
+  [ -n "$later" ] || break
+  echo "Asked for again in $pause s:$later"
+  sleep "$pause"
+  left=""
+  for fv in $later; do
+    if fetch_source --force "${fv%%/*}"; then keep_source "${fv%%/*}" "${fv#*/}"; else left="$left $fv"; fi
+  done
+  later=$left
+done
+[ -z "$later" ] || { echo "No source to be had for:$later" >&2; exit 1; }
 if [ -n "$SOURCES" ]; then
   find "$(brew --cache)/downloads" -maxdepth 1 -type f ! -name '*bottle*' ! -name '*.incomplete' -exec cp {} "$SOURCES/" \;
 fi

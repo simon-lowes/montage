@@ -19,7 +19,7 @@ if apt-get source --download-only -qq "$NAME=$VERSION" > /dev/null 2>&1 && [ -s 
 
 url="https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/$NAME/${VERSION//:/%3A}"
 echo "$NAME $VERSION is not in apt's sources (any more): from Launchpad"
-fetch() { curl -fsSL --retry 5 --retry-all-errors --max-time 900 -o "$1" "$url/$1"; }
+fetch() { curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$1" "$url/$1"; }
 fetch "$dsc" || { echo "$NAME $VERSION: no $url/$dsc" >&2; exit 1; }
 files=$(awk '/^Checksums-Sha256:/ { on = 1; next } /^[^ ]/ { on = 0 } on && NF == 3 { print $1, $3 }' "$dsc")
 [ -n "$files" ] || { echo "$dsc names no files" >&2; exit 1; }
