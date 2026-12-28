@@ -13124,12 +13124,15 @@ private slots:
         TranscribeOptions opts;
         opts.model = "tiny.en";
         startTranscription(state(), ids, opts, win_.get());
-        QTRY_COMPARE_WITH_TIMEOUT(server.asked, QList<QByteArray>{"ggml-tiny.en.bin bytes=30000-"}, 30000);
-        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(part).size(), qint64(50000), 30000);
+        // (The progress window is there from the start, whenever the server answers. Before, it came with the first bytes, or
+        // after four seconds.)
         QProgressDialog* progress = nullptr;
         for (auto* d : win_->findChildren<QProgressDialog*>())
             if (d->isVisible()) progress = d;
         QVERIFY(progress);
+        QVERIFY(server.asked.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(server.asked, QList<QByteArray>{"ggml-tiny.en.bin bytes=30000-"}, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(part).size(), qint64(50000), 30000);
 
         // The same model asked for elsewhere meanwhile: refused, and said why; nothing fetched, the part left alone. The
         // model manager does not remove it either.

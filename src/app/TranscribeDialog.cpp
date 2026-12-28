@@ -241,6 +241,8 @@ void startTranscription(EditorState* state, const std::vector<Id>& media, const 
     dlg->setMinimumDuration(0);
     dlg->setAutoClose(false);
     dlg->setAutoReset(false);
+    dlg->setValue(0);
+    dlg->show();  // (by itself it waits for the server's first bytes, or four seconds)
     auto* download = new ModelPackDownload(*pack, dlg);
     auto* meter = new DownloadMeter(dlg);
     QObject::connect(download, &ModelPackDownload::progress, dlg, [dlg, meter, download](qint64 got, qint64 total) {
