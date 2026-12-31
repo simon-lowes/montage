@@ -79,6 +79,25 @@ if [ -n "$FFSHARE" ]; then
   } >> "$index"
   [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/x265_*.tar.gz "$SOURCES/"
 fi
+ORT_LIB=$(cache_value ORT_LIBRARY)
+ORT_ROOT=""
+[ -z "$ORT_LIB" ] || ORT_ROOT=$(dirname "$(dirname "$ORT_LIB")")
+if [ -n "$ORT_ROOT" ] && [ -f "$ORT_ROOT/VERSION_NUMBER" ]; then
+  ortversion=$(tr -d '\r\n' < "$ORT_ROOT/VERSION_NUMBER")
+  mkdir -p "$LIC/onnxruntime"
+  for f in LICENSE ThirdPartyNotices.txt; do
+    [ ! -f "$ORT_ROOT/$f" ] || cp "$ORT_ROOT/$f" "$LIC/onnxruntime/"
+  done
+  {
+    echo "onnxruntime $ortversion: MIT (its third-party notices: onnxruntime/ThirdPartyNotices.txt)"
+    echo "  source: https://github.com/microsoft/onnxruntime/releases/tag/v$ortversion (Microsoft's NuGet package, as scripts/setup-deps.sh installs it)"
+    echo "  files: $(cd "$APP/Contents/Frameworks" && ls -d libonnxruntime* 2> /dev/null | tr '\n' ' ')"
+  } >> "$index"
+  if [ -n "$SOURCES" ]; then
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/onnxruntime-$ortversion.tar.gz" \
+      "https://github.com/microsoft/onnxruntime/archive/refs/tags/v$ortversion.tar.gz"
+  fi
+fi
 formulae=$(
   {
     find "$APP/Contents/Frameworks" -maxdepth 1 \( -name '*.dylib' -o -name '*.framework' \) -exec basename {} \; |

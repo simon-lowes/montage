@@ -27,7 +27,8 @@ srt-*-montage.tar.gz      SRT as built into the Windows package's FFmpeg (one ch
 x265_*.tar.gz             x265, as released, which FFmpeg is built with and Montage compiles in (with its multiview
                           encoder) for spatial video; cmake/PatchX265.cmake in Montage's source changes both.
 everything else           each bundled library's source as its package manager builds it: an MSYS2 source
-                          archive (Windows), or a Homebrew formula and its source (macOS).
+                          archive (Windows), or a Homebrew formula and its source (macOS, plus
+                          onnxruntime-*.tar.gz from ONNX Runtime's release).
 
 The package's licenses/BUNDLED.txt lists which library each file comes from.
 EOF
