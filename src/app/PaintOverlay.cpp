@@ -42,11 +42,8 @@ std::optional<PaintOverlay::Target> PaintOverlay::target() const {
     const Sequence* s = state_->sequence();
     if (!armed || !s) return std::nullopt;
     const FrameTime t = state_->playhead();
-    for (Id id : state_->selectedClips()) {
-        auto loc = edit::locate(*s, id);
-        if (!loc || loc->track.kind != TrackKind::Video) continue;
-        const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
-        if (!c.contains(t)) continue;
+    for (const Clip* cp : state_->selectedVideoClipsAt(t)) {
+        const Clip& c = *cp;
         // The clip frame as the render takes it (Stop Motion steps it).
         FrameTime lt = t - c.start;
         for (const Effect& e : c.effects)

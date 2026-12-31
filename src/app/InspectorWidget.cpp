@@ -151,7 +151,22 @@ InspectorWidget::InspectorWidget(EditorState* state, QWidget* parent) : QScrollA
     setWidgetResizable(true);
     // A narrow dock scrolls sideways rather than cutting off the right of each row.
     setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    connect(state_, &EditorState::selectionChanged, this, &InspectorWidget::rebuild);
+    connect(state_, &EditorState::selectionChanged, this, [this] {
+        const QString sig = signature();
+        if (sig == signature_) {
+            if (const Clip* c = state_->primaryClip()) {
+                if (auto* many = content_ ? content_->findChild<QLabel*>(QStringLiteral("inspectorMultiClip")) : nullptr) {
+                    Target t;
+                    t.clip = c->id;
+                    const size_t n = otherSelected(t).size();
+                    if (n > 0) many->setText(tr("Values changed here go to all %1 selected clips").arg(n + 1));
+                }
+            }
+            refreshValues();
+            return;
+        }
+        rebuild();
+    });
     connect(state_, &EditorState::sequenceSwitched, this, &InspectorWidget::rebuild);
     connect(state_, &EditorState::projectChanged, this, [this] {
         if (signature() != signature_) rebuild();
@@ -276,6 +291,9 @@ QString InspectorWidget::signature() const {
             sig += '/';
         }
     }
+    Target t;
+    t.clip = c->id;
+    if (!otherSelected(t).empty()) sig += QStringLiteral(":multi");
     return sig;
 }
 
@@ -2409,9 +2427,23 @@ std::vector<Id> InspectorWidget::otherSelected(const Target& target) const {
     const Sequence* s = state_->sequence();
     if (!target.clip || !s) return out;
     const auto here = edit::locate(*s, target.clip);
-    for (Id id : state_->selectedClips()) {
+    if (!here) return out;
+    const auto& sel = state_->selectedClips();
+    if (sel.size() > 8) {
+        const auto& tracks = here->track.kind == TrackKind::Video ? s->videoTracks : s->audioTracks;
+        std::unordered_set<Id> sameKind;
+        sameKind.reserve(sel.size());
+        for (const Track& tr : tracks)
+            for (const Clip& c : tr.clips)
+                if (c.id != target.clip && state_->isSelected(c.id)) sameKind.insert(c.id);
+        out.reserve(sameKind.size());
+        for (Id id : sel)
+            if (sameKind.count(id)) out.push_back(id);
+        return out;
+    }
+    for (Id id : sel) {
         const auto loc = edit::locate(*s, id);
-        if (id != target.clip && here && loc && loc->track.kind == here->track.kind) out.push_back(id);
+        if (id != target.clip && loc && loc->track.kind == here->track.kind) out.push_back(id);
     }
     return out;
 }

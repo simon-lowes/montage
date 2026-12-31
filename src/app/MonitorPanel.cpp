@@ -1195,11 +1195,26 @@ void MonitorPanel::updateLookAround() {
     lookClip_ = 0;
     const Sequence* s = state_->sequence();
     const FrameTime t = controller_->position();
-    if (s)
-        for (Id id : state_->selectedClips())
-            if (const Clip* c = edit::clipById(*s, id); c && c->contains(t))
-                for (const Effect* e : liveEffects(*s, *c))
-                    if (e->type == "reframe_360") lookClip_ = id;
+    if (s && !state_->selectedClips().empty()) {
+        if (state_->selectedClips().size() > 8) {
+            std::unordered_set<Id> atFrame;
+            for (TrackRef r : allTracks(*s))
+                if (const Clip* c = edit::clipAt(*s, r, t); c && state_->isSelected(c->id))
+                    for (const Effect* e : liveEffects(*s, *c))
+                        if (e->type == "reframe_360") {
+                            atFrame.insert(c->id);
+                            break;
+                        }
+            if (!atFrame.empty())
+                for (Id id : state_->selectedClips())
+                    if (atFrame.count(id)) lookClip_ = id;
+        } else {
+            for (Id id : state_->selectedClips())
+                if (const Clip* c = edit::clipById(*s, id); c && c->contains(t))
+                    for (const Effect* e : liveEffects(*s, *c))
+                        if (e->type == "reframe_360") lookClip_ = id;
+        }
+    }
     if (!state_->inGesture() || !lookClip_) viewer_->setLookAround(lookClip_ != 0);
 }
 

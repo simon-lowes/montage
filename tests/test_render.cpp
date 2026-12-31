@@ -53624,6 +53624,39 @@ private slots:
         QVERIFY(!budget::check(smaller, {b}).comparable);
     }
 
+    void budgetWithSoundAndCuts() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        budget::Options silentOpt;
+        silentOpt.width = 320, silentOpt.height = 180, silentOpt.frames = 8;
+        silentOpt.folder = dir.filePath("silent").toStdString();
+        std::string err;
+        const budget::Budget silent = budget::measure(silentOpt, {}, nullptr, &err);
+        QVERIFY2(!silent.runs.empty(), err.c_str());
+        QVERIFY(!silent.sound);
+        QVERIFY(!silent.json().contains(QStringLiteral("sound")));
+        const auto silentRt = budget::Budget::fromJson(silent.json());
+        QVERIFY(silentRt && !silentRt->sound);
+
+        budget::Options o = silentOpt;
+        o.sound = true;
+        o.folder = dir.filePath("sound").toStdString();
+        const budget::Budget b = budget::measure(o, {}, nullptr, &err);
+        QVERIFY2(!b.runs.empty(), err.c_str());
+        QVERIFY(b.sound);
+        const budget::Run* play = b.run("playback/cpu");
+        const budget::Run* render = b.run("render/cpu");
+        QVERIFY(play && render);
+        QVERIFY2(render->stages.count("audio") && render->stages.at("audio") > 0.0,
+                 "sound budget render must measure the audio stage");
+        QVERIFY(b.json().value(QStringLiteral("sound")).toBool());
+        const auto rt = budget::Budget::fromJson(b.json());
+        QVERIFY(rt && rt->sound);
+        QVERIFY(budget::workloadOf(b, {}).sound);
+        QVERIFY(!budget::check(silent, {b}).comparable);
+        QVERIFY(budget::check(b, {b}).passed);
+    }
+
     // A clip's analysed depth follows what it shows: a 360° view takes its part of the sphere's analysis, each eye of
     // stereo footage its own eye's, a nested sequence its clips' composited as their pictures are (the still model's
     // where a clip has none), and a clip moved, turned and enlarged (reframed) carries its depth with its picture. Each

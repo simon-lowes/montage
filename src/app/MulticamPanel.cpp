@@ -184,15 +184,26 @@ Id MulticamPanel::currentClip() const {
     const Sequence* s = state_->sequence();
     if (!s) return 0;
     const Project& p = state_->project();
-    for (Id id : state_->selectedClips())
-        if (auto loc = edit::locate(*s, id); loc && loc->track.kind == TrackKind::Video)
-            if (multicamSequence(p, trackAt(*s, loc->track)->clips[loc->index])) return id;
+    const auto& sel = state_->selectedClips();
+    if (sel.size() > 8) {
+        std::unordered_set<Id> mc;
+        for (const Track& tr : s->videoTracks)
+            for (const Clip& c : tr.clips)
+                if (state_->isSelected(c.id) && multicamSequence(p, c)) mc.insert(c.id);
+        if (!mc.empty())
+            for (Id id : sel)
+                if (mc.count(id)) return id;
+    } else {
+        for (Id id : sel)
+            if (auto loc = edit::locate(*s, id); loc && loc->track.kind == TrackKind::Video)
+                if (multicamSequence(p, trackAt(*s, loc->track)->clips[loc->index])) return id;
+    }
     const FrameTime t = state_->playhead();
     for (int i = int(s->videoTracks.size()) - 1; i >= 0; --i) {
         const Track& tr = s->videoTracks[size_t(i)];
         if (tr.muted) continue;
-        for (const Clip& c : tr.clips)
-            if (c.enabled && c.contains(t) && multicamSequence(p, c)) return c.id;
+        if (const Clip* c = edit::clipAt(*s, {TrackKind::Video, i}, t); c && c->enabled && multicamSequence(p, *c))
+            return c->id;
     }
     return 0;
 }

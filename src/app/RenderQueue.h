@@ -16,9 +16,11 @@
 #include <atomic>
 #include <functional>
 #include <list>
+#include <map>
 #include <memory>
 #include <vector>
 
+#include "ProjectWriter.h"
 #include "core/Model.h"
 #include "render/Exporter.h"
 
@@ -101,6 +103,8 @@ public:
     bool retry(int id);
     // The job's id in the store (render/BackgroundJobs.h), as montage_job names it.
     static QString storeId(int id) { return QStringLiteral("queue-%1").arg(id); }
+    void holdWriterForTest(bool on) { writer_.hold(on); }
+    void waitWriterForTest() { writer_.wait(); }
 
 signals:
     void changed();
@@ -140,9 +144,17 @@ private:
     std::list<std::unique_ptr<Run>> runs_;
     std::vector<std::unique_ptr<Run>> spent_;
     QTimer poll_;
+    struct PendingWrite {
+        std::mutex m;
+        std::atomic<bool> skip{false};
+    };
+    void cancelProjectWrite(int id);
+
     std::vector<int> toTake_;  // the jobs take() has still to see to, one at a time by `taking_`
     QTimer taking_;
     QDateTime stored_;  // when the rendering jobs' progress was last written
+    ProjectWriter writer_;
+    std::map<int, std::shared_ptr<PendingWrite>> pendingWrites_;
 };
 
 }  // namespace montage

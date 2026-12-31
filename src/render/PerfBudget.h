@@ -43,6 +43,7 @@ struct Budget {
     int width = 0, height = 0;
     double fps = 0;
     std::string source, output;  // the workload's clip codec and export codec
+    bool sound = false;          // multi-cut V1 with two keyframed stereo audio tracks
     std::vector<Run> runs;
     const Run* run(const std::string& key) const;
     QJsonObject json() const;
@@ -63,6 +64,7 @@ struct Options {
     std::string output = "h264";  // the export's: "h264" (x264 veryfast), "prores" (422 HQ), "hevc10"
     bool playback = true, render = true;
     bool gpu = false;             // drawn on the GPU compositor (where it is set up)
+    bool sound = false;           // split V1 every 4 frames and add two keyframed stereo audio tracks
     std::string folder;           // where the clip and the export go (empty: a folder of its own, removed after); a
                                   // clip made there already is used again
 };

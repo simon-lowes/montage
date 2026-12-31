@@ -30,6 +30,7 @@
 #include <memory>
 #include <mutex>
 
+#include "ProjectWriter.h"
 #include "core/Model.h"
 #include "render/BackgroundJobs.h"
 #include "render/ProjectManager.h"
@@ -172,6 +173,8 @@ public:
     // What a task's result names of the project that is no longer as it was: "" when nothing it was made for moved.
     static QString movedNote(const Project& then, const Project& now, const QJsonObject& input);
     bool busy() const { return running() || !tasks_.empty(); }
+    void holdWriterForTest(bool on) { writer_.hold(on); }
+    void waitWriterForTest() { writer_.wait(); }
 
 signals:
     void resumed(const QString& title);
@@ -245,8 +248,17 @@ private:
     std::map<QString, TaskOutcome> outcomes_;      // of watched tasks that ended, until their watcher takes them
     std::map<QString, Offered> offeredHere_;       // results kept and not applied, where nothing is kept on disk
     std::map<QString, ProjectMark> marks_;         // the projects of the tasks begun in this session, by id
+    struct PendingWrite {
+        std::mutex m;
+        std::atomic<bool> skip{false};
+    };
+    void enqueueProjectWrite(const QString& id, std::shared_ptr<const Project> proj);
+    void cancelProjectWrite(const QString& id);
+
     QPointer<EditorState> state_;
     int memoryIds_ = 0;
+    ProjectWriter writer_;
+    std::map<QString, std::shared_ptr<PendingWrite>> pendingWrites_;
 };
 
 }  // namespace montage

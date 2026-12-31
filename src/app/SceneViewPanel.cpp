@@ -188,9 +188,8 @@ void SceneViewCanvas::paintEvent(QPaintEvent*) {
     }
 
     // The items, the selected clip's brighter.
-    const std::vector<Id>& selected = panel_->state_->selectedClips();
     for (const SceneViewItem& it : v.items) {
-        const bool picked = std::find(selected.begin(), selected.end(), it.clip) != selected.end();
+        const bool picked = panel_->state_->isSelected(it.clip);
         const QColor color = itemColor(it);
         p.setPen(QPen(picked ? kPicked : color, picked ? 2.5 : 1.5));
         const auto& c = it.corners;
@@ -243,8 +242,9 @@ SceneViewPanel::SceneViewPanel(EditorState* state, QWidget* parent) : QWidget(pa
     canvas_->setToolTip(tr("Drag to orbit, middle-drag or Alt-drag to pan, scroll to zoom; drag an item to move it (Shift: along the ground)"));
     layout->addWidget(canvas_, 1);
 
-    for (auto sig : {&EditorState::projectChanged, &EditorState::selectionChanged, &EditorState::sequenceSwitched})
+    for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched})
         connect(state_, sig, this, &SceneViewPanel::sync);
+    connect(state_, &EditorState::selectionChanged, canvas_, qOverload<>(&QWidget::update));
     connect(state_, &EditorState::playheadChanged, this, &SceneViewPanel::sync);
     sync();
 }

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 
 #include "Compositor.h"
@@ -47,9 +48,9 @@ std::map<std::string, double> perFrame(const stages::Totals& t, int frames) {
 }
 
 // The export settings of the workload's render (render/SelfTest's clips are made the same way).
-bool exportSettingsFor(const std::string& id, const std::string& path, ExportSettings& es) {
+bool exportSettingsFor(const std::string& id, const std::string& path, bool sound, ExportSettings& es) {
     es.path = path;
-    es.audioCodec = "none";
+    es.audioCodec = !sound ? "none" : (id == "prores" ? "pcm_s16le" : "aac");
     if (id == "h264") {
         es.videoCodec = "libx264", es.preset = "veryfast", es.crf = 20, es.pixFmt = "yuv420p";
     } else if (id == "prores") {
@@ -60,6 +61,46 @@ bool exportSettingsFor(const std::string& id, const std::string& path, ExportSet
         return false;
     }
     return true;
+}
+
+bool writeBudgetWav(const std::string& path, double seconds, int sampleRate = 48000) {
+    const QString qpath = QString::fromStdString(path);
+    if (QFile::exists(qpath)) return true;
+    const int channels = 2;
+    const int frames = std::max(sampleRate, int(std::lround(seconds * sampleRate)));
+    const uint32_t dataBytes = uint32_t(frames * channels * 2);
+    QByteArray wav;
+    wav.reserve(44 + int(dataBytes));
+    auto putU16 = [&](uint16_t v) {
+        const char b[2] = {char(v & 0xff), char((v >> 8) & 0xff)};
+        wav.append(b, 2);
+    };
+    auto putU32 = [&](uint32_t v) {
+        const char b[4] = {char(v & 0xff), char((v >> 8) & 0xff), char((v >> 16) & 0xff), char((v >> 24) & 0xff)};
+        wav.append(b, 4);
+    };
+    wav.append("RIFF", 4);
+    putU32(36u + dataBytes);
+    wav.append("WAVEfmt ", 8);
+    putU32(16u);
+    putU16(1u);
+    putU16(uint16_t(channels));
+    putU32(uint32_t(sampleRate));
+    putU32(uint32_t(sampleRate * channels * 2));
+    putU16(uint16_t(channels * 2));
+    putU16(16u);
+    wav.append("data", 4);
+    putU32(dataBytes);
+    constexpr double kTwoPi = 6.28318530717958647692;
+    for (int i = 0; i < frames; ++i) {
+        const double t = double(i) / sampleRate;
+        const auto l = uint16_t(int16_t(8000.0 * std::sin(kTwoPi * 220.0 * t)));
+        const auto r = uint16_t(int16_t(8000.0 * std::sin(kTwoPi * 330.0 * t)));
+        putU16(l);
+        putU16(r);
+    }
+    QSaveFile f(qpath);
+    return f.open(QIODevice::WriteOnly) && f.write(wav) == wav.size() && f.commit();
 }
 
 const char* extensionOf(const std::string& id) { return id == "prores" ? "mov" : "mp4"; }
@@ -80,16 +121,18 @@ QJsonObject Budget::json() const {
         rs.append(QJsonObject{{"kind", QString::fromStdString(r.kind)}, {"gpu", r.gpu}, {"frames", r.frames}, {"frameMs", r.frameMs},
                               {"realTimeMs", r.realTimeMs}, {"stages", st}});
     }
-    return QJsonObject{{"machine", QString::fromStdString(machine)},
-                       {"description", QString::fromStdString(description)},
-                       {"recorded", QString::fromStdString(recorded)},
-                       {"version", QString::fromStdString(version)},
-                       {"width", width},
-                       {"height", height},
-                       {"fps", fps},
-                       {"source", QString::fromStdString(source)},
-                       {"output", QString::fromStdString(output)},
-                       {"runs", rs}};
+    QJsonObject obj{{"machine", QString::fromStdString(machine)},
+                    {"description", QString::fromStdString(description)},
+                    {"recorded", QString::fromStdString(recorded)},
+                    {"version", QString::fromStdString(version)},
+                    {"width", width},
+                    {"height", height},
+                    {"fps", fps},
+                    {"source", QString::fromStdString(source)},
+                    {"output", QString::fromStdString(output)},
+                    {"runs", rs}};
+    if (sound) obj[QStringLiteral("sound")] = true;
+    return obj;
 }
 
 std::optional<Budget> Budget::fromJson(const QJsonObject& o) {
@@ -104,6 +147,7 @@ std::optional<Budget> Budget::fromJson(const QJsonObject& o) {
     b.fps = o.value("fps").toDouble();
     b.source = o.value("source").toString().toStdString();
     b.output = o.value("output").toString().toStdString();
+    b.sound = o.value(QStringLiteral("sound")).toBool(false);
     for (const QJsonValue& v : o.value("runs").toArray()) {
         const QJsonObject r = v.toObject();
         Run run;
@@ -123,7 +167,7 @@ std::optional<Budget> Budget::fromJson(const QJsonObject& o) {
 
 std::string Budget::text() const {
     std::string t = description + "\n" + std::to_string(width) + " x " + std::to_string(height) + " at " + fmt("%g", fps) + " fps, " + source +
-                    " clip, " + output + " export\n";
+                    " clip, " + output + " export" + (sound ? ", with sound and cuts" : "") + "\n";
     for (const Run& r : runs) {
         t += "  " + r.key() + ": " + fmt("%.1f ms a frame (%.1f fps; real time is %.1f ms)", r.frameMs, r.frameMs > 0 ? 1000 / r.frameMs : 0, r.realTimeMs) +
              (r.realTime() ? "" : ", slower than real time") + "\n";
@@ -165,6 +209,7 @@ Budget measure(const Options& o, const Progress& progress, const std::atomic<boo
     Budget b;
     b.width = o.width, b.height = o.height, b.fps = o.fps.toDouble();
     b.source = o.source, b.output = o.output;
+    b.sound = o.sound;
     b.version = MONTAGE_VERSION;
     b.recorded = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString();
     b.machine = machineKey(o.gpu);
@@ -222,6 +267,45 @@ Budget measure(const Options& o, const Progress& progress, const std::atomic<boo
         cc.params["saturation"] = Param(1.2);
         c.effects.push_back(cc);
     }
+    std::string wavPath;
+    if (o.sound) {
+        const FrameTime totalDur = s->duration();
+        for (FrameTime cut = 4; cut < totalDur; cut += 4) edit::razor(p, *s, {TrackKind::Video, 0}, cut);
+        wavPath = clipFolder + "/budget-sound.wav";
+        const double wavSeconds = std::max(1.0, double(totalDur + 2) / b.fps);
+        if (!writeBudgetWav(wavPath, wavSeconds)) return fail("Could not write the sound clip");
+        MediaItem am;
+        am.id = p.newId();
+        am.kind = MediaKind::Audio;
+        am.name = "budget-sound.wav";
+        am.path = wavPath;
+        am.duration = wavSeconds;
+        am.hasAudio = true;
+        am.sampleRate = 48000;
+        am.channels = 2;
+        am.audioCodec = "pcm_s16le";
+        p.media.push_back(am);
+        while (s->audioTracks.size() < 2)
+            s->audioTracks.push_back(makeTrack(p, TrackKind::Audio, "A" + std::to_string(s->audioTracks.size() + 1)));
+        for (int ti = 0; ti < 2; ++ti) {
+            Clip a = makeClip(p, am, TrackKind::Audio, *s);
+            a.start = 0;
+            a.head = 0;
+            a.duration = totalDur;
+            edit::overwrite(p, *s, {TrackKind::Audio, ti}, a);
+            for (FrameTime cut = 6; cut < totalDur; cut += 6) edit::razor(p, *s, {TrackKind::Audio, ti}, cut);
+            for (Clip& c : s->audioTracks[size_t(ti)].clips) {
+                Param gain;
+                gain.addKey(0, ti == 0 ? -9.0 : -6.0);
+                if (c.duration > 1) gain.addKey(c.duration - 1, ti == 0 ? -3.0 : -9.0);
+                c.audio.params["gain_db"] = std::move(gain);
+            }
+        }
+    }
+    auto forgetMedia = [&]() {
+        MediaPool::instance().forget(clip.path);
+        if (!wavPath.empty()) MediaPool::instance().forget(wavPath);
+    };
     {
         Clip title = makeGeneratorClip(p, "title", s->duration());
         title.generator.strings["text"] = "Montage 4K budget";
@@ -232,7 +316,7 @@ Budget measure(const Options& o, const Progress& progress, const std::atomic<boo
     // Played as the Program monitor plays it: one frame after another, each drawn as its 8-bit picture.
     if (o.playback) {
         if (progress) progress("Playing the workload", 0.3);
-        MediaPool::instance().forget(clip.path);
+        forgetMedia();
         RenderOptions ro;
         ro.offlineProxies = true;
         ro.displaySpace = "rec709";
@@ -257,14 +341,14 @@ Budget measure(const Options& o, const Progress& progress, const std::atomic<boo
         r.frameMs = n > 0 ? sec * 1000 / n : 0;
         r.stages = perFrame(totals, n);
         b.runs.push_back(std::move(r));
-        MediaPool::instance().forget(clip.path);
+        forgetMedia();
     }
     // Rendered as an export renders it: every frame, converted to the encoder's format, coded and written.
     if (o.render) {
         if (progress) progress("Rendering the workload", 0.6);
         ExportSettings es;
         const std::string out = folder + "/budget-render." + extensionOf(o.output);
-        if (!exportSettingsFor(o.output, out, es)) return fail("Unknown export codec " + o.output);
+        if (!exportSettingsFor(o.output, out, o.sound, es)) return fail("Unknown export codec " + o.output);
         es.gpu = o.gpu;
         es.in = 1;
         es.out = 1 + o.frames;
@@ -275,7 +359,7 @@ Budget measure(const Options& o, const Progress& progress, const std::atomic<boo
         const double sec = std::chrono::duration<double>(Clock::now() - t0).count();
         const stages::Totals totals = stages::stop();
         QFile::remove(QString::fromStdString(out));
-        MediaPool::instance().forget(clip.path);
+        forgetMedia();
         if (!ok) return fail("The render failed: " + err);
         Run r;
         r.kind = "render", r.gpu = o.gpu, r.frames = o.frames, r.realTimeMs = realTime;
@@ -373,11 +457,11 @@ Verdict check(const Budget& budget, const std::vector<Budget>& measured, double 
     }
     const Budget& first = measured.front();
     if (first.width != budget.width || first.height != budget.height || std::fabs(first.fps - budget.fps) > 1e-6 || first.source != budget.source ||
-        first.output != budget.output) {
+        first.output != budget.output || first.sound != budget.sound) {
         v.comparable = v.passed = false;
         v.lines.push_back("the budget was measured at " + std::to_string(budget.width) + " x " + std::to_string(budget.height) + fmt(" %g fps", budget.fps) +
-                          " (" + budget.source + " to " + budget.output + "), this run at " + std::to_string(first.width) + " x " +
-                          std::to_string(first.height) + fmt(" %g fps", first.fps) + " (" + first.source + " to " + first.output + ")");
+                          " (" + budget.source + " to " + budget.output + (budget.sound ? ", with sound and cuts" : "") + "), this run at " + std::to_string(first.width) + " x " +
+                          std::to_string(first.height) + fmt(" %g fps", first.fps) + " (" + first.source + " to " + first.output + (first.sound ? ", with sound and cuts" : "") + ")");
         return v;
     }
     for (const Run& want : budget.runs) {
@@ -433,6 +517,7 @@ Options workloadOf(const Budget& budget, const Options& o) {
             break;
         }
     own.source = budget.source, own.output = budget.output;
+    own.sound = budget.sound;
     own.playback = budget.run("playback/cpu") || budget.run("playback/gpu");
     own.render = budget.run("render/cpu") || budget.run("render/gpu");
     // (as many frames as the budget timed: a frame's share of the run's setup depends on them; a render's count, all

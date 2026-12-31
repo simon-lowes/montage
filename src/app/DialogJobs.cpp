@@ -236,17 +236,49 @@ QString DialogJobs::begin(const QString& kind, const QString& title) {
     return id;
 }
 
+void DialogJobs::enqueueProjectWrite(const QString& id, std::shared_ptr<const Project> proj) {
+    cancelProjectWrite(id);
+    auto pw = std::make_shared<PendingWrite>();
+    {
+        std::lock_guard l(m_);
+        pendingWrites_[id] = pw;
+    }
+    writer_.add(id, [this, folder = folder_, id, proj = std::move(proj), pw] {
+        if (pw->skip.load()) return;
+        const std::string json = projectToJson(*proj);
+        std::lock_guard lock(pw->m);
+        if (pw->skip.load()) return;
+        QSaveFile f(jobs::jobFolder(id, folder) + QStringLiteral("/project.json"));
+        const bool kept = f.open(QIODevice::WriteOnly) && f.write(QByteArray::fromStdString(json)) >= 0 && f.commit();
+        if (kept) save(id, [](jobs::Record& r) { r.data["resumable"] = true; });
+    }, {}, ProjectWriter::Queue::InPlace);
+}
+
+void DialogJobs::cancelProjectWrite(const QString& id) {
+    std::shared_ptr<PendingWrite> pw;
+    {
+        std::lock_guard l(m_);
+        if (const auto it = pendingWrites_.find(id); it != pendingWrites_.end()) {
+            pw = std::move(it->second);
+            pendingWrites_.erase(it);
+        }
+    }
+    if (!pw) return;
+    pw->skip.store(true);
+    writer_.drop(id);
+    std::lock_guard lock(pw->m);
+}
+
 QString DialogJobs::beginConsolidate(const Project& p, const ConsolidateOptions& o, const QString& title) {
     const QString id = begin(kConsolidate, title);
     if (id.isEmpty()) return id;
-    // The project as it is now, kept with the job: taken up again, it copies this, not what is open then.
-    QSaveFile f(jobs::jobFolder(id, folder_) + QStringLiteral("/project.json"));
-    const bool kept = f.open(QIODevice::WriteOnly) && f.write(QByteArray::fromStdString(projectToJson(p))) >= 0 && f.commit();
     save(id, [&](jobs::Record& r) {
         r.data["options"] = optionsJson(o);
         r.data["output"] = QString::fromStdString(o.folder);
-        r.data["resumable"] = kept;
+        r.data["resumable"] = false;
     });
+    // The project as it is now, kept off the window's thread: taken up again, it copies this, not what is open then.
+    enqueueProjectWrite(id, std::make_shared<const Project>(p));
     return id;
 }
 
@@ -279,6 +311,7 @@ void DialogJobs::setProgress(const QString& id, double fraction) {
 
 void DialogJobs::end(const QString& id, bool ok, bool cancelled, const QString& error) {
     if (id.isEmpty()) return;
+    cancelProjectWrite(id);
     save(id, [&](jobs::Record& r) {
         r.status = cancelled ? QStringLiteral("cancelled") : ok ? QStringLiteral("done") : QStringLiteral("failed");
         if (ok && !cancelled) r.progress = 1;
@@ -429,6 +462,7 @@ void DialogJobs::runEnded() {
 
 void DialogJobs::suspend() {
     poll_.stop();
+    writer_.wait();
     // (what runs now stops where it is and stays "running" in the store, as after a crash, without counting as a try)
     auto leave = [this](const QString& id) {
         save(id, [](jobs::Record& r) { r.data["tries"] = std::max(0, r.data.value("tries").toInt() - 1); });
@@ -559,16 +593,15 @@ QString DialogJobs::startOn(const Project& project, EditorState* state, const QS
     if (t->id.isEmpty()) {
         t->id = QStringLiteral("mem-%1").arg(++memoryIds_);  // (nothing is kept: it lives here only)
     } else {
-        // The project as it is now and what was asked, kept with the job: taken up again, it works on these.
+        // The project as it is now and what was asked, kept with the job off the window's thread.
         t->shared->folder = jobs::jobFolder(t->id, folder_);
-        QSaveFile f(t->shared->folder + QStringLiteral("/project.json"));
-        const bool kept = f.open(QIODevice::WriteOnly) && f.write(QByteArray::fromStdString(projectToJson(project))) >= 0 && f.commit();
         save(t->id, [&](jobs::Record& r) {
             r.data["task"] = true;
             r.data["input"] = input;
-            r.data["resumable"] = kept;
+            r.data["resumable"] = false;
             if (t->project.known) r.data["project"] = t->project.path;
         });
+        enqueueProjectWrite(t->id, t->shared->project);
     }
     const QString id = t->id;
     marks_[id] = t->project;

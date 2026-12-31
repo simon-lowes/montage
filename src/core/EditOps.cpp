@@ -17,6 +17,8 @@
 #include <numeric>
 #include <set>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "AudioChannels.h"
 #include "Automation.h"
@@ -73,9 +75,9 @@ const Clip* clipById(const Sequence& s, Id clipId) { return clipById(const_cast<
 const Clip* clipAt(const Sequence& s, TrackRef r, FrameTime frame) {
     const Track* t = trackAt(s, r);
     if (!t) return nullptr;
-    for (const auto& c : t->clips)
-        if (c.contains(frame)) return &c;
-    return nullptr;
+    const auto it = std::partition_point(t->clips.begin(), t->clips.end(),
+                                         [frame](const Clip& c) { return c.end() <= frame; });
+    return (it != t->clips.end() && it->start <= frame) ? &*it : nullptr;
 }
 
 std::vector<Id> linkedClips(const Sequence& s, Id clipId) {
@@ -90,11 +92,38 @@ std::vector<Id> linkedClips(const Sequence& s, Id clipId) {
 }
 
 std::vector<Id> expandLinks(const Sequence& s, const std::vector<Id>& ids) {
+    if (ids.empty()) return {};
+    if (ids.size() == 1) return linkedClips(s, ids[0]);
+    const std::vector<TrackRef> refs = allTracks(s);
+    size_t total = 0;
+    for (TrackRef r : refs) total += trackAt(s, r)->clips.size();
+    std::unordered_map<Id, Id> groupOf;
+    groupOf.reserve(total);
+    std::vector<std::pair<Id, Id>> members;
+    members.reserve(total);
+    for (TrackRef r : refs) {
+        for (const auto& c : trackAt(s, r)->clips) {
+            groupOf.emplace(c.id, c.linkGroup);
+            if (c.linkGroup != 0) members.emplace_back(c.linkGroup, c.id);
+        }
+    }
+    auto byGroup = [](const std::pair<Id, Id>& a, const std::pair<Id, Id>& b) { return a.first < b.first; };
+    std::stable_sort(members.begin(), members.end(), byGroup);
     std::vector<Id> out;
-    std::set<Id> seen;
-    for (Id id : ids)
-        for (Id l : linkedClips(s, id))
-            if (seen.insert(l).second) out.push_back(l);
+    out.reserve(ids.size());
+    std::unordered_set<Id> seen;
+    seen.reserve(ids.size() * 2);
+    for (Id id : ids) {
+        const auto it = groupOf.find(id);
+        if (it == groupOf.end()) continue;
+        if (it->second == 0) {
+            if (seen.insert(id).second) out.push_back(id);
+        } else {
+            const auto [lo, hi] = std::equal_range(members.begin(), members.end(), std::pair<Id, Id>{it->second, 0}, byGroup);
+            for (auto m = lo; m != hi; ++m)
+                if (seen.insert(m->second).second) out.push_back(m->second);
+        }
+    }
     return out;
 }
 
@@ -2754,10 +2783,18 @@ bool removeClipMarkerAt(Sequence& s, Id id, FrameTime at) {
 // Snapping & navigation
 
 std::vector<FrameTime> snapPoints(const Sequence& s, const std::vector<Id>& exclude, bool includePlayhead) {
-    std::vector<FrameTime> pts{0};
-    for (TrackRef r : allTracks(s))
+    const bool useSet = exclude.size() > 8;
+    std::unordered_set<Id> skip;
+    if (useSet) skip.insert(exclude.begin(), exclude.end());
+    std::vector<FrameTime> pts;
+    const std::vector<TrackRef> tracks = allTracks(s);
+    size_t clipCount = 0;
+    for (TrackRef r : tracks) clipCount += trackAt(s, r)->clips.size();
+    pts.reserve(clipCount * 2 + s.markers.size() + 4);
+    pts.push_back(0);
+    for (TrackRef r : tracks)
         for (const auto& c : trackAt(s, r)->clips) {
-            if (std::find(exclude.begin(), exclude.end(), c.id) != exclude.end()) continue;
+            if (useSet ? skip.count(c.id) != 0 : std::find(exclude.begin(), exclude.end(), c.id) != exclude.end()) continue;
             pts.push_back(c.start);
             pts.push_back(c.end());
         }

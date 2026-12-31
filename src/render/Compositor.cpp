@@ -2322,11 +2322,9 @@ const Clip* findClip(const Track& t, Id id) {
 namespace {
 
 const Clip* clipAt(const Track& track, FrameTime t) {
-    for (const auto& c : track.clips) {
-        if (c.start > t) break;
-        if (c.contains(t) && c.enabled) return &c;
-    }
-    return nullptr;
+    const auto it = std::partition_point(track.clips.begin(), track.clips.end(),
+                                         [t](const Clip& c) { return c.end() <= t; });
+    return (it != track.clips.end() && it->start <= t && it->enabled) ? &*it : nullptr;
 }
 
 const Effect* trackMatteOf(const Clip& c) {
