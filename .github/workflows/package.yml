@@ -5,8 +5,8 @@ name: Package
 # distributions. Every run uploads them as workflow artifacts. Pushing a
 # tag like v0.1.0, or running the workflow by hand with a release tag, also
 # publishes them as a GitHub Release (an existing release with that tag gets
-# its files replaced), with the source of Montage and of every library the
-# packages bundle.
+# its files replaced, and a floating tag like beta moves to the commit built),
+# with the source of Montage and of every library the packages bundle.
 #
 # Every package bundles the FFmpeg scripts/build-ffmpeg.sh builds (a fixed
 # configuration, GPL-2.0-or-later, never nonfree), not a package manager's.
@@ -667,6 +667,20 @@ jobs:
           prerelease=
           case "$TAG" in *-*|*alpha*|*beta*|*rc*) prerelease=1 ;; esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # A floating tag (beta, nightly) moves to the commit these files were built from, so the tag, the files
+            # and the source in them agree. A version tag (v0.1.0, v0.1.0-beta.1) names one commit and never moves.
+            case "$TAG" in
+              v[0-9]*) ;;
+              *)
+                # (A refused move warns rather than holding back the files: the tag can be moved by hand after.)
+                if sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET" --jq .sha) \
+                  && gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$sha" -F force=true > /dev/null; then
+                  echo "Tag $TAG now points at $sha"
+                else
+                  echo "::warning::Tag $TAG could not be moved to $TARGET; move it by hand to match the files"
+                fi
+                ;;
+            esac
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
             if [ -n "$prerelease" ]; then
               body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
