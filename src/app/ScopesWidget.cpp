@@ -13,6 +13,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QVBoxLayout>
+#include <QtConcurrent>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -249,6 +250,12 @@ ScopesWidget::ScopesWidget(QWidget* parent) : QWidget(parent) {
 
     throttle_.setSingleShot(true);
     connect(&throttle_, &QTimer::timeout, this, &ScopesWidget::analyze);
+    connect(&watcher_, &QFutureWatcher<AnalysisResult>::finished, this, &ScopesWidget::onAnalysisFinished);
+}
+
+ScopesWidget::~ScopesWidget() {
+    disconnect(&watcher_, nullptr, this, nullptr);
+    if (watcher_.isRunning()) watcher_.waitForFinished();
 }
 
 QSize ScopesWidget::sizeHint() const { return {360, 260}; }
@@ -354,13 +361,16 @@ void ScopesWidget::updateHdrControls() {
 
 void ScopesWidget::clear() {
     throttle_.stop();
+    ++epoch_;
     pending_ = QImage();
+    sampled_ = QImage();
     small_ = QImage();
     codes_ = Image();
     cieCounts_.clear();
     outside709_ = outsideP3_ = -1;
     trace_ = QImage();
     traceScaled_ = QImage();
+    traceScaledKey_ = 0;
     dirty_ = false;
     haveData_ = false;
     frameTime_ = -1;
@@ -376,7 +386,7 @@ void ScopesWidget::showEvent(QShowEvent* e) {
 }
 
 void ScopesWidget::scheduleAnalysis() {
-    if (throttle_.isActive())
+    if (analyzing_ || throttle_.isActive())
         return;
     const qint64 interval = 1000 / kAnalysisHz;
     const qint64 elapsed = sinceAnalysis_.isValid() ? sinceAnalysis_.elapsed() : interval;
@@ -384,30 +394,230 @@ void ScopesWidget::scheduleAnalysis() {
 }
 
 void ScopesWidget::analyze() {
-    if (!dirty_ || !isVisible())
+    if (!dirty_ || !isVisible() || analyzing_)
         return;  // a hidden scope catches up in showEvent()
-    const QImage sampled = pointSample(pending_);
-    if (!meter_ || pendingSpace_ != space_) {
-        space_ = pendingSpace_;
-        const ColorSpace* cs = findColorSpace(space_.toStdString());
+    const uint64_t epoch = epoch_;
+    QImage image = std::move(pending_);
+    pending_ = QImage();
+    const QString space = pendingSpace_;
+    const double masterPeak = pendingPeak_;
+    const Mode mode = mode_;
+    const bool cieUv = cieUv_;
+    const double nitsTop = nitsTop_;
+    dirty_ = false;
+    analyzing_ = true;
+    sinceAnalysis_.restart();
+    auto count = workerAnalyses_;
+    watcher_.setFuture(QtConcurrent::run([image = std::move(image), space, masterPeak, mode, cieUv, nitsTop, epoch, count]() mutable {
+        count->fetch_add(1, std::memory_order_relaxed);
+        AnalysisResult res;
+        res.epoch = epoch;
+        res.space = space;
+        res.masterPeak = masterPeak;
+        res.mode = mode;
+        res.cieUv = cieUv;
+        res.nitsTop = nitsTop;
+        QImage sampled = pointSample(image);
+        const ColorSpace* cs = findColorSpace(space.toStdString());
         if (!cs) cs = &rec709Space();
-        meter_ = cs->hdr() ? std::make_unique<LightMeter>(*cs) : nullptr;
-        // Luma as the space weighs its primaries (Rec.709 and BT.2020 differ).
         double m[9];
         primariesToXyz(cs->primaries, m);
-        lumaR_ = int(std::lround(m[3] * 65536)), lumaG_ = int(std::lround(m[4] * 65536)), lumaB_ = 65536 - lumaR_ - lumaG_;
+        res.lumaR = int(std::lround(m[3] * 65536));
+        res.lumaG = int(std::lround(m[4] * 65536));
+        res.lumaB = 65536 - res.lumaR - res.lumaG;
+        if (cs->hdr() || mode == Mode::Chromaticity) {
+            res.codes = toCodeValues(sampled);
+            if (cs->hdr()) {
+                LightMeter meter(*cs);
+                meter.measure(res.codes, res.peakNits, res.averageNits);
+            }
+        }
+        res.small = sampled.convertToFormat(QImage::Format_RGB32);
+        res.sampled = std::move(sampled);
+
+        auto lumaPx = [&](int r, int g, int b) { return (res.lumaR * r + res.lumaG * g + res.lumaB * b + 32768) >> 16; };
+        auto makeWaveform = [&](bool parade) {
+            const int w = res.small.width(), h = res.small.height();
+            const int panels = parade ? 3 : 1;
+            const int stride = w * panels;
+            std::vector<uint32_t> counts(size_t(stride) * 256, 0);
+            for (int y = 0; y < h; ++y) {
+                const auto* line = reinterpret_cast<const QRgb*>(res.small.constScanLine(y));
+                for (int x = 0; x < w; ++x) {
+                    const QRgb c = line[x];
+                    const int r = qRed(c), g = qGreen(c), b = qBlue(c);
+                    if (parade) {
+                        ++counts[size_t(255 - r) * stride + x];
+                        ++counts[size_t(255 - g) * stride + w + x];
+                        ++counts[size_t(255 - b) * stride + 2 * w + x];
+                    } else {
+                        ++counts[size_t(255 - lumaPx(r, g, b)) * stride + x];
+                    }
+                }
+            }
+            static const QColor kLuma{110, 255, 140};
+            static const QColor kParade[3] = {{255, 85, 75}, {85, 255, 115}, {95, 145, 255}};
+            const float ref = std::log1p(std::max(4.0f, h / 5.0f));
+            std::vector<QRgb> lut[3];
+            for (int p = 0; p < panels; ++p) {
+                lut[p].resize(size_t(h) + 1);
+                for (int c = 0; c <= h; ++c)
+                    lut[p][c] = phosphor(parade ? kParade[p] : kLuma, std::min(1.0f, std::log1p(float(c)) / ref));
+            }
+            QImage outImg(stride, 256, QImage::Format_ARGB32_Premultiplied);
+            for (int row = 0; row < 256; ++row) {
+                auto* out = reinterpret_cast<QRgb*>(outImg.scanLine(row));
+                const uint32_t* in = counts.data() + size_t(row) * stride;
+                for (int p = 0; p < panels; ++p) {
+                    const QRgb* l = lut[p].data();
+                    for (int x = 0; x < w; ++x) out[p * w + x] = l[in[p * w + x]];
+                }
+            }
+            if (cs->transfer == Transfer::Pq && nitsTop < 10000) {
+                const int top = std::clamp(int(std::lround(nitsToCode(*cs, nitsTop) * 255)), 1, 255);
+                outImg = outImg.copy(0, 255 - top, stride, top + 1);
+            }
+            return outImg;
+        };
+        auto makeVectorscope = [&] {
+            const int w = res.small.width(), h = res.small.height();
+            constexpr int n = kVectorBins;
+            std::vector<uint32_t> counts(size_t(n) * n, 0);
+            const float half = n / 2.0f;
+            const float k = half / kVectorRange / 255.0f;
+            for (int y = 0; y < h; ++y) {
+                const auto* line = reinterpret_cast<const QRgb*>(res.small.constScanLine(y));
+                for (int x = 0; x < w; ++x) {
+                    const QRgb c = line[x];
+                    const CbCr v = cbcr709(float(qRed(c)), float(qGreen(c)), float(qBlue(c)));
+                    const int bx = int(half + v.cb * k);
+                    const int by = int(half - v.cr * k);
+                    if (bx >= 0 && bx < n && by >= 0 && by < n) ++counts[size_t(by) * n + bx];
+                }
+            }
+            const std::vector<QRgb>& colors = vectorscopeColors();
+            const float ref = std::log1p(std::max(4.0f, float(w) * h / 600.0f));
+            QImage outImg(n, n, QImage::Format_ARGB32_Premultiplied);
+            for (int row = 0; row < n; ++row) {
+                auto* out = reinterpret_cast<QRgb*>(outImg.scanLine(row));
+                for (int x = 0; x < n; ++x) {
+                    const size_t i = size_t(row) * n + x;
+                    const uint32_t c = counts[i];
+                    out[x] = c ? phosphor(QColor(colors[i]), std::min(1.0f, 0.15f + 0.85f * std::log1p(float(c)) / ref)) : 0;
+                }
+            }
+            return outImg;
+        };
+        auto makeHistogram = [&] {
+            for (auto& h : res.hist) h.fill(0);
+            const int w = res.small.width(), h = res.small.height();
+            for (int y = 0; y < h; ++y) {
+                const auto* line = reinterpret_cast<const QRgb*>(res.small.constScanLine(y));
+                for (int x = 0; x < w; ++x) {
+                    const QRgb c = line[x];
+                    const int r = qRed(c), g = qGreen(c), b = qBlue(c);
+                    ++res.hist[0][r];
+                    ++res.hist[1][g];
+                    ++res.hist[2][b];
+                    ++res.hist[3][lumaPx(r, g, b)];
+                }
+            }
+        };
+        auto makeChromaticity = [&] {
+            const double range = cieRange(cieUv);
+            res.cieCounts.assign(size_t(kCieBins) * kCieBins, 0);
+            const GamutCheck in709(*cs, Primaries::Bt709), inP3(*cs, Primaries::P3D65);
+            const std::vector<float>& lin = linearTable16(cs->transfer);
+            double toXyz[9];
+            primariesToXyz(cs->primaries, toXyz);
+            int lit = 0, out709 = 0, outP3 = 0;
+            for (int y = 0; y < res.codes.height; ++y) {
+                const float* row = res.codes.row(y);
+                for (int x = 0; x < res.codes.width; ++x) {
+                    const float* px = row + x * 4;
+                    if (std::max({px[0], px[1], px[2]}) < 0.02f) continue;
+                    double l[3], xyz[3];
+                    for (int i = 0; i < 3; ++i) l[i] = lin[size_t(std::clamp(int(px[i] * 65535.0f + 0.5f), 0, 65535))];
+                    for (int r = 0; r < 3; ++r) xyz[r] = toXyz[r * 3] * l[0] + toXyz[r * 3 + 1] * l[1] + toXyz[r * 3 + 2] * l[2];
+                    const double sum = xyz[0] + xyz[1] + xyz[2];
+                    if (!(sum > 1e-9)) continue;
+                    const Xy c{xyz[0] / sum, xyz[1] / sum};
+                    ++lit;
+                    out709 += in709.possible() && in709.outsideLinear(l);
+                    outP3 += inP3.possible() && inP3.outsideLinear(l);
+                    const Xy at = cieUv ? xyToUv(c) : c;
+                    const int bx = int(at.x / range * kCieBins), by = int((1 - at.y / range) * kCieBins);
+                    if (bx >= 0 && bx < kCieBins && by >= 0 && by < kCieBins) ++res.cieCounts[size_t(by) * kCieBins + bx];
+                }
+            }
+            res.outside709 = lit ? double(out709) / lit : 0;
+            res.outsideP3 = lit ? double(outP3) / lit : 0;
+            const std::vector<QRgb>& colors = chromaticityColors(cieUv);
+            const float ref = std::log1p(std::max(4.0f, float(res.codes.width) * res.codes.height / 600.0f));
+            res.trace = QImage(kCieBins, kCieBins, QImage::Format_ARGB32_Premultiplied);
+            for (int row = 0; row < kCieBins; ++row) {
+                auto* out = reinterpret_cast<QRgb*>(res.trace.scanLine(row));
+                for (int x = 0; x < kCieBins; ++x) {
+                    const size_t i = size_t(row) * kCieBins + x;
+                    const uint32_t c = res.cieCounts[i];
+                    out[x] = c ? phosphor(QColor(colors[i]), std::min(1.0f, 0.2f + 0.8f * std::log1p(float(c)) / ref)) : 0;
+                }
+            }
+        };
+
+        switch (mode) {
+        case Mode::Waveform: res.trace = makeWaveform(false); break;
+        case Mode::Parade: res.trace = makeWaveform(true); break;
+        case Mode::Vectorscope: res.trace = makeVectorscope(); break;
+        case Mode::Histogram: makeHistogram(); break;
+        case Mode::Chromaticity: makeChromaticity(); break;
+        case Mode::Quad:
+            res.quad[0] = makeWaveform(false);
+            res.quad[1] = makeWaveform(true);
+            res.quad[2] = makeVectorscope();
+            makeHistogram();
+            break;
+        }
+        return res;
+    }));
+}
+
+void ScopesWidget::onAnalysisFinished() {
+    analyzing_ = false;
+    AnalysisResult res = watcher_.result();
+    if (res.epoch != epoch_) {
+        if (dirty_ && isVisible()) scheduleAnalysis();
+        return;
     }
-    masterPeak_ = pendingPeak_;
-    peakNits_ = averageNits_ = -1;
-    codes_ = toCodeValues(sampled);
-    if (meter_) meter_->measure(codes_, peakNits_, averageNits_);
-    small_ = sampled.convertToFormat(QImage::Format_RGB32);
-    pending_ = QImage();
-    dirty_ = false;
-    sinceAnalysis_.restart();
-    computeTrace();
+    space_ = res.space;
+    const ColorSpace* cs = findColorSpace(space_.toStdString());
+    if (!cs) cs = &rec709Space();
+    meter_ = cs->hdr() ? std::make_unique<LightMeter>(*cs) : nullptr;
+    lumaR_ = res.lumaR;
+    lumaG_ = res.lumaG;
+    lumaB_ = res.lumaB;
+    masterPeak_ = res.masterPeak;
+    peakNits_ = res.peakNits;
+    averageNits_ = res.averageNits;
+    sampled_ = std::move(res.sampled);
+    small_ = std::move(res.small);
+    codes_ = std::move(res.codes);
+    haveData_ = !small_.isNull();
+    traceScaled_ = QImage();
+    traceScaledKey_ = 0;
+    if (res.mode == mode_ && res.cieUv == cieUv_ && std::fabs(res.nitsTop - nitsTop_) < 1e-6) {
+        trace_ = std::move(res.trace);
+        quad_ = std::move(res.quad);
+        hist_ = res.hist;
+        cieCounts_ = std::move(res.cieCounts);
+        outside709_ = res.outside709;
+        outsideP3_ = res.outsideP3;
+    } else {
+        computeTrace();
+    }
     updateHdrControls();
     update();
+    if (dirty_ && isVisible()) scheduleAnalysis();
 }
 
 QString ScopesWidget::summary() const {
@@ -590,6 +800,7 @@ void ScopesWidget::analyzeHistogram() {
 }
 
 void ScopesWidget::analyzeChromaticity() {
+    if ((codes_.width <= 0 || codes_.height <= 0) && !sampled_.isNull()) codes_ = toCodeValues(sampled_);
     const ColorSpace* cs = findColorSpace(space_.toStdString());
     if (!cs) cs = &rec709Space();
     const bool uv = cieUv_;

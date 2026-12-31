@@ -36,12 +36,23 @@ Id ScopeGrading::targetClip() const {
     const Sequence* s = state_->sequence();
     if (!s) return 0;
     const FrameTime t = state_->playhead();
-    for (Id id : state_->selectedClips()) {
-        const Clip* c = edit::clipById(*s, id);
-        if (!c || t < c->start || t >= c->start + c->duration) continue;
-        for (const Track& track : s->videoTracks)
-            for (const Clip& k : track.clips)
-                if (k.id == id) return id;
+    const auto& sel = state_->selectedClips();
+    if (sel.size() > 8) {
+        std::unordered_set<Id> atPlayhead;
+        for (int i = 0; i < int(s->videoTracks.size()); ++i)
+            if (const Clip* c = edit::clipAt(*s, {TrackKind::Video, i}, t); c && state_->isSelected(c->id))
+                atPlayhead.insert(c->id);
+        if (!atPlayhead.empty())
+            for (Id id : sel)
+                if (atPlayhead.count(id)) return id;
+    } else {
+        for (Id id : sel) {
+            const Clip* c = edit::clipById(*s, id);
+            if (!c || t < c->start || t >= c->start + c->duration) continue;
+            for (const Track& track : s->videoTracks)
+                for (const Clip& k : track.clips)
+                    if (k.id == id) return id;
+        }
     }
     const Clip* shot = trimShot(*s, t);
     return shot ? shot->id : 0;

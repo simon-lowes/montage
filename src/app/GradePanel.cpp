@@ -14,6 +14,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "ColorWheel.h"
 #include "CurveEditor.h"
@@ -265,7 +266,32 @@ std::vector<GradePanel::Target> GradePanel::targets() const {
         return at && at->track.kind == TrackKind::Video ? edit::clipById(*s, id) : nullptr;
     };
     // A picked clip the playhead is in (the first picked before the rest), else the shot shown there.
-    std::vector<Id> picked = state_->selectedClips();
+    const std::vector<Id>& selected = state_->selectedClips();
+    if (selected.size() > 8) {
+        const std::vector<const Clip*> atNow = state_->selectedVideoClipsAt(t);
+        const Clip* shown = nullptr;
+        for (const Clip* c : atNow)
+            if (c->id == primary) {
+                shown = c;
+                break;
+            }
+        if (!shown && !atNow.empty()) shown = atNow.front();
+        if (!shown) {
+            shown = trimShot(*s, t);
+            if (shown) add(*shown);
+            return out;
+        }
+        add(*shown);
+        std::unordered_map<Id, const Clip*> videoById;
+        for (const Track& tr : s->videoTracks)
+            for (const Clip& c : tr.clips)
+                if (state_->isSelected(c.id)) videoById.emplace(c.id, &c);
+        for (Id id : selected)
+            if (id != shown->id)
+                if (const auto it = videoById.find(id); it != videoById.end()) add(*it->second);
+        return out;
+    }
+    std::vector<Id> picked = selected;
     if (auto it = std::find(picked.begin(), picked.end(), primary); it != picked.end()) std::rotate(picked.begin(), it, it + 1);
     const Clip* shown = nullptr;
     for (Id id : picked)

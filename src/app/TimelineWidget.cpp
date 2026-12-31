@@ -24,6 +24,8 @@
 #include <limits>
 #include <cmath>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "Accessibility.h"
@@ -684,8 +686,9 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
         return h;
     }
     // Caption lanes, above the video tracks (and below the pinned band).
-    const int lanesTop = scrollTop();
-    if (pos.y() >= pinnedBandBottom() && pos.y() >= lanesTop && pos.y() < lanesTop + captionLanesHeight()) {
+    const int bandBottom = pinnedBandBottom();
+    const int lanesTop = bandBottom - verticalScrollBar()->value();
+    if (pos.y() >= bandBottom && pos.y() >= lanesTop && pos.y() < lanesTop + captionLanesHeight()) {
         const CaptionTrack& ct = s->captionTracks[size_t((pos.y() - lanesTop) / kCaptionH)];
         h.captionTrack = ct.id;
         if (pos.x() < kHeaderW) return h;
@@ -703,22 +706,36 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
         }
         return h;
     }
-    if (const auto f = folderRowAt(pos.y())) {
-        // A track folder's header: its arrow opens or closes it, its buttons act on all its tracks.
-        h.folder = f->name;
-        h.folderKind = f->kind;
-        if (pos.x() >= kHeaderW) return h;
-        h.kind = HitKind::Header;
-        const Row fake{{f->kind, 0}, f->y, f->h};
-        const bool video = f->kind == TrackKind::Video;
-        if (pos.x() < 26) h.button = HeaderButton::Folder;
-        else if (video && headerButtonRect(fake, HeaderButton::Visible).contains(pos)) h.button = HeaderButton::Visible;
-        else if (!video && headerButtonRect(fake, HeaderButton::Solo).contains(pos)) h.button = HeaderButton::Solo;
-        else if (!video && headerButtonRect(fake, HeaderButton::Mute).contains(pos)) h.button = HeaderButton::Mute;
-        else h.button = HeaderButton::Folder;  // the name opens or closes it too
-        return h;
+    std::vector<Row> allRows;
+    allRows.reserve(s->videoTracks.size() + s->audioTracks.size());
+    std::vector<FolderRow> allFolders;
+    layoutRows(&allRows, &allFolders, nullptr, nullptr);
+    if (pos.y() >= bandBottom) {
+        for (const FolderRow& f : allFolders) {
+            if (pos.y() < f.y || pos.y() >= f.y + f.h) continue;
+            // A track folder's header: its arrow opens or closes it, its buttons act on all its tracks.
+            h.folder = f.name;
+            h.folderKind = f.kind;
+            if (pos.x() >= kHeaderW) return h;
+            h.kind = HitKind::Header;
+            const Row fake{{f.kind, 0}, f.y, f.h};
+            const bool video = f.kind == TrackKind::Video;
+            if (pos.x() < 26) h.button = HeaderButton::Folder;
+            else if (video && headerButtonRect(fake, HeaderButton::Visible).contains(pos)) h.button = HeaderButton::Visible;
+            else if (!video && headerButtonRect(fake, HeaderButton::Solo).contains(pos)) h.button = HeaderButton::Solo;
+            else if (!video && headerButtonRect(fake, HeaderButton::Mute).contains(pos)) h.button = HeaderButton::Mute;
+            else h.button = HeaderButton::Folder;  // the name opens or closes it too
+            return h;
+        }
     }
-    auto row = rowAt(pos.y());
+    const bool inBand = pos.y() < bandBottom;
+    std::optional<Row> row;
+    for (const Row& r : allRows) {
+        if (r.pinned == inBand && pos.y() >= r.y && pos.y() < r.y + r.h) {
+            row = r;
+            break;
+        }
+    }
     if (!row) {
         h.kind = pos.x() >= kHeaderW ? HitKind::Body : HitKind::None;
         return h;
@@ -732,10 +749,17 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
     h.kind = HitKind::Body;
     const Track* t = trackAt(*s, row->ref);
     // Edges first (they sit on top of transitions), nearest edge wins.
+    const int hScroll = horizontalScrollBar()->value();
+    auto xAt = [&](FrameTime f) { return kHeaderW + int(std::floor(double(f) * ppf_)) - hScroll; };
     int bestDist = kEdgeGrab + 1;
-    for (const Clip& c : t->clips) {
-        int xs = xForFrame(c.start), xe = xForFrame(c.end());
-        if (xe < pos.x() - kEdgeGrab - 2 || xs > pos.x() + kEdgeGrab + 2) continue;
+    const int minEdgeX = pos.x() - kEdgeGrab - 2, maxEdgeX = pos.x() + kEdgeGrab + 2;
+    auto edgeIt = std::partition_point(t->clips.begin(), t->clips.end(),
+                                       [&](const Clip& c) { return xAt(c.end()) < minEdgeX; });
+    for (; edgeIt != t->clips.end(); ++edgeIt) {
+        const Clip& c = *edgeIt;
+        int xs = xAt(c.start), xe = xAt(c.end());
+        if (xs > maxEdgeX) break;
+        if (xe < minEdgeX) continue;
         bool narrow = xe - xs < 3 * kEdgeGrab;
         int dIn = std::abs(pos.x() - xs), dOut = std::abs(pos.x() - xe);
         if (!narrow || pos.x() < xs + 3 || pos.x() > xe - 3) {
@@ -755,7 +779,7 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
     for (const auto& tr : t->transitions) {
         FrameTime a, b;
         if (!edit::transitionRange(*t, tr, a, b)) continue;
-        int xa = xForFrame(a), xb = xForFrame(b);
+        int xa = xAt(a), xb = xAt(b);
         // Its edges drag its length: a dissolve's either side, a fade's side away from the cut.
         if (pos.y() >= row->y + row->h / 2 && xb - xa >= 8) {
             const bool left = tr.clipA != 0, right = tr.clipB != 0;  // a fade-out's cut is its end, a fade-in's its start
@@ -777,8 +801,13 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
             return h;
         }
     }
-    for (const Clip& c : t->clips) {
-        if (pos.x() >= xForFrame(c.start) && pos.x() < xForFrame(c.end())) {
+    auto bodyIt = std::partition_point(t->clips.begin(), t->clips.end(),
+                                       [&](const Clip& c) { return xAt(c.end()) <= pos.x(); });
+    for (; bodyIt != t->clips.end(); ++bodyIt) {
+        const Clip& c = *bodyIt;
+        const int xs = xAt(c.start);
+        if (xs > pos.x()) break;
+        if (pos.x() >= xs && pos.x() < xAt(c.end())) {
             h.kind = HitKind::ClipBody;
             h.clip = c.id;
             return h;
@@ -810,8 +839,20 @@ FrameTime TimelineWidget::snapDelta(const std::vector<Id>& ids, FrameTime delta)
     auto pts = edit::snapPoints(*s, ids);
     FrameTime tol = std::max<FrameTime>(1, FrameTime(kSnapPx / ppf_));
     FrameTime best = delta, bestDist = tol + 1;
+    std::unordered_map<Id, const Clip*> byId;
+    const bool useIndex = ids.size() > 8;
+    if (useIndex) {
+        for (TrackRef r : allTracks(*s))
+            for (const Clip& c : trackAt(*s, r)->clips) byId.emplace(c.id, &c);
+    }
     for (Id id : ids) {
-        const Clip* c = edit::clipById(*s, id);
+        const Clip* c = nullptr;
+        if (useIndex) {
+            const auto it = byId.find(id);
+            c = it != byId.end() ? it->second : nullptr;
+        } else {
+            c = edit::clipById(*s, id);
+        }
         if (!c) continue;
         for (FrameTime edge : {c->start + delta, c->end() + delta}) {
             bool hit = false;
@@ -1596,12 +1637,19 @@ int TimelineWidget::lineY(Id clip, FrameTime local) const {
 }
 
 std::optional<TimelineWidget::LaneHit> TimelineWidget::laneHit(const QPoint& pos) const {
+    if (!showOpacity_ && (!showVolume_ || showTrackAuto_)) return std::nullopt;
     const Sequence* s = state_->sequence();
     const auto row = rowAt(pos.y());
     if (!s || !row || pos.x() < kHeaderW) return std::nullopt;
+    if (row->ref.kind == TrackKind::Video ? !showOpacity_ : (!showVolume_ || showTrackAuto_)) return std::nullopt;
     const Track* t = trackAt(*s, row->ref);
-    for (const Clip& c : t->clips) {
+    const int minLaneX = pos.x() - 4, maxLaneX = pos.x() + 4;
+    auto clip = std::partition_point(t->clips.begin(), t->clips.end(),
+                                     [&](const Clip& c) { return xForFrame(c.end()) < minLaneX; });
+    for (; clip != t->clips.end(); ++clip) {
+        const Clip& c = *clip;
         const int xs = xForFrame(c.start), xe = xForFrame(c.end());
+        if (xs > maxLaneX) break;
         if (pos.x() < xs - 4 || pos.x() > xe + 4) continue;
         const auto lane = laneFor(c, row->ref.kind);
         if (!lane) continue;
@@ -2273,11 +2321,17 @@ void TimelineWidget::paintFolderRow(QPainter& p, const FolderRow& f, bool header
     const int W = viewport()->width();
     p.fillRect(QRect(kHeaderW, f.y, W - kHeaderW, f.h), band);
     if (f.collapsed && s)
-        for (int i : f.tracks)
-            for (const Clip& c : trackAt(*s, {f.kind, i})->clips) {
-                const int xs = std::max(kHeaderW, xForFrame(c.start)), xe = std::min(W, xForFrame(c.end()));
+        for (int i : f.tracks) {
+            const auto& clips = trackAt(*s, {f.kind, i})->clips;
+            auto clip = std::partition_point(clips.begin(), clips.end(),
+                                             [&](const Clip& c) { return xForFrame(c.end()) <= kHeaderW; });
+            for (; clip != clips.end(); ++clip) {
+                const int rawXs = xForFrame(clip->start);
+                if (rawXs >= W) break;
+                const int xs = std::max(kHeaderW, rawXs), xe = std::min(W, xForFrame(clip->end()));
                 if (xe > xs) p.fillRect(QRect(xs, f.y + 5, xe - xs, f.h - 10), QColor(0xd8, 0xa8, 0x5a, 90));
             }
+        }
     p.setPen(QColor(0, 0, 0, 90));
     p.drawLine(kHeaderW, f.y + f.h - 1, W, f.y + f.h - 1);
 }
@@ -2720,14 +2774,23 @@ void TimelineWidget::updateDrag(QMouseEvent* e) {
             QRect band = drag_.band.normalized();
             std::vector<Id> sel;
             if (e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)) sel = state_->selectedClips();
+            std::unordered_set<Id> inSel(sel.begin(), sel.end());
+            const int hScroll = horizontalScrollBar()->value();
+            auto xAt = [&](FrameTime f) { return kHeaderW + int(std::floor(double(f) * ppf_)) - hScroll; };
             for (const Row& r : rows()) {
                 if (r.y + r.h < band.top() || r.y > band.bottom()) continue;
                 // (a scrolling row only where it shows below the pinned band)
                 const int top = r.pinned ? r.y : std::max(r.y, pinnedBandBottom());
                 if (top >= r.y + r.h) continue;
-                for (const Clip& c : trackAt(*s, r.ref)->clips) {
-                    QRect cr(xForFrame(c.start), top, xForFrame(c.end()) - xForFrame(c.start), r.y + r.h - top);
-                    if (cr.intersects(band) && std::find(sel.begin(), sel.end(), c.id) == sel.end()) sel.push_back(c.id);
+                const auto& clips = trackAt(*s, r.ref)->clips;
+                auto clip = std::partition_point(clips.begin(), clips.end(),
+                                                 [&](const Clip& c) { return xAt(c.end()) < band.left(); });
+                for (; clip != clips.end(); ++clip) {
+                    const Clip& c = *clip;
+                    const int xs = xAt(c.start);
+                    if (xs > band.right()) break;
+                    QRect cr(xs, top, xAt(c.end()) - xs, r.y + r.h - top);
+                    if (cr.intersects(band) && inSel.insert(c.id).second) sel.push_back(c.id);
                 }
             }
             state_->setSelection(sel, true);
@@ -2875,15 +2938,22 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent* e) {
     // Hover cursor feedback.
     if (tool_ == Tool::Select || tool_ == Tool::Ripple || tool_ == Tool::Roll) {
         Hit h = hitTest(e->pos());
-        if (tool_ == Tool::Select)
+        auto applyCursor = [&](Qt::CursorShape shape) {
+            if (!viewport()->testAttribute(Qt::WA_SetCursor) || viewport()->cursor().shape() != shape)
+                viewport()->setCursor(shape);
+        };
+        if (tool_ == Tool::Select && h.track &&
+            (h.track->kind == TrackKind::Video ? showOpacity_ : (showVolume_ && !showTrackAuto_))) {
             if (const auto lh = laneHit(e->pos()); lh && (lh->key >= 0 || (lh->onLine && h.kind == HitKind::ClipBody))) {
-                viewport()->setCursor(lh->key >= 0 ? Qt::SizeAllCursor : Qt::SizeVerCursor);
+                applyCursor(lh->key >= 0 ? Qt::SizeAllCursor : Qt::SizeVerCursor);
                 return;
             }
+        }
         if (h.kind == HitKind::ClipIn || h.kind == HitKind::ClipOut || h.kind == HitKind::CaptionIn ||
             h.kind == HitKind::CaptionOut || h.kind == HitKind::TransitionEdge)
-            viewport()->setCursor(Qt::SizeHorCursor);
-        else if (tool_ == Tool::Select) viewport()->unsetCursor();
+            applyCursor(Qt::SizeHorCursor);
+        else if (tool_ == Tool::Select && viewport()->testAttribute(Qt::WA_SetCursor))
+            viewport()->unsetCursor();
     }
 }
 

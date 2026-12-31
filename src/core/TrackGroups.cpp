@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "core/Automation.h"
 #include "core/TakeLanes.h"
@@ -191,16 +193,57 @@ std::vector<Id> groupMates(const Sequence& s, Id clip) {
 }
 
 std::vector<Id> expandGroups(const Sequence& s, const std::vector<Id>& ids) {
+    const std::vector<Id> linked = expandLinks(s, ids);
+    if (linked.empty() || s.trackGroups.empty()) return linked;
     std::vector<Id> out;
-    std::set<Id> seen;
+    out.reserve(linked.size());
+    std::unordered_set<Id> seen;
+    seen.reserve(linked.size() * 2);
     auto add = [&](Id id) {
         if (seen.insert(id).second) out.push_back(id);
     };
-    const std::vector<Id> linked = expandLinks(s, ids);
     for (Id id : linked) add(id);
-    for (Id id : linked)
-        for (Id m : groupMates(s, id))
-            for (Id l : linkedClips(s, m)) add(l);
+
+    const std::vector<TrackRef> refs = allTracks(s);
+    size_t total = 0;
+    for (TrackRef r : refs) total += trackAt(s, r)->clips.size();
+    std::unordered_map<Id, std::pair<TrackRef, const Clip*>> clipOf;
+    clipOf.reserve(total);
+    std::vector<std::pair<Id, Id>> byLinkGroup;
+    byLinkGroup.reserve(total);
+    for (TrackRef r : refs) {
+        for (const Clip& c : trackAt(s, r)->clips) {
+            clipOf.emplace(c.id, std::pair<TrackRef, const Clip*>{r, &c});
+            if (c.linkGroup != 0) byLinkGroup.emplace_back(c.linkGroup, c.id);
+        }
+    }
+    auto byGroup = [](const std::pair<Id, Id>& a, const std::pair<Id, Id>& b) { return a.first < b.first; };
+    std::stable_sort(byLinkGroup.begin(), byLinkGroup.end(), byGroup);
+    auto trackKey = [](TrackRef r) { return (uint64_t(r.kind) << 32) | uint32_t(r.index); };
+    std::unordered_map<uint64_t, std::vector<TrackRef>> groupCache;
+    for (Id id : linked) {
+        const auto found = clipOf.find(id);
+        if (found == clipOf.end()) continue;
+        const TrackRef tr = found->second.first;
+        const Clip& c = *found->second.second;
+        const uint64_t key = trackKey(tr);
+        auto git = groupCache.find(key);
+        if (git == groupCache.end()) git = groupCache.emplace(key, groupTracks(s, tr, GroupSwitch::Editing)).first;
+        const std::vector<TrackRef>& tracks = git->second;
+        for (size_t k = 1; k < tracks.size(); ++k) {
+            const auto& clips = trackAt(s, tracks[k])->clips;
+            auto it = std::partition_point(clips.begin(), clips.end(),
+                                           [&](const Clip& o) { return o.end() <= c.start; });
+            for (; it != clips.end() && it->start < c.end(); ++it) {
+                if (it->linkGroup == 0) {
+                    add(it->id);
+                } else {
+                    const auto [lo, hi] = std::equal_range(byLinkGroup.begin(), byLinkGroup.end(), std::pair<Id, Id>{it->linkGroup, 0}, byGroup);
+                    for (auto m = lo; m != hi; ++m) add(m->second);
+                }
+            }
+        }
+    }
     return out;
 }
 

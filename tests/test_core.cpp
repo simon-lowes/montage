@@ -20789,6 +20789,191 @@ private slots:
         QVERIFY(r.inputs > 0);
         QVERIFY2(r.slowestMs < 10000, qPrintable(QStringLiteral("%1 took %2 ms").arg(QString::fromStdString(r.slowest)).arg(r.slowestMs)));
     }
+
+    void largeSequenceLookupsAndLinks() {
+        // Exactness check against plain reference loops on an edge-case sequence.
+        {
+            Project p;
+            p.sequences.push_back(makeSequence(p, "Edge", 1920, 1080, Rational{25, 1}));
+            p.activeSequence = p.sequences.back().id;
+            Sequence& s = *p.active();
+            while (s.videoTracks.size() < 2) s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "V" + std::to_string(s.videoTracks.size() + 1)));
+            while (s.audioTracks.size() < 3) s.audioTracks.push_back(makeTrack(p, TrackKind::Audio, "A" + std::to_string(s.audioTracks.size() + 1)));
+            auto put = [&](TrackRef r, FrameTime start, FrameTime dur, Id linkGroup, bool enabled = true) -> Id {
+                Clip c = makeGeneratorClip(p, "color", dur);
+                c.start = start;
+                c.linkGroup = linkGroup;
+                c.enabled = enabled;
+                trackAt(s, r)->clips.push_back(c);
+                return c.id;
+            };
+            const Id v0a = put({TrackKind::Video, 0}, 0, 20, 10);
+            const Id v0b = put({TrackKind::Video, 0}, 20, 30, 0, false);  // touching cut, disabled, unlinked
+            const Id v0c = put({TrackKind::Video, 0}, 60, 40, 20);         // after a gap
+            const Id v1a = put({TrackKind::Video, 1}, 10, 25, 10);         // 3-way link with v0a and a0a
+            const Id v1b = put({TrackKind::Video, 1}, 70, 20, 0);
+            const Id a0a = put({TrackKind::Audio, 0}, 0, 20, 10);
+            const Id a0b = put({TrackKind::Audio, 0}, 60, 40, 20);
+            const Id a1a = put({TrackKind::Audio, 1}, 15, 30, 30);
+            const Id a2a = put({TrackKind::Audio, 2}, 15, 30, 30);
+            const Id a2b = put({TrackKind::Audio, 2}, 80, 15, 40);
+            QVERIFY(edit::createTrackGroup(p, s, "G1", {{TrackKind::Video, 0}, {TrackKind::Audio, 0}}).ok);
+            QVERIFY(edit::createTrackGroup(p, s, "G2", {{TrackKind::Video, 1}, {TrackKind::Audio, 1}}).ok);
+            const std::vector<TrackRef> refs = allTracks(s);
+
+            auto refClipAt = [&](TrackRef r, FrameTime f) -> const Clip* {
+                for (const Clip& c : trackAt(s, r)->clips)
+                    if (c.contains(f)) return &c;
+                return nullptr;
+            };
+            for (TrackRef r : refs)
+                for (FrameTime f = -5; f <= 130; ++f)
+                    QCOMPARE(edit::clipAt(s, r, f), refClipAt(r, f));
+
+            auto refLinked = [&](Id id) -> std::vector<Id> {
+                const Clip* c = edit::clipById(s, id);
+                if (!c) return {};
+                if (c->linkGroup == 0) return {id};
+                std::vector<Id> out;
+                for (TrackRef r : refs)
+                    for (const Clip& o : trackAt(s, r)->clips)
+                        if (o.linkGroup == c->linkGroup) out.push_back(o.id);
+                return out;
+            };
+            auto refExpandLinks = [&](const std::vector<Id>& ids) -> std::vector<Id> {
+                std::vector<Id> out;
+                std::set<Id> seen;
+                for (Id id : ids)
+                    for (Id l : refLinked(id))
+                        if (seen.insert(l).second) out.push_back(l);
+                return out;
+            };
+            auto refExpandGroups = [&](const std::vector<Id>& ids) -> std::vector<Id> {
+                std::vector<Id> out;
+                std::set<Id> seen;
+                auto add = [&](Id id) {
+                    if (seen.insert(id).second) out.push_back(id);
+                };
+                const std::vector<Id> linked = refExpandLinks(ids);
+                for (Id id : linked) add(id);
+                for (Id id : linked) {
+                    const auto loc = edit::locate(s, id);
+                    if (!loc) continue;
+                    const Clip& c = trackAt(s, loc->track)->clips[loc->index];
+                    const std::vector<TrackRef> ts = groupTracks(s, loc->track, GroupSwitch::Editing);
+                    for (size_t k = 1; k < ts.size(); ++k)
+                        for (const Clip& o : trackAt(s, ts[k])->clips)
+                            if (o.start < c.end() && o.end() > c.start)
+                                for (Id l : refLinked(o.id)) add(l);
+                }
+                return out;
+            };
+            auto refSnapPoints = [&](const std::vector<Id>& exclude) -> std::vector<FrameTime> {
+                std::vector<FrameTime> pts{0};
+                for (TrackRef r : refs)
+                    for (const Clip& c : trackAt(s, r)->clips) {
+                        if (std::find(exclude.begin(), exclude.end(), c.id) != exclude.end()) continue;
+                        pts.push_back(c.start);
+                        pts.push_back(c.end());
+                    }
+                pts.push_back(s.playhead);
+                std::sort(pts.begin(), pts.end());
+                pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
+                return pts;
+            };
+
+            const std::vector<std::vector<Id>> cases = {
+                {},
+                {999999},
+                {v0b},
+                {v0a, v0a, 999999, v0b},
+                {v1b, a1a, v0c, v0a},
+                {v0a, v0b, v0c, v1a, v1b, a0a, a0b, a1a, a2a, a2b},
+            };
+            for (const auto& ids : cases) {
+                QCOMPARE(edit::expandLinks(s, ids), refExpandLinks(ids));
+                QCOMPARE(edit::expandGroups(s, ids), refExpandGroups(ids));
+                QCOMPARE(edit::snapPoints(s, ids), refSnapPoints(ids));
+            }
+        }
+
+        // 40 tracks (20V/20A), 10,000 clips, 5,000 linked V/A pairs, 2 editing track groups.
+        Project p;
+        p.sequences.push_back(makeSequence(p, "Large", 1920, 1080, Rational{25, 1}));
+        p.activeSequence = p.sequences.back().id;
+        Sequence& s = *p.active();
+        constexpr int kPairs = 20, kPerTrack = 250;
+        while (int(s.videoTracks.size()) < kPairs) s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "V" + std::to_string(s.videoTracks.size() + 1)));
+        while (int(s.audioTracks.size()) < kPairs) s.audioTracks.push_back(makeTrack(p, TrackKind::Audio, "A" + std::to_string(s.audioTracks.size() + 1)));
+        std::vector<Id> picked;
+        picked.reserve(2500);
+        for (int t = 0; t < kPairs; ++t) {
+            auto& vc = s.videoTracks[size_t(t)].clips;
+            auto& ac = s.audioTracks[size_t(t)].clips;
+            vc.reserve(kPerTrack);
+            ac.reserve(kPerTrack);
+            for (int i = 0; i < kPerTrack; ++i) {
+                const Id lg = p.newId();
+                Clip v = makeGeneratorClip(p, "color", 24);
+                v.start = FrameTime(i) * 26;
+                v.linkGroup = lg;
+                Clip a;
+                a.id = p.newId();
+                a.start = v.start;
+                a.duration = 24;
+                a.linkGroup = lg;
+                if (t < 10) picked.push_back(v.id);
+                vc.push_back(std::move(v));
+                ac.push_back(std::move(a));
+            }
+        }
+        QVERIFY(edit::createTrackGroup(p, s, "GroupA", {{TrackKind::Video, 0}, {TrackKind::Video, 1}, {TrackKind::Audio, 0}, {TrackKind::Audio, 1}}).ok);
+        QVERIFY(edit::createTrackGroup(p, s, "GroupB", {{TrackKind::Video, 2}, {TrackKind::Video, 3}, {TrackKind::Audio, 2}, {TrackKind::Audio, 3}}).ok);
+
+        QElapsedTimer clock;
+        clock.start();
+        int hits = 0;
+        for (int q = 0; q < 100000; ++q) {
+            const TrackRef r{q & 1 ? TrackKind::Audio : TrackKind::Video, q % kPairs};
+            const FrameTime f = FrameTime((q * 37) % (kPerTrack * 26));
+            if (edit::clipAt(s, r, f)) ++hits;
+        }
+        const qint64 clipAtMs = clock.elapsed();
+        QVERIFY(hits > 50000);
+
+        clock.restart();
+        const std::vector<Id> linked = edit::expandLinks(s, picked);
+        const qint64 linksMs = clock.elapsed();
+        QCOMPARE(linked.size(), size_t(5000));
+
+        clock.restart();
+        const std::vector<Id> grouped = edit::expandGroups(s, picked);
+        const qint64 groupsMs = clock.elapsed();
+        QVERIFY(grouped.size() >= linked.size());
+
+        clock.restart();
+        const std::vector<FrameTime> snaps = edit::snapPoints(s, picked);
+        const qint64 snapMs = clock.elapsed();
+        QVERIFY(!snaps.empty());
+
+        qInfo("10k-clip core timings: 100k clipAt=%lld ms, expandLinks(2500)=%lld ms, expandGroups(2500)=%lld ms, snapPoints(2500)=%lld ms",
+              (long long)clipAtMs, (long long)linksMs, (long long)groupsMs, (long long)snapMs);
+#if defined(__SANITIZE_ADDRESS__)
+        constexpr qint64 kScale = 6;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+        constexpr qint64 kScale = 6;
+#else
+        constexpr qint64 kScale = 1;
+#endif
+#else
+        constexpr qint64 kScale = 1;
+#endif
+        QVERIFY2(clipAtMs < 250 * kScale, qPrintable(QStringLiteral("clipAt took %1 ms").arg(clipAtMs)));
+        QVERIFY2(linksMs < 250 * kScale, qPrintable(QStringLiteral("expandLinks took %1 ms").arg(linksMs)));
+        QVERIFY2(groupsMs < 400 * kScale, qPrintable(QStringLiteral("expandGroups took %1 ms").arg(groupsMs)));
+        QVERIFY2(snapMs < 250 * kScale, qPrintable(QStringLiteral("snapPoints took %1 ms").arg(snapMs)));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCore)

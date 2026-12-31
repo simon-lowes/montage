@@ -727,16 +727,40 @@ void MainWindow::buildPanels() {
     auto showCrosstalk = [this] {
         std::vector<std::pair<QPointF, QPointF>> moves;
         const Sequence* s = state_->sequence();
-        for (Id id : s ? state_->selectedClips() : std::vector<Id>{}) {
-            const Clip* c = edit::clipById(*s, id);
-            if (!c) continue;
-            for (const Effect& e : c->effects) {
-                if (e.type != "crosstalk" || !e.enabled) continue;
-                const FrameTime lt = std::clamp<FrameTime>(state_->playhead() - c->start, 0, std::max<FrameTime>(0, c->duration - 1));
-                for (const auto& [from, to] : crosstalkPrimaries(e, lt, workingColorSpace(*s))) moves.push_back({{from.x, from.y}, {to.x, to.y}});
-                break;
+        const auto& sel = state_->selectedClips();
+        if (s && !sel.empty()) {
+            auto addMoves = [&](const Clip& c) {
+                for (const Effect& e : c.effects) {
+                    if (e.type != "crosstalk" || !e.enabled) continue;
+                    const FrameTime lt = std::clamp<FrameTime>(state_->playhead() - c.start, 0, std::max<FrameTime>(0, c.duration - 1));
+                    for (const auto& [from, to] : crosstalkPrimaries(e, lt, workingColorSpace(*s)))
+                        moves.push_back({{from.x, from.y}, {to.x, to.y}});
+                    break;
+                }
+            };
+            if (sel.size() > 8) {
+                std::unordered_map<Id, const Clip*> withCrosstalk;
+                for (TrackRef r : allTracks(*s))
+                    for (const Clip& c : trackAt(*s, r)->clips) {
+                        if (!state_->isSelected(c.id)) continue;
+                        for (const Effect& e : c.effects)
+                            if (e.enabled && e.type == "crosstalk") {
+                                withCrosstalk.emplace(c.id, &c);
+                                break;
+                            }
+                    }
+                if (!withCrosstalk.empty()) {
+                    for (Id id : sel) {
+                        if (const auto it = withCrosstalk.find(id); it != withCrosstalk.end()) addMoves(*it->second);
+                        if (!moves.empty()) break;
+                    }
+                }
+            } else {
+                for (Id id : sel) {
+                    if (const Clip* c = edit::clipById(*s, id)) addMoves(*c);
+                    if (!moves.empty()) break;
+                }
             }
-            if (!moves.empty()) break;
         }
         scopes_->setPrimaryMoves(moves);
     };
@@ -5337,15 +5361,25 @@ CompareDialog* MainWindow::compareWith(Id before) {
 
 QString MainWindow::selectionSummary() const {
     const Sequence* s = state_->sequence();
-    if (!s) return {};
+    if (!s || state_->selectedClips().empty()) return {};
     FrameTime first = std::numeric_limits<FrameTime>::max(), last = std::numeric_limits<FrameTime>::min();
     int n = 0;
-    for (Id id : state_->selectedClips())
-        if (const Clip* c = edit::clipById(*s, id)) {
-            first = std::min(first, c->start);
-            last = std::max(last, c->end());
-            ++n;
-        }
+    if (state_->selectedClips().size() > 8) {
+        for (TrackRef r : allTracks(*s))
+            for (const Clip& c : trackAt(*s, r)->clips)
+                if (state_->isSelected(c.id)) {
+                    first = std::min(first, c.start);
+                    last = std::max(last, c.end());
+                    ++n;
+                }
+    } else {
+        for (Id id : state_->selectedClips())
+            if (const Clip* c = edit::clipById(*s, id)) {
+                first = std::min(first, c->start);
+                last = std::max(last, c->end());
+                ++n;
+            }
+    }
     if (!n) return {};
     const QString length = QString::fromStdString(formatTimecode(last - first, s->fps));
     return n == 1 ? tr("1 clip selected · %1").arg(length) : tr("%1 clips selected · %2").arg(n).arg(length);

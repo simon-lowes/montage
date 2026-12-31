@@ -208,7 +208,7 @@ int usage() {
                  "                     trip where a cable brings it back on input IN (1))\n"
                  "  montage-cli budget record|check|show [--file budgets.json] [--size 3840x2160] [--fps 25] [--frames 12]\n"
                  "                     [--source h264|hevc10|prores|dnxhr|av1] [--output h264|prores|hevc10] [--gpu] [--margin 25]\n"
-                 "                     [--repeats 3] [--no-playback] [--no-render] [--folder DIR]   (4K real-time budgets: record\n"
+                 "                     [--repeats 3] [--no-playback] [--no-render] [--sound] [--folder DIR]   (4K real-time budgets: record\n"
                  "                     measures the 4K workload's playback and render by stage and files it as this computer's budget;\n"
                  "                     check measures again and exits 1 when the frame or a stage is slower than the budget by more\n"
                  "                     than the margin (%%), naming the stage; 2 when there is no budget to check against)\n"
@@ -1870,6 +1870,7 @@ int cmdBudget(const std::vector<std::string>& args) {
         else if (a == "--repeats") repeats = std::clamp(std::atoi(next().c_str()), 1, 20);
         else if (a == "--no-playback") o.playback = false;
         else if (a == "--no-render") o.render = false;
+        else if (a == "--sound") o.sound = true;
         else if (a == "--folder") o.folder = next();
         else return usage();
     }

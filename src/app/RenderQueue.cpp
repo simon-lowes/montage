@@ -109,6 +109,19 @@ void RenderQueue::suspend() {
     }
     for (auto& r : runs_) r->watcher.waitForFinished();
     runs_.clear();
+    writer_.wait();
+}
+
+void RenderQueue::cancelProjectWrite(int id) {
+    std::shared_ptr<PendingWrite> pw;
+    if (const auto it = pendingWrites_.find(id); it != pendingWrites_.end()) {
+        pw = std::move(it->second);
+        pendingWrites_.erase(it);
+    }
+    if (!pw) return;
+    pw->skip.store(true);
+    writer_.drop(storeId(id));
+    std::lock_guard lock(pw->m);
 }
 
 void RenderQueue::load() {
@@ -209,20 +222,16 @@ std::shared_ptr<const Project> RenderQueue::projectOf(int id, std::string* error
     Job* j = find(id);
     if (!j) return nullptr;
     // (one that is done is read as it was kept: retry() brings it up to date)
-    if (!j->project && !folder_.isEmpty()) j->project = readProject(projectFile(storeId(id), folder_), j->status != Status::Done, error);
+    if (!j->project && !folder_.isEmpty()) {
+        writer_.wait();
+        j->project = readProject(projectFile(storeId(id), folder_), j->status != Status::Done, error);
+    }
     return j->project;
 }
 
 void RenderQueue::store(const Job& j, bool withProject) {
     if (folder_.isEmpty()) return;
     const QString id = storeId(j.id);
-    if (withProject) {
-        if (!QDir().mkpath(jobs::jobFolder(id, folder_))) return;
-        QSaveFile f(projectFile(id, folder_));
-        if (!f.open(QIODevice::WriteOnly)) return;
-        f.write(QByteArray::fromStdString(projectToJson(*j.project)));
-        if (!f.commit()) return;
-    }
     jobs::Record r;
     jobs::load(id, r, folder_);  // (its created time kept)
     r.id = id;
@@ -248,6 +257,22 @@ void RenderQueue::store(const Job& j, bool withProject) {
                          {"fileExisted", j.fileExisted},
                          {"fileModified", j.fileModified.toString(Qt::ISODateWithMs)}};
     jobs::save(r, folder_);
+    if (withProject && j.project) {
+        cancelProjectWrite(j.id);
+        auto pw = std::make_shared<PendingWrite>();
+        pendingWrites_[j.id] = pw;
+        writer_.add(id, [folder = folder_, id, proj = j.project, pw] {
+            if (pw->skip.load()) return;
+            const std::string json = projectToJson(*proj);
+            std::lock_guard lock(pw->m);
+            if (pw->skip.load()) return;
+            if (!QDir().mkpath(jobs::jobFolder(id, folder))) return;
+            QSaveFile f(projectFile(id, folder));
+            if (!f.open(QIODevice::WriteOnly)) return;
+            if (f.write(QByteArray::fromStdString(json)) < 0) return;
+            f.commit();
+        }, {}, ProjectWriter::Queue::InPlace);
+    }
 }
 
 void RenderQueue::storeQueue() {
@@ -333,12 +358,14 @@ void RenderQueue::waitForIdle() {
         r->watcher.waitForFinished();
         finished(r);  // (which may start the next while the queue runs)
     }
+    writer_.wait();
 }
 
 bool RenderQueue::remove(int id) {
     const Job* j = job(id);
     if (!j || j->status == Status::Rendering || !take(id)) return false;
     std::erase_if(jobs_, [id](const Job& j) { return j.id == id; });
+    cancelProjectWrite(id);
     if (!folder_.isEmpty()) jobs::remove(storeId(id), folder_);
     emit changed();
     return true;
@@ -351,6 +378,7 @@ void RenderQueue::clearFinished() {
     for (int id : gone) {
         if (!take(id)) continue;  // (another Montage's by now)
         std::erase_if(jobs_, [id](const Job& j) { return j.id == id; });
+        cancelProjectWrite(id);
         if (!folder_.isEmpty()) jobs::remove(storeId(id), folder_);
     }
     if (!gone.empty()) emit changed();

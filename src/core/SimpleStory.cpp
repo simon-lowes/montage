@@ -29,11 +29,8 @@ bool nested(const Project& p, const Clip& c) {
 // The clip's own sound: the one clip on A1 linked to it, starting and ending with it.
 Id ownSound(const Sequence& s, const Clip& picture) {
     if (!picture.linkGroup) return 0;
-    const Track* a1 = track(s, kSoundTrack);
-    if (!a1) return 0;
-    for (const Clip& c : a1->clips)
-        if (c.linkGroup == picture.linkGroup && c.start == picture.start && c.duration == picture.duration) return c.id;
-    return 0;
+    const Clip* c = edit::clipAt(s, kSoundTrack, picture.start);
+    return c && c->linkGroup == picture.linkGroup && c->start == picture.start && c->duration == picture.duration ? c->id : 0;
 }
 
 // Whether any setting of a fixed attribute or effect differs from its default, apart from `allowed` (which may still

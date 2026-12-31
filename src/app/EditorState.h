@@ -13,6 +13,8 @@
 #include <memory>
 #include <set>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/EditOps.h"
@@ -124,6 +126,7 @@ public:
     // ---- Selection --------------------------------------------------------
     const std::vector<Id>& selectedClips() const { return selection_; }
     bool isSelected(Id clip) const;
+    std::vector<const Clip*> selectedVideoClipsAt(FrameTime frame) const;
     void setSelection(std::vector<Id> clips, bool expandLinked = true);
     // The clip the selection was made from (the first given to setSelection, not a linked partner it brought along)
     // while it is still selected, else the first selected; 0 with none. What the keyboard and a screen reader are on.
@@ -517,6 +520,8 @@ private:
     QString path_;
     QString realPath_;  // where that is, links followed (found when it was named, not by asking its drive again)
     std::vector<Id> selection_;
+    std::unordered_set<Id> selectionSet_;
+    void syncSelectionSet();
     Id primary_ = 0;
     Id selectedTransition_ = 0;
     Id inspectedChain_ = 0;

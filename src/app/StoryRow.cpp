@@ -459,8 +459,14 @@ StoryRow::StoryRow(EditorState* state, QWidget* parent) : QWidget(parent), state
     scroll_->setMinimumHeight(canvas_->minimumHeight() + scroll_->horizontalScrollBar()->sizeHint().height() + 4);
     v->addWidget(scroll_, 1);
 
-    for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched, &EditorState::selectionChanged})
+    for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched})
         connect(state_, sig, this, [this] { refresh(); });
+    connect(state_, &EditorState::selectionChanged, this, [this] {
+        const Sequence* s = state_->sequence();
+        const bool editable = s && complex_.isEmpty() && !state_->readOnly();
+        deleteButton_->setEnabled(editable && !state_->selectedClips().empty());
+        canvas_->update();
+    });
     connect(state_, &EditorState::playheadChanged, canvas_, [this] { canvas_->update(); });
     connect(&ThumbnailCache::instance(), &ThumbnailCache::ready, canvas_, [this] { canvas_->update(); });
     refresh();
@@ -731,13 +737,24 @@ void StoryClipSettings::refresh() {
     std::optional<simple::RowClip> rc;
     TrackRef where;
     if (s)
-        if (const Id focus = state_->focusClip()) {
-            const simple::Story st = simple::storyOf(p, *s);
-            for (auto [list, ref] : {std::pair{&st.story, simple::kStoryTrack}, std::pair{&st.titles, simple::kTitleTrack},
-                                     std::pair{&st.music, simple::kMusicTrack}, std::pair{&st.voice, simple::kVoiceTrack}})
-                for (const simple::RowClip& c : *list)
-                    if (c.clip == focus || (c.sound && c.sound == focus)) rc = c, where = ref;
-        }
+        if (const Id focus = state_->focusClip())
+            if (const auto loc = edit::locate(*s, focus)) {
+                const Clip& fc = trackAt(*s, loc->track)->clips[loc->index];
+                if (loc->track == simple::kStoryTrack || loc->track == simple::kTitleTrack ||
+                    loc->track == simple::kMusicTrack || loc->track == simple::kVoiceTrack) {
+                    where = loc->track;
+                    const Id snd = where == simple::kStoryTrack ? simple::soundOf(*s, fc.id)
+                                                                : (where.kind == TrackKind::Audio ? fc.id : 0);
+                    rc = simple::RowClip{fc.id, snd, fc.start, fc.duration, simple::hasFullModeWork(p, *s, fc.id)};
+                } else if (loc->track == simple::kSoundTrack && fc.linkGroup) {
+                    if (const Clip* vc = edit::clipAt(*s, simple::kStoryTrack, fc.start);
+                        vc && vc->linkGroup == fc.linkGroup && vc->start == fc.start && vc->duration == fc.duration &&
+                        simple::soundOf(*s, vc->id) == fc.id) {
+                        where = simple::kStoryTrack;
+                        rc = simple::RowClip{vc->id, fc.id, vc->start, vc->duration, simple::hasFullModeWork(p, *s, vc->id)};
+                    }
+                }
+            }
     const Clip* c = rc && s ? edit::clipById(*s, rc->clip) : nullptr;
     if (c) clip_ = c->id;
     heading_->setText(c ? QString::fromStdString(c->generator.type == "title" ? c->generator.s("text", "Title") : c->name)

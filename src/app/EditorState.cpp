@@ -440,8 +440,40 @@ void EditorState::redo() {
 // ---------------------------------------------------------------------------
 // Selection
 
+void EditorState::syncSelectionSet() {
+    selectionSet_.clear();
+    selectionSet_.reserve(selection_.size());
+    selectionSet_.insert(selection_.begin(), selection_.end());
+}
+
 bool EditorState::isSelected(Id clip) const {
-    return std::find(selection_.begin(), selection_.end(), clip) != selection_.end();
+    return selectionSet_.count(clip) != 0;
+}
+
+std::vector<const Clip*> EditorState::selectedVideoClipsAt(FrameTime frame) const {
+    std::vector<const Clip*> out;
+    const Sequence* s = sequence();
+    if (!s || selection_.empty()) return out;
+    if (selection_.size() <= 8) {
+        for (Id id : selection_) {
+            const auto loc = edit::locate(*s, id);
+            if (!loc || loc->track.kind != TrackKind::Video) continue;
+            const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
+            if (c.contains(frame)) out.push_back(&c);
+        }
+        return out;
+    }
+    std::unordered_map<Id, const Clip*> hits;
+    for (int vi = 0; vi < int(s->videoTracks.size()); ++vi) {
+        const Clip* c = edit::clipAt(*s, {TrackKind::Video, vi}, frame);
+        if (c && isSelected(c->id)) hits.emplace(c->id, c);
+    }
+    if (hits.empty()) return out;
+    out.reserve(hits.size());
+    for (Id id : selection_) {
+        if (const auto it = hits.find(id); it != hits.end()) out.push_back(it->second);
+    }
+    return out;
 }
 
 void EditorState::setSelection(std::vector<Id> clips, bool expandLinked) {
@@ -450,6 +482,7 @@ void EditorState::setSelection(std::vector<Id> clips, bool expandLinked) {
     if (expandLinked && sequence()) clips = edit::expandGroups(*sequence(), clips);
     if (clips == selection_ && selectedTransition_ == 0 && (clips.empty() || !inspectedChain_)) return;
     selection_ = std::move(clips);
+    syncSelectionSet();
     selectedTransition_ = 0;
     if (!selection_.empty()) inspectedChain_ = 0;
     emit selectionChanged();
@@ -463,12 +496,14 @@ Id EditorState::focusClip() const {
 void EditorState::clearSelection() {
     if (selection_.empty() && selectedTransition_ == 0) return;
     selection_.clear();
+    selectionSet_.clear();
     selectedTransition_ = 0;
     emit selectionChanged();
 }
 
 void EditorState::selectTransition(Id id) {
     selection_.clear();
+    selectionSet_.clear();
     selectedTransition_ = id;
     inspectedChain_ = 0;
     emit selectionChanged();
@@ -476,6 +511,7 @@ void EditorState::selectTransition(Id id) {
 
 void EditorState::inspectChain(Id owner) {
     selection_.clear();
+    selectionSet_.clear();
     selectedTransition_ = 0;
     inspectedChain_ = owner;
     emit selectionChanged();
@@ -543,6 +579,21 @@ const Clip* EditorState::primaryClip() const {
     const Sequence* s = sequence();
     if (!s || selection_.empty()) return nullptr;
     // Prefer a video clip when a linked A/V pair is selected.
+    if (selection_.size() > 8) {
+        std::unordered_map<Id, std::pair<TrackKind, const Clip*>> byId;
+        byId.reserve(selection_.size());
+        for (TrackRef r : allTracks(*s))
+            for (const Clip& c : trackAt(*s, r)->clips)
+                if (selectionSet_.count(c.id)) byId.emplace(c.id, std::pair<TrackKind, const Clip*>{r.kind, &c});
+        const Clip* first = nullptr;
+        for (Id id : selection_) {
+            const auto it = byId.find(id);
+            if (it == byId.end()) continue;
+            if (it->second.first == TrackKind::Video) return it->second.second;
+            if (!first) first = it->second.second;
+        }
+        return first;
+    }
     const Clip* first = nullptr;
     for (Id id : selection_) {
         auto loc = edit::locate(*s, id);
@@ -560,11 +611,23 @@ void EditorState::pruneSelection() {
     Id tr = selectedTransition_;
     if (!s) {
         selection_.clear();
+        selectionSet_.clear();
         selectedTransition_ = 0;
     } else {
-        selection_.erase(std::remove_if(selection_.begin(), selection_.end(),
-                                        [&](Id id) { return !edit::clipById(*s, id); }),
-                         selection_.end());
+        if (selection_.size() > 8) {
+            std::unordered_set<Id> live;
+            for (TrackRef r : allTracks(*s))
+                for (const Clip& c : trackAt(*s, r)->clips)
+                    if (selectionSet_.count(c.id)) live.insert(c.id);
+            selection_.erase(std::remove_if(selection_.begin(), selection_.end(),
+                                            [&](Id id) { return !live.count(id); }),
+                             selection_.end());
+        } else {
+            selection_.erase(std::remove_if(selection_.begin(), selection_.end(),
+                                            [&](Id id) { return !edit::clipById(*s, id); }),
+                             selection_.end());
+        }
+        if (selection_.size() != before) syncSelectionSet();
         if (selectedTransition_ && !edit::transitionById(const_cast<Sequence&>(*s), selectedTransition_))
             selectedTransition_ = 0;
     }
@@ -1551,6 +1614,7 @@ void EditorState::setActiveSequence(Id id) {
     if (gesture_) endGesture(true);
     project_.activeSequence = id;
     selection_.clear();
+    selectionSet_.clear();
     selectedTransition_ = 0;
     inspectedChain_ = 0;
     history_.touch();
@@ -1978,6 +2042,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     path_ = path;
     realPath_ = real;
     selection_.clear();
+    selectionSet_.clear();
     selectedTransition_ = 0;
     inspectedChain_ = 0;
     sourceMedia_ = 0;
@@ -2321,6 +2386,7 @@ void EditorState::newProject(Project start) {
     path_.clear();
     realPath_.clear();
     selection_.clear();
+    selectionSet_.clear();
     selectedTransition_ = 0;
     sourceMedia_ = 0;
     sourceIn_ = sourceOut_ = -1;

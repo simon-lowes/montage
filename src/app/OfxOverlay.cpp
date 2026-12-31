@@ -68,11 +68,8 @@ std::vector<OfxOverlay::Target> OfxOverlay::targets() const {
     const Sequence* s = state_->sequence();
     if (!s) return out;
     const FrameTime t = state_->playhead();
-    for (Id id : state_->selectedClips()) {
-        const auto loc = edit::locate(*s, id);
-        if (!loc || loc->track.kind != TrackKind::Video) continue;
-        const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
-        if (!c.contains(t)) continue;
+    for (const Clip* cp : state_->selectedVideoClipsAt(t)) {
+        const Clip& c = *cp;
         auto has = [](const Effect& e) {
             if (!e.enabled || e.type != "ofx") return false;
             const auto d = ofx::descriptionsFromJson(e.s("ofx_description"));

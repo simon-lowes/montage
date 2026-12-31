@@ -42,11 +42,8 @@ std::vector<MaskOverlay::Shape> MaskOverlay::shapes() const {
     const Sequence* s = state_->sequence();
     const FrameTime t = state_->playhead();
     if (!s) return out;
-    for (Id id : state_->selectedClips()) {
-        auto loc = edit::locate(*s, id);
-        if (!loc || loc->track.kind != TrackKind::Video) continue;
-        const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
-        if (!c.contains(t)) continue;
+    for (const Clip* cp : state_->selectedVideoClipsAt(t)) {
+        const Clip& c = *cp;
         const FrameTime lt = t - c.start;
         for (const Effect& e : c.effects) {
             const int shape = int(std::lround(e.p("mask.shape", lt)));
@@ -96,11 +93,8 @@ std::vector<MaskOverlay::Pin> MaskOverlay::pins() const {
     const Sequence* s = state_->sequence();
     const FrameTime t = state_->playhead();
     if (!s) return out;
-    for (Id id : state_->selectedClips()) {
-        auto loc = edit::locate(*s, id);
-        if (!loc || loc->track.kind != TrackKind::Video) continue;
-        const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
-        if (!c.contains(t)) continue;
+    for (const Clip* cp : state_->selectedVideoClipsAt(t)) {
+        const Clip& c = *cp;
         for (const Effect& e : c.effects) {
             // (and a Patch Fill's plane, once it follows one)
             if (!e.enabled || (e.type != "corner_pin" && !(e.type == "patch_fill" && e.p("planar", t - c.start, 0) > 0.5))) continue;
@@ -359,9 +353,8 @@ void MaskOverlay::paintScenePoints(QPainter& p) const {
     const Sequence* seq = state_->sequence();
     const FrameTime t = state_->playhead();
     if (!seq) return;
-    for (Id id : state_->selectedClips()) {
-        const Clip* c = edit::clipById(*seq, id);
-        if (!c || !c->contains(t)) continue;
+    for (const Clip* c : state_->selectedVideoClipsAt(t)) {
+        if (!c) continue;
         for (const Effect& e : c->effects) {
             if (!e.enabled || e.type != "camera_track" || e.p("show_points", t - c->start, 1) < 0.5) continue;
             auto& [text, solve] = solves_[e.id];
@@ -444,12 +437,10 @@ std::vector<MaskOverlay::CryptoTarget> MaskOverlay::cryptoTargets() const {
     const Sequence* s = state_->sequence();
     const FrameTime t = state_->playhead();
     if (!s || !exrAvailable()) return out;
-    for (Id id : state_->selectedClips()) {
-        auto loc = edit::locate(*s, id);
-        if (!loc || loc->track.kind != TrackKind::Video) continue;
-        const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
+    for (const Clip* cp : state_->selectedVideoClipsAt(t)) {
+        const Clip& c = *cp;
         const MediaItem* m = c.mediaId ? state_->project().findMedia(c.mediaId) : nullptr;
-        if (!c.contains(t) || !m || (m->kind != MediaKind::Video && m->kind != MediaKind::Image)) continue;
+        if (!m || (m->kind != MediaKind::Video && m->kind != MediaKind::Image)) continue;
         const FrameTime lt = t - c.start;
         // (the frame the compositor reads: render/Compositor.cpp clipSource)
         double sec = 0;
@@ -566,12 +557,10 @@ std::vector<MaskOverlay::ObjectTarget> MaskOverlay::objectTargets() const {
     const Sequence* s = state_->sequence();
     const FrameTime t = state_->playhead();
     if (!s) return out;
-    for (Id id : state_->selectedClips()) {
-        auto loc = edit::locate(*s, id);
-        if (!loc || loc->track.kind != TrackKind::Video) continue;
-        const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
+    for (const Clip* cp : state_->selectedVideoClipsAt(t)) {
+        const Clip& c = *cp;
         const MediaItem* m = c.mediaId ? state_->project().findMedia(c.mediaId) : nullptr;
-        if (!c.contains(t) || !m || m->kind != MediaKind::Video) continue;
+        if (!m || m->kind != MediaKind::Video) continue;
         const FrameTime lt = t - c.start;
         for (const Effect& e : c.effects)
             if (e.enabled && std::lround(e.p("mask.shape", lt)) == 3)

@@ -5,11 +5,13 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QFutureWatcher>
 #include <QPointF>
 #include <QImage>
 #include <QTimer>
 #include <QWidget>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -29,6 +31,7 @@ public:
     enum class Mode { Waveform = 0, Parade, Vectorscope, Histogram, Quad, Chromaticity };
 
     explicit ScopesWidget(QWidget* parent = nullptr);
+    ~ScopesWidget() override;
 
     Mode mode() const { return mode_; }
     void setMode(Mode m);
@@ -57,6 +60,9 @@ public:
     double outsideP3() const { return outsideP3_; }
     // The chromaticity scope's samples near a point (xy, or u'v' when cieUv()), for tests.
     int cieSamplesNear(double a, double b, double radius) const;
+    int guiAnalysisCountForTest() const { return guiAnalyses_.load(std::memory_order_relaxed); }
+    int workerAnalysisCountForTest() const { return workerAnalyses_->load(std::memory_order_relaxed); }
+    bool hasCodeValuesForTest() const { return codes_.width > 0 && codes_.height > 0; }
     // Primaries a Crosstalk moves, drawn on the chromaticity scope as arrows from where they were (CIE 1931 xy: each
     // pair's first point) to where it takes them; none, nothing drawn.
     void setPrimaryMoves(const std::vector<std::pair<QPointF, QPointF>>& xy);
@@ -143,10 +149,34 @@ private:
     std::unique_ptr<LightMeter> meter_;
     Mode mode_ = Mode::Waveform;
 
+    struct AnalysisResult {
+        uint64_t epoch = 0;
+        QString space;
+        double masterPeak = 1000;
+        Mode mode = Mode::Waveform;
+        bool cieUv = false;
+        double nitsTop = 10000;
+        int lumaR = 13933, lumaG = 46871, lumaB = 4732;
+        double peakNits = -1, averageNits = -1;
+        QImage sampled;
+        QImage small;
+        Image codes;
+        QImage trace;
+        std::array<QImage, 3> quad;
+        std::array<std::array<uint32_t, 256>, 4> hist{};
+        std::vector<uint32_t> cieCounts;
+        double outside709 = -1, outsideP3 = -1;
+    };
+    void onAnalysisFinished();
+
     QImage pending_;        // latest frame as received
+    QImage sampled_;        // downsampled frame in its original format (lazy SDR code conversion)
     QImage small_;          // downsampled RGB32 copy of the last analysed frame
-    Image codes_;           // the same frame's code values (the chromaticity scope)
+    Image codes_;           // the same frame's code values (HDR, or lazy chromaticity scope)
     bool dirty_ = false;    // pending_ not yet analysed
+    bool analyzing_ = false;
+    uint64_t epoch_ = 0;
+    QFutureWatcher<AnalysisResult> watcher_;
     FrameTime frameTime_ = -1;
     QTimer throttle_;
     QElapsedTimer sinceAnalysis_;
@@ -166,6 +196,8 @@ private:
     QPoint dragPos_;
     ScopePoint dragFrom_;
     double dragLuma_ = 0.5;
+    std::atomic<int> guiAnalyses_{0};
+    std::shared_ptr<std::atomic<int>> workerAnalyses_ = std::make_shared<std::atomic<int>>(0);
 };
 
 }  // namespace montage

@@ -46016,6 +46016,253 @@ print("added " + ui["name"])
         QVERIFY2(problems.isEmpty(), qPrintable(QStringLiteral("%1 problems:\n").arg(problems.size()) + problems.join(QLatin1Char('\n'))));
         state()->newProject();
     }
+
+    void largeProjectSelectionAndHitTestsStayQuick() {
+        // 10 tracks (6V/4A), 1,000 clips per track = 10,000 clips, with empty lead-in frames for rubber-band selection.
+        Project p;
+        constexpr int kVideoTracks = 6, kAudioTracks = 4, kPerTrack = 1000;
+        Sequence seq = makeSequence(p, "Dense", 1920, 1080, Rational{24, 1}, kVideoTracks, kAudioTracks);
+        constexpr FrameTime kLead = 2600, kDur = 24, kStep = 26;
+        for (int ti = 0; ti < kVideoTracks; ++ti) {
+            auto& clips = seq.videoTracks[size_t(ti)].clips;
+            clips.reserve(kPerTrack);
+            for (int k = 0; k < kPerTrack; ++k) {
+                Clip c = makeGeneratorClip(p, "color", kDur);
+                c.start = kLead + FrameTime(k) * kStep;
+                c.name = "Shot " + std::to_string(ti) + "-" + std::to_string(k);
+                clips.push_back(std::move(c));
+            }
+        }
+        for (int ti = 0; ti < kAudioTracks; ++ti) {
+            auto& clips = seq.audioTracks[size_t(ti)].clips;
+            clips.reserve(kPerTrack);
+            for (int k = 0; k < kPerTrack; ++k) {
+                const Id lg = p.newId();
+                seq.videoTracks[size_t(ti)].clips[size_t(k)].linkGroup = lg;
+                Clip c;
+                c.id = p.newId();
+                c.start = kLead + FrameTime(k) * kStep;
+                c.duration = kDur;
+                c.linkGroup = lg;
+                clips.push_back(std::move(c));
+            }
+        }
+        p.sequences.push_back(std::move(seq));
+        p.activeSequence = p.sequences.back().id;
+        const QString path = dir_.filePath(QStringLiteral("dense-timeline.montage"));
+        QVERIFY(saveProject(p, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        TimelineWidget* tl = timeline();
+        tl->resize(1200, 620);
+        tl->show();
+        QCoreApplication::processEvents();
+
+        // Hover / hit-test near the end of the 1,000-clip track (zoomed in so only a handful of clips fit in view).
+        while (tl->pixelsPerFrame() < 0.5) tl->zoomIn();
+        QScrollBar* hbar = tl->horizontalScrollBar();
+        hbar->setValue(hbar->maximum());
+        QCoreApplication::processEvents();
+        const int yRow = 50;  // inside the top video track row (below 30 px ruler)
+        const int xMin = 200;
+        const int xMax = std::max(xMin + 50, tl->viewport()->width() - 20);
+        QElapsedTimer clock;
+        work::Tally hoverTally;
+        clock.start();
+        for (int i = 0; i < 4000; ++i) {
+            const int x = xMin + (i * 17) % (xMax - xMin);
+            QMouseEvent ev(QEvent::MouseMove, QPointF(x, yRow), QPointF(x, yRow), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(tl->viewport(), &ev);
+        }
+        const qint64 hoverMs = clock.elapsed();
+        const int64_t hoverLayouts = hoverTally[work::Kind::TimelineLayout];
+        const int64_t hoverPaints = hoverTally[work::Kind::TimelinePaint];
+        const int64_t hoverCopies = hoverTally[work::Kind::ProjectCopies];
+
+        // Rubber-band marquee drag from empty lead-in across visible rows and hundreds/thousands of clips.
+        tl->zoomToFit();
+        QCoreApplication::processEvents();
+        state()->clearSelection();
+        const QPoint start(186, 40);
+        const QPoint end(std::max(300, tl->viewport()->width() - 10), std::max(260, tl->viewport()->height() - 10));
+        work::Tally rubberTally;
+        clock.restart();
+        QTest::mousePress(tl->viewport(), Qt::LeftButton, Qt::NoModifier, start);
+        for (int s = 1; s <= 12; ++s) {
+            const QPoint pt(start.x() + (end.x() - start.x()) * s / 12, start.y() + (end.y() - start.y()) * s / 12);
+            QTest::mouseMove(tl->viewport(), pt);
+        }
+        QTest::mouseRelease(tl->viewport(), Qt::LeftButton, Qt::NoModifier, end);
+        const qint64 rubberMs = clock.elapsed();
+        const int64_t rubberCopies = rubberTally[work::Kind::ProjectCopies];
+        const int64_t rubberLists = rubberTally[work::Kind::ClipListsBuilt];
+        const size_t selected = state()->selectedClips().size();
+
+        qInfo("10k-clip timeline timings: 4000 hovers(end)=%lld ms (layouts=%lld), rubber(12 steps, %zu selected)=%lld ms",
+              (long long)hoverMs, (long long)hoverLayouts, selected, (long long)rubberMs);
+        state()->newProject();
+        QVERIFY2(selected >= 500, qPrintable(QStringLiteral("expected >= 500 selected, got %1").arg(selected)));
+        QCOMPARE(hoverLayouts, int64_t(4000));
+        QCOMPARE(hoverPaints, int64_t(0));
+        QCOMPARE(hoverCopies, int64_t(0));
+        QCOMPARE(rubberCopies, int64_t(0));
+        QCOMPARE(rubberLists, int64_t(0));
+        QVERIFY2(hoverMs < 1500, qPrintable(QStringLiteral("4000 hovers took %1 ms").arg(hoverMs)));
+        QVERIFY2(rubberMs < 1500, qPrintable(QStringLiteral("rubber drag took %1 ms").arg(rubberMs)));
+    }
+
+    void scopesAnalyzeOffTheWindowsThread() {
+        ScopesWidget scopes;
+        scopes.resize(640, 420);
+        scopes.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&scopes));
+
+        QImage sdr4k(3840, 2160, QImage::Format_RGB32);
+        sdr4k.fill(qRgb(180, 90, 45));
+        QElapsedTimer clock;
+        clock.start();
+        scopes.setFrame(sdr4k, 0);
+        const qint64 enqueueMs = clock.elapsed();
+        QTRY_VERIFY_WITH_TIMEOUT(scopes.hasSignal(), 5000);
+        qInfo("scopes 4K SDR: setFrame=%lld ms, guiAnalyses=%d, workerAnalyses=%d, hasCodeValues=%d",
+              (long long)enqueueMs, scopes.guiAnalysisCountForTest(), scopes.workerAnalysisCountForTest(),
+              int(scopes.hasCodeValuesForTest()));
+        QVERIFY2(scopes.guiAnalysisCountForTest() == 0, qPrintable(QStringLiteral("guiAnalyses=%1").arg(scopes.guiAnalysisCountForTest())));
+        QVERIFY2(scopes.workerAnalysisCountForTest() >= 1, "expected scope analysis on worker thread");
+        QVERIFY2(!scopes.hasCodeValuesForTest(), "SDR Waveform should skip toCodeValues");
+
+        scopes.setMode(ScopesWidget::Mode::Quad);
+        QVERIFY(scopes.hasSignal());
+        QVERIFY2(!scopes.hasCodeValuesForTest(), "SDR Quad should skip toCodeValues");
+
+        scopes.setMode(ScopesWidget::Mode::Chromaticity);
+        QVERIFY2(scopes.hasCodeValuesForTest(), "Switching paused SDR frame to Chromaticity should lazily compute code values");
+        QCOMPARE(scopes.outsideRec709(), 0.0);
+
+        const ColorSpace& pq = *findColorSpace("rec2100pq");
+        const quint16 hi = quint16(std::lround(nitsToCode(pq, 1000) * 65535));
+        QImage hdrFrame(1920, 1080, QImage::Format_RGBA64);
+        hdrFrame.fill(QColor::fromRgba64(hi, hi, hi, 65535));
+        scopes.setMode(ScopesWidget::Mode::Waveform);
+        scopes.setSignal(hdrFrame, 1, QStringLiteral("rec2100pq"), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(scopes.hdr() && scopes.peakNits() > 0, 5000);
+        QCOMPARE(scopes.guiAnalysisCountForTest(), 0);
+        QVERIFY(scopes.hasCodeValuesForTest());
+        scopes.setNitsRange(1000);
+        QCOMPARE(scopes.traceRows(), int(std::lround(nitsToCode(pq, 1000) * 255)) + 1);
+
+        // clear() discards any in-flight analysis result.
+        scopes.setFrame(sdr4k, 2);
+        scopes.clear();
+        QVERIFY(!scopes.hasSignal());
+        QTest::qWait(120);
+        QVERIFY(!scopes.hasSignal());
+    }
+
+    void queuingLargeProjectWritesOffTheWindowsThread() {
+        Project big;
+        constexpr int kTracks = 16, kPerTrack = 250;
+        Sequence seq = makeSequence(big, "BigQueue", 1920, 1080, Rational{25, 1}, kTracks, 0);
+        for (int ti = 0; ti < kTracks; ++ti) {
+            auto& clips = seq.videoTracks[size_t(ti)].clips;
+            clips.reserve(kPerTrack);
+            for (int k = 0; k < kPerTrack; ++k) {
+                Clip c = makeGeneratorClip(big, "color", 24);
+                c.start = FrameTime(k) * 24;
+                c.name = "QueueShot " + std::to_string(ti) + "-" + std::to_string(k);
+                Effect cc = makeEffect(big, "color_correct");
+                cc.params["exposure"].keys = {Keyframe{0, -0.2}, Keyframe{12, 0.3}, Keyframe{23, 0.0}};
+                c.effects.push_back(cc);
+                clips.push_back(std::move(c));
+            }
+        }
+        big.sequences.push_back(std::move(seq));
+        big.activeSequence = big.sequences.back().id;
+
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString qFolder = temp.filePath(QStringLiteral("queue"));
+        const QString dFolder = temp.filePath(QStringLiteral("djobs"));
+
+        ExportSettings es;
+        es.path = temp.filePath(QStringLiteral("out.mp4")).toStdString();
+        es.videoCodec = "libx264";
+
+        // RenderQueue: metadata written immediately, project.json written off the GUI thread, remove() never resurrects it.
+        RenderQueue queue(nullptr, qFolder);
+        auto releaseQueue = qScopeGuard([&] {
+            queue.holdWriterForTest(false);
+            queue.waitWriterForTest();
+        });
+        queue.holdWriterForTest(true);
+        QElapsedTimer clock;
+        clock.start();
+        const int jobId = queue.add(QStringLiteral("Big Export"), QStringLiteral("H.264"), big, big.activeSequence, es);
+        const qint64 queueAddMs = clock.elapsed();
+        const QString jobDir = jobs::jobFolder(RenderQueue::storeId(jobId), qFolder);
+        const bool queueJobJson = QFileInfo::exists(jobDir + QStringLiteral("/job.json"));
+        const bool queueProjWhileHeld = QFileInfo::exists(jobDir + QStringLiteral("/project.json"));
+        queue.holdWriterForTest(false);
+        queue.waitWriterForTest();
+        const qint64 queueProjSize = QFileInfo(jobDir + QStringLiteral("/project.json")).size();
+
+        // Cancel/remove race: remove() before writer runs leaves no job folder.
+        queue.holdWriterForTest(true);
+        const int doomed = queue.add(QStringLiteral("Doomed"), QStringLiteral("H.264"), big, big.activeSequence, es);
+        const QString doomedDir = jobs::jobFolder(RenderQueue::storeId(doomed), qFolder);
+        QVERIFY(queue.remove(doomed));
+        queue.holdWriterForTest(false);
+        queue.waitWriterForTest();
+        const bool doomedGone = !QFileInfo::exists(doomedDir);
+
+        // DialogJobs: job.json written immediately, project.json written off the GUI thread, end() never resurrects it.
+        ConsolidateOptions co;
+        co.name = "Copy";
+        co.folder = temp.filePath(QStringLiteral("copy")).toStdString();
+        DialogJobs djobs(nullptr, dFolder);
+        auto releaseDjobs = qScopeGuard([&] {
+            djobs.holdWriterForTest(false);
+            djobs.waitWriterForTest();
+        });
+        djobs.holdWriterForTest(true);
+        clock.restart();
+        const QString cid = djobs.beginConsolidate(big, co, QStringLiteral("Copy Project"));
+        const qint64 djobMs = clock.elapsed();
+        const QString cDir = jobs::jobFolder(cid, dFolder);
+        const bool djobJson = QFileInfo::exists(cDir + QStringLiteral("/job.json"));
+        const bool djobProjWhileHeld = QFileInfo::exists(cDir + QStringLiteral("/project.json"));
+        djobs.holdWriterForTest(false);
+        djobs.waitWriterForTest();
+        jobs::Record rec;
+        const bool djobLoaded = jobs::load(cid, rec, dFolder);
+        const qint64 djobProjSize = QFileInfo(cDir + QStringLiteral("/project.json")).size();
+
+        djobs.holdWriterForTest(true);
+        const QString fast = djobs.beginConsolidate(big, co, QStringLiteral("Fast"));
+        const QString fastDir = jobs::jobFolder(fast, dFolder);
+        djobs.end(fast, true, false);
+        djobs.holdWriterForTest(false);
+        djobs.waitWriterForTest();
+        const bool fastProjGone = !QFileInfo::exists(fastDir + QStringLiteral("/project.json"));
+
+        qInfo("4k-clip queue timings: RenderQueue::add=%lld ms (projWhileHeld=%d, projBytes=%lld, doomedGone=%d), "
+              "DialogJobs::beginConsolidate=%lld ms (projWhileHeld=%d, projBytes=%lld, resumable=%d, fastProjGone=%d)",
+              (long long)queueAddMs, int(queueProjWhileHeld), (long long)queueProjSize, int(doomedGone),
+              (long long)djobMs, int(djobProjWhileHeld), (long long)djobProjSize,
+              int(djobLoaded && rec.data.value("resumable").toBool()), int(fastProjGone));
+
+        QVERIFY(queueJobJson);
+        QVERIFY2(!queueProjWhileHeld, "RenderQueue wrote project.json synchronously on the window thread");
+        QVERIFY2(queueProjSize > 500000, qPrintable(QString::number(queueProjSize)));
+        QVERIFY(doomedGone);
+        QVERIFY2(queueAddMs < 500, qPrintable(QStringLiteral("RenderQueue::add took %1 ms").arg(queueAddMs)));
+
+        QVERIFY(djobJson);
+        QVERIFY2(!djobProjWhileHeld, "DialogJobs wrote project.json synchronously on the window thread");
+        QVERIFY2(djobProjSize > 500000, qPrintable(QString::number(djobProjSize)));
+        QVERIFY(djobLoaded && rec.data.value("resumable").toBool());
+        QVERIFY(fastProjGone);
+        QVERIFY2(djobMs < 500, qPrintable(QStringLiteral("DialogJobs::beginConsolidate took %1 ms").arg(djobMs)));
+    }
 };
 
 // Run by ctest in three parts (tests/CMakeLists.txt), each its own process with its own time limit: with
