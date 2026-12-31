@@ -97,6 +97,10 @@ QImage renderProgramFrameRgba8(const Project& p, const Sequence& seq, FrameTime 
 // How many times clips' layers have been placed by their transforms on the CPU since the program started: once a layer,
 // or once each time through its transform's shutter (motion blur on the transform), for tests.
 uint64_t transformLayerDraws();
+// How many titles have been put over what is beneath them by only the part of the frame they reach, for tests.
+uint64_t titlePartsPut();
+// The same for clips' layers placed by their transforms.
+uint64_t layerPartsPut();
 
 // For tests, where the models are not installed: what stands in for them on a clip's picture (the people's matte, the
 // still model's depth, the faces), on the CPU's path and the GPU's alike. An unset one is the model itself. Set before

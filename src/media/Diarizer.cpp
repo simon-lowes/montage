@@ -296,7 +296,7 @@ std::shared_ptr<Models> loadModels(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<Models>();  // kept for the session, never torn down
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.segmentation.get(), k.embedding.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     const ModelPack& pack = speakerModel();
     if (!pack.installed()) {

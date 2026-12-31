@@ -81,6 +81,8 @@ SVTJPEGXS=$(sed -n 's/^SVTJPEGXS_ROOT:[A-Z]*=//p' "$BUILD/CMakeCache.txt" | head
 scripts/package-licences.sh "$LIC" "$BUILD" "$C2PA" "$FFSHARE" "$SVTJPEGXS"
 SOURCES=${MONTAGE_SOURCES_DIR:-}
 [ -z "$SOURCES" ] || mkdir -p "$SOURCES"
+# The version of the older abseil whose DLLs the workflow took for MSYS2's ONNX Runtime, if it did.
+ABSEIL=$PREFIX/share/montage-abseil.txt
 owners="$(mktemp)"
 (cd "$OUT" && find . -name '*.dll' | sed 's|^\./||') | while read -r rel; do
   name=$(basename "$rel")
@@ -90,6 +92,7 @@ owners="$(mktemp)"
   esac
   pkg=$(pacman -Qqo "$src" 2> /dev/null || true)
   if [ -z "$pkg" ] && [ -n "$FFSHARE" ] && [[ "$name" =~ ^(av|sw|postproc) ]]; then pkg=ffmpeg; fi
+  if [ -z "$pkg" ] && [ -s "$ABSEIL" ] && [[ "$name" == libabsl_* ]]; then pkg=abseil-before; fi
   echo "${pkg:-unknown} $name"
 done | sort > "$owners"
 index="$LIC/BUNDLED.txt"
@@ -105,11 +108,26 @@ for pkg in $(cut -d' ' -f1 "$owners" | sort -u); do
     {
       echo "ffmpeg $ffversion: GPL-2.0-or-later (this build; its configure line is ffmpeg/configure.txt)"
       echo "  source: https://ffmpeg.org/releases/ffmpeg-$ffversion.tar.xz, built by scripts/build-ffmpeg.sh"
+      echo "  with x265 linked in (GPL-2.0-or-later, ffmpeg/x265-COPYING.txt): x265_*.tar.gz among the release's sources, as"
+      echo "  released, and what is changed in it is cmake/PatchX265.cmake in Montage's source"
       echo "  with SRT linked in (MPL-2.0, ffmpeg/SRT-LICENSE.txt), changed in one place: its source as built is"
       echo "  srt-*-montage.tar.gz among the release's sources, and the change is in scripts/build-ffmpeg.sh"
       echo "  files: $files"
     } >> "$index"
-    [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/srt-*-montage.tar.gz "$SOURCES/"
+    [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/x265_*.tar.gz "$FFSHARE"/srt-*-montage.tar.gz "$SOURCES/"
+    continue
+  fi
+  if [ "$pkg" = abseil-before ]; then
+    version=$(cat "$ABSEIL")
+    mkdir -p "$LIC/abseil-cpp"
+    cp LICENSES/Apache-2.0.txt "$LIC/abseil-cpp/"
+    url="https://repo.msys2.org/mingw/sources/mingw-w64-abseil-cpp-$version.src.tar.zst"
+    {
+      echo "abseil-cpp $version: Apache-2.0 (the release MSYS2's ONNX Runtime is built with, beside its newer one)"
+      echo "  source: $url (MSYS2 package $PKGPREFIX-abseil-cpp)"
+      echo "  files: $files"
+    } >> "$index"
+    [ -z "$SOURCES" ] || curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
     continue
   fi
   if [ "$pkg" = unknown ]; then
@@ -128,7 +146,7 @@ for pkg in $(cut -d' ' -f1 "$owners" | sort -u); do
     echo "  files: $files"
   } >> "$index"
   if [ -n "$SOURCES" ] && [ ! -e "$SOURCES/$(basename "$url")" ]; then
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/$(basename "$url")" "$url"
   fi
 done
 rm -f "$owners"

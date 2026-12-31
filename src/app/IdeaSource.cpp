@@ -7,10 +7,12 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <utility>
 
 #include "EditorState.h"
 #include "WorkThreads.h"
 #include "media/LanguageModel.h"
+#include "media/ModelRest.h"
 #include "render/IdeaTitles.h"
 
 namespace montage {
@@ -21,17 +23,28 @@ struct IdeaSource::Shared {
     std::mutex model;
     std::function<bool()> installed = [] { return languageModelAvailable() && ::montage::languageModel().installed(); };
     std::function<std::shared_ptr<LanguageModel>()> load = [] { return installedLanguageModel(); };
-    bool tried = false;
+    bool tried = false, worked = false;
     std::shared_ptr<LanguageModel> loaded;
     // (with `model` held) Looked for again while it is not installed, so one downloaded after startup is used from then
-    // on; one installed that fails to load is not tried again.
+    // on; one installed that fails to load is not tried again, unless it did load before (it is then, after a while).
+    // Let go when unused for a while, and then looked for again.
     LanguageModel* languageModel() {
-        if (!tried && installed()) {
+        if (!loaded && (!tried || (worked && asked.before(kModelTriedAgain))) && installed()) {
             tried = true;
             loaded = load();
+            worked = worked || loaded;
+            asked.now();
         }
+        used.now();
         return loaded.get();
     }
+    LastUse used, asked;
+    ModelRest rest{[this](std::chrono::milliseconds unused) -> std::shared_ptr<void> {
+        std::unique_lock lock(model, std::try_to_lock);
+        if (!lock || !loaded || !used.before(unused)) return nullptr;
+        tried = false;
+        return std::exchange(loaded, nullptr);
+    }};
 };
 
 namespace {

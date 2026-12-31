@@ -276,8 +276,12 @@ std::shared_ptr<Model> loadModel(const std::string& from, const std::string& to,
     static auto* cache = new std::vector<std::pair<std::string, std::shared_ptr<Model>>>();  // the last two pairs used
     const std::string key = from + ">" + to;
     std::lock_guard lock(m);
-    for (auto& [k, v] : *cache)
-        if (k == key) return v;
+    for (auto it = cache->begin(); it != cache->end(); ++it) {
+        if (it->first != key) continue;
+        if (keptReady(it->second, [](auto& k) { return std::vector{k.encoder.get(), k.decoder.get()}; })) return it->second;
+        cache->erase(it);
+        break;
+    }
     if (!ortUsable(error)) return nullptr;
     const ModelPack* pack = translationModel(from, to);
     const PairEntry* entry = findPair(from, to);

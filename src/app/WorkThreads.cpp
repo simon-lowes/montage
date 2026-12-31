@@ -28,4 +28,13 @@ QThreadPool* fileWork() {
     return pool;
 }
 
+QThreadPool* deviceWork() {
+    static QThreadPool* const pool = [] {
+        QThreadPool* p = made(16, [] { deviceWork()->waitForDone(); });
+        p->setExpiryTimeout(1000);
+        return p;
+    }();
+    return pool;
+}
+
 }  // namespace montage

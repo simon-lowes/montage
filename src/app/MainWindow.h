@@ -577,6 +577,14 @@ public:
     // Whether the GPU's shaders are being built, off the window's thread, before GPU rendering starts for the first time
     // (gpu::prepareShaders); frames render on the CPU until then.
     bool preparingGpu() const { return gpuPreparing_.valid(); }
+    // Whether the graphics device's start is still to come or under way (it waits for the window to be drawn for the first
+    // time, then goes on beside it); frames render on the CPU until it ends.
+    bool startingGpu() const { return bool(gpuStarted_); }
+    // Whether this start's scan for plug-ins is under way.
+    bool scanningPlugins() const { return scanningPlugins_; }
+    // The graphics device started now where that is still to come, or waited for, and the OpenFX plug-ins' OpenGL where they
+    // are still being looked for: before anything that is to be drawn as it would be later (an export, previews).
+    void startGraphicsNow();
     bool applyWorkspace(const QString& name);
     bool saveWorkspace(const QString& name);    // false for an empty name, a built-in's or one with a slash
     bool deleteWorkspace(const QString& name);  // saved ones only
@@ -826,6 +834,16 @@ private:
     void stopPreparingGpu();
     std::shared_ptr<std::atomic<bool>> gpuPrepareStop_;
     std::future<void> gpuPreparing_;
+    // The graphics device's start, put off until the window has been drawn: begun (its driver's part on a thread of its
+    // own), then ended on this one, where gpuStarted_ (null once done) takes it up.
+    void startGpuOncePainted(std::function<void()> started);
+    void beginStartingGpu();
+    void endStartingGpu();
+    std::function<void()> gpuStarted_;
+    std::future<void> gpuStarting_;
+    // The OpenFX plug-ins' OpenGL, set up once a scan has found one to use it (wantPluginGl_), after the graphics device.
+    void startPluginGl();
+    bool scanningPlugins_ = false, wantPluginGl_ = false;
     void startBackgroundRender();
     void stopBackgroundRender();  // cancels a running job and waits for the next quiet spell
     int renderBarGeneration_ = 0;

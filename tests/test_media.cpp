@@ -3,6 +3,7 @@
 #include <QtTest>
 #include <QElapsedTimer>
 #ifdef Q_OS_UNIX
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -110,6 +111,7 @@
 #include "media/Analysis.h"
 #include "media/DescribePicture.h"
 #include "media/LanguageModel.h"
+#include "media/ModelRest.h"
 #include "media/Inference.h"
 #include "media/Proxy.h"
 #include "media/Av2.h"
@@ -66232,6 +66234,109 @@ private slots:
         QVERIFY(!edit::matchSequenceToMedia(s2, src));  // not empty
     }
 
+    void unusedModelsGiveTheirMemoryBack() {
+        // A holder is asked for its model while it lives; only one nothing has used for that long lets it go.
+        using namespace std::chrono_literals;
+        restModels(0ms);  // (what the tests before left)
+        {
+            LastUse used;
+            std::shared_ptr<int> model = std::make_shared<int>(7);
+            const std::weak_ptr<int> alive = model;
+            ModelRest rest([&](std::chrono::milliseconds unused) -> std::shared_ptr<void> {
+                return used.before(unused) ? std::exchange(model, nullptr) : nullptr;
+            });
+            QCOMPARE(restModels(1h), 0);
+            QVERIFY(model);
+            auto taken = takeUnusedModels(0ms);
+            QCOMPARE(int(taken.size()), 1);
+            QVERIFY(!model && !alive.expired());  // (taken at once, freed when the caller says)
+            freeModels(std::move(taken));
+            QVERIFY(alive.expired());
+            QCOMPARE(restModels(0ms), 0);
+        }
+        QCOMPARE(restModels(0ms), 0);
+        // A model run by ONNX Runtime opens again at its next run, with the same answer, and not before it is let go.
+        std::string err;
+        if (!montage::inferenceDevices().empty()) {
+            int early = -1, late = -1, again = -1;
+            QVERIFY2(inferenceCheck(&err, [&] {
+                         early = restModels(1h);
+                         late = restModels(0ms);
+                         again = restModels(0ms);
+                     }), err.c_str());
+            QCOMPARE(early, 0);
+            QCOMPARE(late, 1);
+            QCOMPARE(again, 0);
+        }
+        // The language model: not while something holds it; afterwards it is loaded again when asked for.
+        if (languageModelAvailable()) {
+            const std::string file = MONTAGE_TEST_DATA_DIR "/llm/stories260K.gguf";
+            auto lm = LanguageModel::load(file, &err);
+            QVERIFY2(lm, err.c_str());
+            const LanguageModel* first = lm.get();
+            WriteRequest r;
+            r.prompt = "Once upon a time";
+            r.maxTokens = 20;
+            const std::string words = lm->write(r, &err);
+            QVERIFY2(!words.empty(), err.c_str());
+            QCOMPARE(restModels(0ms), 0);
+            const std::weak_ptr<LanguageModel> alive = lm;
+            lm.reset();
+            lm = LanguageModel::load(file, &err);
+            QCOMPARE(static_cast<const LanguageModel*>(lm.get()), first);  // (kept meanwhile)
+            lm.reset();
+            QCOMPARE(restModels(1h), 0);
+            QVERIFY(!alive.expired());
+            QCOMPARE(restModels(0ms), 1);
+            QVERIFY(alive.expired());
+            lm = LanguageModel::load(file, &err);
+            QVERIFY2(lm, err.c_str());
+            QCOMPARE(lm->write(r, &err), words);
+        }
+    }
+
+    void evictedModelConcurrentReadyWaitsForOpen() {
+        using namespace std::chrono_literals;
+        if (montage::inferenceDevices().empty()) QSKIP("ONNX Runtime unavailable");
+        restModels(0ms);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string file = dir.filePath(QStringLiteral("identity.onnx")).toStdString();
+        KeptInferenceTest t = openKeptInferenceTest(file);
+        QVERIFY(t.run());
+        QCOMPARE(restModels(0ms), 1);
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::remove(QString::fromStdString(file)));
+        QCOMPARE(::mkfifo(file.c_str(), 0600), 0);
+        std::atomic<bool> ranOk{true}, runDone{false};
+        std::thread opener([&] {
+            ranOk = t.run();
+            runDone = true;
+        });
+        // Wait until opener has opened the FIFO read end and is blocked inside open() holding OrtModel::mutex_.
+        int fd = -1;
+        for (int i = 0; i < 200 && fd < 0 && !runDone.load(); ++i) {
+            fd = ::open(file.c_str(), O_WRONLY | O_NONBLOCK);
+            if (fd < 0) QTest::qWait(10);
+        }
+        std::atomic<int> readyState{0};
+        std::thread checker([&] { readyState = t.ready() ? 1 : -1; });
+        QTest::qWait(50);
+        const int duringOpen = readyState.load();
+        // Remove the path before closing the writer so checker cannot block on a second FIFO open; then send EOF.
+        QFile::remove(QString::fromStdString(file));
+        if (fd >= 0) ::close(fd);
+        opener.join();
+        checker.join();
+        QVERIFY(!ranOk.load());
+        QCOMPARE(duringOpen, 0);
+        QCOMPARE(readyState.load(), -1);
+#else
+        QVERIFY(QFile::remove(QString::fromStdString(file)));
+        QVERIFY(!t.ready());
+#endif
+    }
+
     void inferenceDevices() {
         // The processor is always among the devices; a model runs in every mode (falling back to the processor when the
         // device chosen cannot take it), and the environment variable wins over the setting.
@@ -67518,7 +67623,11 @@ private slots:
         QCOMPARE(a, 0.0);
         QVERIFY2(std::fabs(step - 4 / 120.0) < 1e-9, qPrintable(QString::number(step)));
         QVERIFY2(b <= 0.2 + 1e-9, qPrintable(QString::number(b)));
-        // Analysed again further on: the first stretch is still analysed.
+        // Analysed again further on, the model let go meanwhile and the graphs Montage writes beside it gone with it (a model
+        // removed and downloaded again): the first stretch is still analysed.
+        QVERIFY(restModels(std::chrono::milliseconds(0)) >= 1);
+        for (const char* graph : {"vda-small-encoder.onnx", "vda-small-temporal.onnx", "vda-small-decoder.onnx"})
+            QVERIFY2(QFile::remove(QString::fromStdString(videoDepthModel().directory()) + "/" + graph), graph);
         QVERIFY2(analyzeVideoDepth(video, 0.3, 1, 140, {}, &err), err.c_str());
         QVERIFY(analysedDepthRange(video, a, b, &step));
         QCOMPARE(a, 0.0);

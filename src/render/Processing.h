@@ -292,6 +292,9 @@ std::vector<float> buildFlatCurve(const std::string& points, int n = 360, bool c
 
 // Composites `src` over `dst` (same size) with a blend mode and opacity.
 void blendOnto(Image& dst, const Image& src, const std::string& mode, float opacity);
+// `part` put over dst with its top left corner at left, top: as blendOnto does with a picture of dst's size that is clear
+// everywhere else.
+void blendPartOnto(Image& dst, const Image& part, int left, int top, const std::string& mode = "normal", float opacity = 1);
 // A blend mode's index ("normal" 0, "add", "multiply", "screen", "overlay"...), and one channel of it: `source` blended
 // onto `backdrop` (straight, not premultiplied).
 int blendModeIndex(const std::string& mode);

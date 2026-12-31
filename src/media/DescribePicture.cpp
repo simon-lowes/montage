@@ -122,7 +122,9 @@ std::shared_ptr<PictureDescriber> PictureDescriber::load(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<PictureDescriber>();  // kept for the session
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+#ifdef MONTAGE_WITH_ONNXRUNTIME
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.d_->vision.get(), k.d_->embed.get(), k.d_->encoder.get(), k.d_->decoder.get()}; })) return *cached;
+#endif
     const ModelPack& pack = describeModel();
     if (!pack.installed()) {
         if (error) *error = "The picture description model is not downloaded";

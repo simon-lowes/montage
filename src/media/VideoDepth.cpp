@@ -525,7 +525,7 @@ std::shared_ptr<VideoDepthStages> videoDepthOnnx(const std::string& folder, std:
     static std::mutex m;
     static auto* cached = new std::shared_ptr<OnnxStages>();  // kept for the session, never torn down
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.encoder.get(), k.temporalModules.get(), k.decoder.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     const std::string dir = videoDepthFolder(error);
     if (dir.empty()) return nullptr;

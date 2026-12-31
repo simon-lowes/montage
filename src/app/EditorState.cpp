@@ -271,21 +271,22 @@ bool EditorState::edit(const QString& label, const std::function<bool(Project&, 
     if (gesture_) endGesture(true);
     Sequence* s = project_.active();
     if (!s) return false;
-    Project before = project_;
-    work::add(work::Kind::ProjectCopies);
+    // (the undo step: what the edit leaves as it is it shares with the one before, so only what changes is copied)
+    ProjectState before = history_.state(project_);
     if (!fn(project_, *project_.active())) {
-        project_ = std::move(before);
+        before.restore(project_);
         return false;
     }
-    followDucks(before, true);
+    Project was;  // (made only where ducks are followed)
+    followDucks([&](Id id) { return was = before.project(), was.findSequence(id); }, true);
     followScript(before);
     work::add(work::Kind::ProjectCompares);
-    if (project_ == before) return true;
+    if (before.same(project_)) return true;
     QDateTime now = QDateTime::currentDateTimeUtc();
     bool merge = !mergeKey.isEmpty() && mergeKey == lastMergeKey_ && history_.canUndo() &&
                  (mergeKey == undoGroup_ || (lastMergeTime_.isValid() && lastMergeTime_.msecsTo(now) < 1500));
     if (merge) history_.touch();
-    else history_.push(label.toStdString(), std::move(before));  // (the copy made above is the undo step: not copied again)
+    else history_.push(label.toStdString(), std::move(before));
     lastMergeKey_ = mergeKey;
     lastMergeTime_ = now;
     pruneSelection();
@@ -301,15 +302,14 @@ bool EditorState::amend(const std::function<bool(Project&, Sequence&)>& fn) {
     if (gesture_) endGesture(true);
     Sequence* s = project_.active();
     if (!s) return false;
-    Project before = project_;
-    work::add(work::Kind::ProjectCopies);
+    const ProjectState before = history_.state(project_);
     if (!fn(project_, *project_.active())) {
-        project_ = std::move(before);
+        before.restore(project_);
         return false;
     }
     followScript(before);
     work::add(work::Kind::ProjectCompares);
-    if (project_ == before) return true;
+    if (before.same(project_)) return true;
     history_.touch();
     emit projectChanged();
     emit fileStateChanged();
@@ -320,8 +320,8 @@ bool EditorState::amendFacts(const std::function<bool(Project&)>& fn) {
     // (as applyProbedFacts: undoing an edit made before the facts were found must not take them away)
     const bool changed = fn(project_);
     bool any = changed;
-    history_.forEachState([&](Project& p) { any = fn(p) || any; });
-    if (gesture_) any = fn(gesture_->origin) || any;
+    history_.forEachState([&](Project& p) { any = fn(p) || any; }, gesture_ ? &gesture_->origin : nullptr);
+    if (gesture_) gesture_->base.reset();
     if (!any) return false;
     // (only states undo can bring back changed: the project as it would be saved did not, so it is not modified)
     if (!readOnly_ && changed) history_.touch();
@@ -344,31 +344,50 @@ bool EditorState::apply(const QString& label, const std::function<edit::Result(P
 void EditorState::beginGesture(const QString& label) {
     if (refuseReadOnly()) return;  // no gesture: its updates change nothing
     if (gesture_) endGesture(true);
-    gesture_ = Gesture{label, project_, false};
-    work::add(work::Kind::ProjectCopies);
+    const Sequence* s = project_.active();
+    gesture_ = Gesture{label, history_.state(project_), s ? s->id : 0, std::nullopt, false};
     lastMergeKey_.clear();
+}
+
+const Sequence* EditorState::ensureGestureBase() const {
+    if (!gesture_ || !gesture_->sequenceId) return nullptr;
+    if (!gesture_->base) {
+        Project p = gesture_->origin.project();
+        Sequence* s = p.findSequence(gesture_->sequenceId);
+        if (!s) return nullptr;
+        int64_t n = 0;
+        for (const Track& t : s->videoTracks) n += int64_t(t.clips.size());
+        for (const Track& t : s->audioTracks) n += int64_t(t.clips.size());
+        if (n) work::add(work::Kind::ClipsKept, n);
+        gesture_->base = std::move(*s);
+    }
+    return &*gesture_->base;
 }
 
 void EditorState::updateGesture(const std::function<void(Project&, Sequence&)>& fn) {
     if (!gesture_) return;
-    project_ = gesture_->origin;
-    work::add(work::Kind::ProjectCopies);
+    gesture_->origin.restore(project_);
     if (Sequence* s = project_.active()) fn(project_, *s);
-    followDucks(gesture_->origin, false);
+    followDucks([this](Id id) -> const Sequence* {
+        const Sequence* b = ensureGestureBase();
+        return b && b->id == id ? b : nullptr;
+    }, false);
     work::add(work::Kind::ProjectCompares);
-    gesture_->changed = !(project_ == gesture_->origin);
+    gesture_->changed = !gesture_->origin.same(project_);
     emit projectChanged();
 }
 
-void EditorState::followScript(const Project& before) {
+void EditorState::followScript(const ProjectState& before) {
     if (project_.script.text.empty()) return;
-    if (const std::vector<Id> changed = transcriptsChanged(before, project_); !changed.empty()) findScriptTakesIn(project_, changed);
+    Project was;
+    was.media = before.files()->media;
+    if (const std::vector<Id> changed = transcriptsChanged(was, project_); !changed.empty()) findScriptTakesIn(project_, changed);
 }
 
-void EditorState::followDucks(const Project& before, bool say) {
+void EditorState::followDucks(const std::function<const Sequence*(Id)>& before, bool say) {
     Sequence* s = project_.active();
     if (!s || !hasKeptDucks(*s)) return;
-    const DuckRefresh r = refreshKeptDucks(project_, *s, before.findSequence(s->id));
+    const DuckRefresh r = refreshKeptDucks(project_, *s, before(s->id));
     if (say && r.clips && r.kept) message(tr("Auto Duck was made again and kept %n keyframe(s) moved by hand", "", r.kept), 5000);
     if (r.unheard) emit ducksUnheard();
 }
@@ -384,7 +403,7 @@ void EditorState::endGesture(bool commit) {
         emit edited(g.label);
         emit fileStateChanged();
     } else if (!commit) {
-        project_ = std::move(g.origin);
+        g.origin.restore(project_);
     }
     emit projectChanged();
 }
@@ -706,8 +725,8 @@ bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fre
         return changed;
     };
     const bool changed = apply(project_);
-    history_.forEachState(apply);
-    if (gesture_) apply(gesture_->origin);
+    history_.forEachState(apply, gesture_ ? &gesture_->origin : nullptr);
+    if (gesture_) gesture_->base.reset();
     if (changed) history_.touch();  // (saved, or the next open would have the old length)
     return changed;
 }
@@ -823,8 +842,8 @@ bool EditorState::noteRecordedLength(Id media, double seconds) {
         return changed;
     };
     apply(project_);
-    history_.forEachState(apply);
-    if (gesture_) apply(gesture_->origin);
+    history_.forEachState(apply, gesture_ ? &gesture_->origin : nullptr);
+    if (gesture_) gesture_->base.reset();
     history_.touch();
     // (its pictures read again from the file as it is now: the new end decoded once it is written)
     MediaPool::instance().forget(path, false);
@@ -936,8 +955,8 @@ void EditorState::startCredentialRead(const MediaItem& m) {
                 return changed;
             };
             const bool changed = apply(self->project_);
-            self->history_.forEachState(apply);
-            if (self->gesture_) apply(self->gesture_->origin);
+            self->history_.forEachState(apply, self->gesture_ ? &self->gesture_->origin : nullptr);
+            if (self->gesture_) self->gesture_->base.reset();
             if (!changed) return;
             self->history_.touch();
             emit self->projectChanged();
@@ -2033,8 +2052,8 @@ void EditorState::footageScanned(const std::vector<OldFootage>& found, bool soun
     // (in every state undo can bring back too; nothing to save)
     auto everywhere = [&](const std::function<bool(Project&)>& f) {
         const bool here = f(project_);
-        history_.forEachState(f);
-        if (gesture_) f(gesture_->origin);
+        history_.forEachState(f, gesture_ ? &gesture_->origin : nullptr);
+        if (gesture_) gesture_->base.reset();
         return here;
     };
     for (const OldFootage& o : found) {

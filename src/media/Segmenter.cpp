@@ -103,7 +103,7 @@ std::shared_ptr<Models> loadModels(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<Models>();
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.encoder.get(), k.decoder.get(), k.attention.get(), k.memory.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     const ModelPack& pack = objectModel();
     if (!pack.installed()) {

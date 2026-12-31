@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <limits>
 #include <set>
+#include <unordered_map>
 
 #include "EditOps.h"
 #include "StoredAnalysis.h"
@@ -69,7 +70,17 @@ int shotChangeZone(Rational fps, const CaptionLimits& limits) {
 std::vector<FrameTime> captionShotChanges(const Sequence& seq, const Project* project) {
     const FrameTime last = seq.duration();
     std::set<FrameTime> out;
-    const std::vector<Id> through = edit::throughEdits(seq);
+    std::vector<Id> through = edit::throughEdits(seq);
+    std::sort(through.begin(), through.end());
+    std::unordered_map<Id, const Clip*> byId;  // (the first with it, as edit::clipById finds)
+    if (std::any_of(seq.videoTracks.begin(), seq.videoTracks.end(), [](const Track& t) { return !t.muted && !t.transitions.empty(); }))
+        for (const std::vector<Track>* tracks : {&seq.videoTracks, &seq.audioTracks})
+            for (const Track& t : *tracks)
+                for (const Clip& c : t.clips) byId.emplace(c.id, &c);
+    auto clipOf = [&byId](Id id) {
+        const auto it = id ? byId.find(id) : byId.end();
+        return it == byId.end() ? nullptr : it->second;
+    };
     auto picture = [](const Clip& c) { return c.enabled && !c.isGenerator(); };
     for (size_t ti = 0; ti < seq.videoTracks.size(); ++ti) {
         const Track& t = seq.videoTracks[ti];
@@ -77,16 +88,18 @@ std::vector<FrameTime> captionShotChanges(const Sequence& seq, const Project* pr
         // (edits the picture runs straight through or dissolves across)
         std::set<FrameTime> smooth;
         for (const Clip& c : t.clips)
-            if (std::find(through.begin(), through.end(), c.id) != through.end()) smooth.insert(c.end());
+            if (std::binary_search(through.begin(), through.end(), c.id)) smooth.insert(c.end());
         for (const Transition& tr : t.transitions) {
-            if (const Clip* b = tr.clipB ? edit::clipById(seq, tr.clipB) : nullptr) smooth.insert(b->start);
-            else if (const Clip* a = tr.clipA ? edit::clipById(seq, tr.clipA) : nullptr) smooth.insert(a->end());
+            if (const Clip* b = clipOf(tr.clipB)) smooth.insert(b->start);
+            else if (const Clip* a = clipOf(tr.clipA)) smooth.insert(a->end());
         }
         auto hidden = [&](FrameTime f) {
             for (size_t up = ti + 1; up < seq.videoTracks.size(); ++up) {
                 if (seq.videoTracks[up].muted) continue;
-                for (const Clip& c : seq.videoTracks[up].clips)
-                    if (picture(c) && c.start <= f - 1 && f < c.end()) return true;
+                // (a track's clips are in order and never overlap: only the first ending after `f` can cover it)
+                const std::vector<Clip>& above = seq.videoTracks[up].clips;
+                const auto c = std::partition_point(above.begin(), above.end(), [f](const Clip& x) { return x.end() <= f; });
+                if (c != above.end() && picture(*c) && c->start <= f - 1) return true;
             }
             return false;
         };

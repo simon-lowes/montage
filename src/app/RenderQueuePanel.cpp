@@ -445,12 +445,18 @@ void RenderQueuePanel::refreshTasks() {
 bool RenderQueuePanel::sendToFarm(int id) {
     const RenderQueue::Job* j = queue_->job(id);
     if (!j || farm_.isEmpty() || j->status == RenderQueue::Status::Rendering || sending_.contains(id)) return false;
+    // (one that had ended when Montage was started has its project read now)
+    std::string unread;
+    const std::shared_ptr<const Project> project = queue_->projectOf(id, &unread);
+    if (!project) {
+        farmWarning(tr("Not sent to the render farm: %1").arg(QString::fromStdString(unread)));
+        return false;
+    }
     if (FarmStore::isServer(farm_.toStdString())) {
         // (On a worker: a server not answering would hold the window as long as its client waits.)
         sending_.insert(id);
         refresh();
         const std::string farm = farm_.toStdString(), name = j->name.toStdString();
-        const std::shared_ptr<const Project> project = j->project;
         const Id sequence = j->sequence;
         const ExportSettings settings = j->settings;
         const int stems = j->stems, segments = segments_->value();
@@ -472,7 +478,7 @@ bool RenderQueuePanel::sendToFarm(int id) {
         return true;
     }
     std::string err;
-    if (!submitFarmJob(farm_.toStdString(), j->name.toStdString(), *j->project, j->sequence, j->settings, j->stems, nullptr, &err, segments_->value())) {
+    if (!submitFarmJob(farm_.toStdString(), j->name.toStdString(), *project, j->sequence, j->settings, j->stems, nullptr, &err, segments_->value())) {
         QMessageBox::warning(this, tr("Render Farm"), tr("Not sent to the render farm: %1").arg(QString::fromStdString(err)));
         return false;
     }

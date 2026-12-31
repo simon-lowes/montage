@@ -464,6 +464,8 @@ bool ensureModelPack(QWidget* parent, const ModelPack& pack, const QString& titl
     dlg.setMinimumDuration(0);
     dlg.setAutoClose(false);
     dlg.setAutoReset(false);
+    dlg.setValue(0);
+    dlg.show();  // (by itself it waits for the server's first bytes, or four seconds)
     ModelPackDownload download(pack);
     QEventLoop loop;
     bool ok = false;

@@ -65,10 +65,14 @@ struct Model {
 std::shared_ptr<Model> loadModel(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<Model>();  // kept for the session, never torn down
-    static std::string failed;                           // (a model that would not open is not tried again every frame)
+    // One that would not open is not tried again every frame: not at all when it never has, and after a while when it
+    // did before and was let go since (the computer may have been short of memory just then).
+    static std::string failed;
+    static bool opened = false;
+    static LastUse tried;
     std::lock_guard lock(m);
-    if (*cached) return *cached;
-    if (!failed.empty()) {
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.session.get()}; })) return *cached;
+    if (!failed.empty() && !(opened && tried.before(kModelTriedAgain))) {
         if (error) *error = failed;
         return nullptr;
     }
@@ -90,9 +94,12 @@ std::shared_ptr<Model> loadModel(std::string* error) {
         const std::string path = pack.path(pack.files[0]);
 #endif
         model->session = openModel(model->env, path.c_str(), so);
+        opened = true;
+        failed.clear();
         *cached = model;
         return model;
     } catch (const std::exception& e) {
+        tried.now();
         failed = std::string("The Motion Deblur model could not be loaded: ") + e.what();
         if (error) *error = failed;
         return nullptr;

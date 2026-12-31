@@ -234,7 +234,7 @@ std::shared_ptr<Model> loadModel(int stems, std::string* error) {
         return nullptr;
     }
     std::shared_ptr<Model>& slot = cached[stems == 2 ? 0 : stems == 4 ? 1 : 2];
-    if (slot) return slot;
+    if (keptReady(slot, [](auto& k) { return std::vector{k.session.get()}; })) return slot;
     if (!ortUsable(error)) return nullptr;
     if (!stemModel(stems).installed()) {
         if (error) *error = "The " + stemModel(stems).title + " is not downloaded";

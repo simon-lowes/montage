@@ -23,7 +23,7 @@
 # The licences folder (Help › Licences…, usr/share/montage/licenses) has Montage's and its compiled-in parts'
 # licences (package-licences.sh), then each bundled library's, by the Debian package it came from (or Qt's
 # installation, FFmpeg's build or ONNX Runtime's release), in BUNDLED.txt with its version, licence and source. With
-# MONTAGE_SOURCES_DIR set (a release), each package's source (apt-get source, which needs deb-src in apt's sources),
+# MONTAGE_SOURCES_DIR set (a release), each package's source (fetch-ubuntu-source.sh, which wants deb-src in apt's sources),
 # Qt's and ICU's source archives and the FFmpeg tarball are put there too.
 set -euo pipefail
 
@@ -300,9 +300,11 @@ for group in $groups; do
       {
         echo "ffmpeg $ffversion: GPL-2.0-or-later (this build; its configure line is ffmpeg/configure.txt)"
         echo "  source: https://ffmpeg.org/releases/ffmpeg-$ffversion.tar.xz, built by scripts/build-ffmpeg.sh"
+        echo "  with x265 linked in (GPL-2.0-or-later, ffmpeg/x265-COPYING.txt): x265_*.tar.gz among the release's sources, as"
+        echo "  released, and what is changed in it is cmake/PatchX265.cmake in Montage's source"
         echo "  files: $files"
       } >> "$index"
-      [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$SOURCES/"
+      [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/x265_*.tar.gz "$SOURCES/"
       ;;
     onnxruntime)
       ortversion=$(cat "$ORT_DIR/../VERSION_NUMBER" 2> /dev/null || echo unknown)
@@ -316,7 +318,7 @@ for group in $groups; do
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ]; then
-        curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/onnxruntime-$ortversion.tar.gz" \
+        curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/onnxruntime-$ortversion.tar.gz" \
           "https://github.com/microsoft/onnxruntime/archive/refs/tags/v$ortversion.tar.gz"
       fi
       ;;
@@ -334,7 +336,7 @@ for group in $groups; do
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ] && [ ! -e "$SOURCES/$(basename "$url")" ]; then
-        curl -fsSL --retry 3 --max-time 1800 -o "$SOURCES/$(basename "$url")" "$url"
+        curl -fsSL --retry 8 --retry-all-errors --max-time 1800 -o "$SOURCES/$(basename "$url")" "$url"
       fi
       ;;
     icu)
@@ -345,14 +347,14 @@ lib = ctypes.CDLL(sys.argv[1]); v = (ctypes.c_uint8 * 4)()
 getattr(lib, "u_getVersion_" + sys.argv[2])(v); print("%d.%d" % (v[0], v[1]))' "$QT_LIBS/libicuuc.so.$major" "$major")
       tag="release-${icuversion/./-}"
       mkdir -p "$LIC/icu"
-      curl -fsSL --retry 3 --max-time 120 -o "$LIC/icu/LICENSE" "https://raw.githubusercontent.com/unicode-org/icu/$tag/LICENSE"
+      curl -fsSL --retry 8 --retry-all-errors --max-time 120 -o "$LIC/icu/LICENSE" "https://raw.githubusercontent.com/unicode-org/icu/$tag/LICENSE"
       {
         echo "icu $icuversion: Unicode-3.0 / ICU (icu/LICENSE), as Qt's binary release ships it"
         echo "  source: https://github.com/unicode-org/icu/releases/tag/$tag"
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ]; then
-        curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/icu4c-${icuversion/./_}-src.tgz" \
+        curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/icu4c-${icuversion/./_}-src.tgz" \
           "https://github.com/unicode-org/icu/releases/download/$tag/icu4c-${icuversion/./_}-src.tgz"
       fi
       ;;
@@ -375,7 +377,7 @@ getattr(lib, "u_getVersion_" + sys.argv[2])(v); print("%d.%d" % (v[0], v[1]))' "
         echo "  files: $files"
       } >> "$index"
       if [ -n "$SOURCES" ] && [ ! -e "$SOURCES/$src-$srcversion.done" ]; then
-        (cd "$SOURCES" && apt-get source --download-only -qq "$src=$srcversion" > /dev/null)
+        scripts/fetch-ubuntu-source.sh "$src" "$srcversion" "$SOURCES"
         touch "$SOURCES/$src-$srcversion.done"
       fi
       ;;
@@ -400,9 +402,9 @@ if [ -n "${MONTAGE_APPIMAGE_RUNTIME:-}" ]; then
     echo "  $fusesource, $squashfusesource"
   } >> "$index"
   if [ -n "$SOURCES" ]; then
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/type2-runtime-$rtversion.tar.gz" "$rtsource"
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/fuse-3.15.0.tar.xz" "$fusesource"
-    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/squashfuse-0.5.2.tar.gz" "$squashfusesource"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/type2-runtime-$rtversion.tar.gz" "$rtsource"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/fuse-3.15.0.tar.xz" "$fusesource"
+    curl -fsSL --retry 8 --retry-all-errors --max-time 900 -o "$SOURCES/squashfuse-0.5.2.tar.gz" "$squashfusesource"
   fi
 fi
 

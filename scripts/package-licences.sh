@@ -68,6 +68,8 @@ if [ -n "$FFSHARE" ] && [ -d "$FFSHARE" ]; then
   [ -s "$FFSHARE/OpenAPV-LICENSE.txt" ] && cp "$FFSHARE/OpenAPV-LICENSE.txt" "$OUT/ffmpeg/"
   # VVenC (BSD-3-Clause-Clear), linked into libavcodec too, with the licences of the code it carries.
   for f in "$FFSHARE"/VVenC-*.txt; do [ -s "$f" ] && cp "$f" "$OUT/ffmpeg/"; done
+  # x265 (GPL-2.0-or-later), linked into libavcodec too.
+  if [ -s "$FFSHARE/x265-COPYING.txt" ]; then cp "$FFSHARE/x265-COPYING.txt" "$OUT/ffmpeg/"; fi
   # SRT (MPL-2.0), linked into libavformat where build-ffmpeg.sh builds it (Windows).
   if [ -s "$FFSHARE/SRT-LICENSE.txt" ]; then cp "$FFSHARE/SRT-LICENSE.txt" "$OUT/ffmpeg/"; fi
 fi

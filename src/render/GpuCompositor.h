@@ -40,6 +40,11 @@ namespace gpu {
 
 // Sets the GPU up (the GUI thread, once: OpenGL needs a surface made there). False, with why, when there is none.
 bool initialize(std::string* why = nullptr);
+// Whether initialize() answers at once: the device is set up already, was found not to start, or is switched off.
+bool settled();
+// What the first start needs of the GUI thread (OpenGL's surface, and which version there is), made there ahead, so that
+// the initialize() after it may be called on another thread and the window goes on meanwhile. Nothing where none is needed.
+void readyForThread();
 // Whether initialize() would first build the compositor's shaders for seconds: Direct3D's compiler does, once for each
 // version of them (what it made is kept: render/ShaderStore.h). prepareShaders builds and keeps them on a device of its own,
 // let go after, on any thread; true once they are kept. It gives up between two shaders when `stop` is set.

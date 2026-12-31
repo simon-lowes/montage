@@ -1342,15 +1342,17 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
                 if (!f.isEmpty() && !replaceFootage(id, f, &why)) state_->message(tr("Could not replace the footage: %1").arg(why));
             });
         if (m && !m->path.empty() && m->kind != MediaKind::Sequence)
-            menu.addAction(tr("Edit Original"), this, [m] {  // in its own application; saved changes reload by themselves
-                QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(mediaFileOnDisk(m->path))));
+            menu.addAction(tr("Edit Original"), this, [path = m->path] {  // in its own application; saved changes reload by themselves
+                QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(mediaFileOnDisk(path))));
             });
         if (m && m->kind == MediaKind::Image) StillEditor::addActions(menu, state_, id, this);
         if (m && !m->path.empty())
-            menu.addAction(tr("Reveal in File Manager"), this, [m] {
-                QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(QString::fromStdString(mediaFileOnDisk(m->path))).absolutePath()));
+            menu.addAction(tr("Reveal in File Manager"), this, [path = m->path] {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(QString::fromStdString(mediaFileOnDisk(path))).absolutePath()));
             });
-        menu.addAction(tr("Rename..."), this, [this, id, m] {
+        menu.addAction(tr("Rename..."), this, [this, id] {
+            const MediaItem* m = state_->project().findMedia(id);
+            if (!m) return;
             bool ok = false;
             QString name = QInputDialog::getText(this, tr("Rename"), tr("Name:"), QLineEdit::Normal,
                                                  QString::fromStdString(m->name), &ok);

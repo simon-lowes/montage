@@ -68,7 +68,7 @@ public:
     void setMode(Mode m);
     int search(const QString& text);  // in the current mode; the number found
     int moreLike(int64_t id);         // Find More Like This
-    const std::vector<SoundLibraryEntry>& results() const { return results_; }
+    const std::vector<SoundLibraryEntry>& results();
 
     // Shows result `row`'s waveform (the whole sound chosen); -1 for none.
     void select(int row);
@@ -87,8 +87,12 @@ public:
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
+    // The table is first filled when the panel is first shown, or something asks for its results: a large library's
+    // takes a while, and the panel is mostly behind another.
+    void fillOnce();
     void showResults();
     void refreshStatus();
     void startListening();
@@ -111,6 +115,7 @@ private:
     QFileSystemWatcher* watcher_;
     std::vector<SoundLibraryEntry> results_;
     std::vector<float> scores_;  // a sounds-like search's
+    bool filled_ = false;        // the table holds a search's results, and is kept up to date from then on
     int currentRow_ = -1;
     QPoint press_;  // where a row was pressed (dragged out from there)
     AudioBufferPtr sound_;  // the current sound at its own rate

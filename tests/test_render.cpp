@@ -158,6 +158,7 @@
 #include "render/TurnRelay.h"
 #include "render/HeadlessBrowser.h"
 #include "render/OGraf.h"
+#include "FreePort.h"
 #include "RelayFake.h"
 #include "CcFeed.h"
 #include "PacketCapture.h"
@@ -33646,11 +33647,7 @@ colorspaces:
             if (exe.isEmpty()) QSKIP("Needs coturn's turnserver (MONTAGE_TEST_TURNSERVER, or turnserver on the PATH)");
             if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
             // (a port free for UDP and for TCP: the relay listens on both)
-            for (int tries = 0; tries < 20 && !turnPort; ++tries) {
-                QUdpSocket udp;
-                QTcpServer tcp;
-                if (udp.bind(QHostAddress::LocalHost, 0) && tcp.listen(QHostAddress::LocalHost, udp.localPort())) turnPort = udp.localPort();
-            }
+            turnPort = freeTcpAndUdpPort();
             QVERIFY(turnPort != 0);
             server.setProcessChannelMode(QProcess::MergedChannels);
             server.setStandardOutputFile(dir.path() + "/turnserver.log");
@@ -35357,6 +35354,14 @@ colorspaces:
             const bool viaHost = pair == QStringLiteral("relay host %1").arg(transport);
             const quint64 before = viaHost ? fake->fromPeers.load() : fake->sendIndications.load();
             const quint64 presented = quint64(tab.js("__montage.presented").toDouble());
+            // How many pictures reached Chrome whole: those it decoded. It paints fewer where it draws without a
+            // graphics card (18 of the 51 it decoded in two seconds, on a Mac).
+            auto chromeDecoded = [&] {
+                return quint64(tab.js("__montage.pc.getStats().then(r => { let n = 0; r.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video')"
+                                      " n += s.framesDecoded || 0; }); return n; })")
+                                   .toDouble());
+            };
+            const quint64 decodedBefore = chromeDecoded();
             // (for a failure, each way the pictures go, every quarter second: what Chrome showed, and Firefox
             // with it, what Montage encoded, what each bridge carried each way, and what the relay passed on; and
             // before and after, what Chrome's video received, decoded and asked for again)
@@ -35390,11 +35395,12 @@ colorspaces:
                                                                .arg(now.probes)
                                                                .arg(now.queueMoves);
             }
-            const quint64 shown = quint64(tab.js("__montage.presented").toDouble());
+            const quint64 decoded = chromeDecoded(), shown = quint64(tab.js("__montage.presented").toDouble());
             // (told beside the failure, whose message is cut short)
-            if (shown <= presented + 20)
-                for (const QString& line : trace) qInfo("Chrome showed too few: %s", qPrintable(line));
-            QVERIFY2(shown > presented + 20, qPrintable(QStringLiteral("%1 shown before, %2 after").arg(presented).arg(shown)));
+            if (decoded <= decodedBefore + 20 || shown <= presented)
+                for (const QString& line : trace) qInfo("Too few reached Chrome: %s", qPrintable(line));
+            QVERIFY2(decoded > decodedBefore + 20, qPrintable(QStringLiteral("%1 decoded before, %2 after").arg(decodedBefore).arg(decoded)));
+            QVERIFY2(shown > presented, qPrintable(QStringLiteral("%1 shown before, %2 after").arg(presented).arg(shown)));
             const quint64 carried = (viaHost ? fake->fromPeers.load() : fake->sendIndications.load()) - before;
             QVERIFY2(carried > 40, std::to_string(carried).c_str());
             // (those from the bridges' own addresses at the relay, the ones the browsers chose to send to: Chrome's own, from
@@ -35517,12 +35523,7 @@ colorspaces:
         if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
         QTemporaryDir dir;
         // (a port free for TCP and UDP both: the endpoint's requests and its media share the number)
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         const std::string token = "a-token-made-up-for-this-test";
         const QString url = QStringLiteral("http://127.0.0.1:%1/whip").arg(port);
@@ -35984,12 +35985,7 @@ colorspaces:
         for (int g = 0; g < 11; ++g) QVERIFY(coded[size_t(g * 25)].key);
 
         // The endpoint, on a port free for TCP and UDP both (its media shares the number).
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         whip::Settings ws;
         ws.port = port;
@@ -36407,12 +36403,7 @@ colorspaces:
         }
         QTemporaryDir dir;
         // (a port free for TCP and UDP both: the endpoint's requests and its media share the number)
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         const std::string token = "another-token-made-up-for-this-test";
         CaptureSettings cs;
@@ -36636,12 +36627,7 @@ colorspaces:
         if (!whip::available(&why)) QSKIP(why.c_str());
         if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
         QTemporaryDir dir;
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer t;
-            QUdpSocket u;
-            if (t.listen(QHostAddress::LocalHost, 0) && u.bind(QHostAddress::LocalHost, t.serverPort())) port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port > 0);
         const std::string token = "a-phone-token-made-up-for-this-test";
         CaptureSettings cs;
@@ -42222,6 +42208,870 @@ private slots:
         QCOMPARE(titlesPainted(), made + 5);
     }
 
+    void titleOverAPictureIsItsWholeLayer() {
+        // A title over a picture is made and mixed in only where it reaches: to the bit what putting its whole layer
+        // over the picture gives (a switched-off effect on it has it done that way), whatever is set on it.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 480, s.height = 270, s.fps = {25, 1};
+        while (s.videoTracks.size() < 2) s.videoTracks.push_back(Track{p.newId(), TrackKind::Video, "V"});
+        Clip under = makeGeneratorClip(p, "gradient", 50);
+        under.motion.params["opacity"] = 70.0;  // (not solid, and not to the edges)
+        under.motion.params["scale"] = 80.0;
+        Clip title = makeGeneratorClip(p, "title", 50);
+        title.generator.strings["text"] = "Montage\nSecond line";
+        title.generator.strings["font"] = "DejaVu Sans";
+        title.generator.params["size"] = 40.0;
+        title.generator.params["shadow"] = 4.0, title.generator.params["outline"] = 2.0;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, under).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, title).ok);
+        Effect off = makeEffect(p, "invert");
+        off.enabled = false;
+        // The frame, and whether only the title's part was mixed in; the same with its whole layer.
+        auto same = [&](const Clip& c, const std::string& space, double scale, const std::string& what, bool inPart) {
+            Project q = p;
+            Sequence& sq = *q.active();
+            sq.colorSpace = space;
+            sq.videoTracks[1].clips.at(0) = c;
+            RenderOptions o;
+            o.scale = scale;
+            for (const FrameTime at : {0, 7, 31}) {
+                uint64_t before = titlePartsPut();
+                const Image got = renderSequenceFrame(q, sq, at, o);
+                if ((titlePartsPut() - before == 1) != inPart) return qWarning("%s: %s", what.c_str(), inPart ? "its whole layer was mixed" : "only its part was mixed"), false;
+                Clip& w = sq.videoTracks[1].clips.at(0);
+                w.effects.push_back(off);
+                before = titlePartsPut();
+                const Image whole = renderSequenceFrame(q, sq, at, o);
+                w.effects.pop_back();
+                if (titlePartsPut() != before || got.px != whole.px) return qWarning("%s: another picture at frame %d", what.c_str(), int(at)), false;
+            }
+            return true;
+        };
+        const Clip plain = s.videoTracks[1].clips.at(0);
+        QVERIFY(same(plain, "rec709", 1, "as it is", true));
+        QVERIFY(same(plain, "rec709", 0.5, "at half size", true));
+        QVERIFY(same(plain, "rec709", 1 / 3.0, "at a third", true));
+        QVERIFY(same(plain, "rec2100pq", 1, "in HDR", true));
+        QVERIFY(same(plain, "p3d65", 1, "in Display P3", true));
+        const EffectInfo* info = findEffectInfo("title");
+        QVERIFY(info);
+        for (const ParamInfo& pi : info->params) {
+            if (pi.kind == ParamKind::Color) continue;
+            Clip c = plain;
+            const double now = c.generator.params.count(pi.name) ? c.generator.params.at(pi.name).value : pi.def;
+            const bool whole = !pi.choices.empty() || pi.max - pi.min == 1;  // (a choice, or a switch)
+            c.generator.params[pi.name] = !whole ? now + (pi.max - now) * 0.4 : now + 1 <= pi.max ? now + 1 : now - 1;
+            QVERIFY(same(c, "rec709", 1, pi.name, pi.name != "letter_blur"));
+        }
+        Clip c = plain;
+        c.generator.strings["text"] = "";
+        QVERIFY(same(c, "rec709", 1, "no text", true));
+        c = plain;
+        c.generator.params["pos_x"].addKey(0, 0.0);
+        c.generator.params["pos_x"].addKey(49, 300.0);
+        QVERIFY(same(c, "rec709", 1, "moving", true));
+        for (const auto& [name, value] : std::map<std::string, double>{{"opacity", 50}, {"scale", 60}, {"pos_x", 40}, {"rotation", 10}, {"crop_left", 20}}) {
+            c = plain;
+            QVERIFY(c.motion.params.count(name));
+            c.motion.params[name] = value;
+            QVERIFY(same(c, "rec709", 1, name, false));
+        }
+        c = plain;
+        c.blendMode = "screen";
+        QVERIFY(same(c, "rec709", 1, "blended", false));
+    }
+
+    void placedLayerIsItsWholeLayer() {
+        // A picture placed over another is made and mixed in only where it reaches: to the bit what putting its whole
+        // layer over the other gives (Displace by Layer with no track to take its map from does nothing, but has it done
+        // that way), wherever it is put, turned, turned over, cropped, faded, blended or blurred by its move.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 480, s.height = 270, s.fps = {25, 1};
+        while (s.videoTracks.size() < 2) s.videoTracks.push_back(Track{p.newId(), TrackKind::Video, "V"});
+        Clip under = makeGeneratorClip(p, "gradient", 50);
+        under.motion.params["opacity"] = 70.0;
+        under.motion.params["scale"] = 80.0;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, under).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, makeGeneratorClip(p, "bars", 50)).ok);
+        const Effect still = makeEffect(p, "displace_by_layer");
+        const Clip plain = s.videoTracks[1].clips.at(0);
+        int shown = 0;
+        auto same = [&](const Clip& c, double scale, const std::string& what) {
+            Project q = p;
+            Sequence& sq = *q.active();
+            sq.videoTracks[1].clips.at(0) = c;
+            RenderOptions o;
+            o.scale = scale;
+            for (const FrameTime at : {0, 20}) {
+                Clip& w = sq.videoTracks[1].clips.at(0);
+                uint64_t before = layerPartsPut();
+                const Image got = renderSequenceFrame(q, sq, at, o);
+                const bool part = layerPartsPut() - before == 1;
+                w.effects.push_back(still);
+                before = layerPartsPut();
+                const Image whole = renderSequenceFrame(q, sq, at, o);
+                w.effects.clear();
+                if (layerPartsPut() != before || got.px != whole.px) return qWarning("%s: another picture at frame %d", what.c_str(), int(at)), false;
+                w.enabled = false;
+                const bool seen = renderSequenceFrame(q, sq, at, o).px != whole.px;
+                w.enabled = true;
+                if (seen && !part) return qWarning("%s: its whole layer was mixed at frame %d", what.c_str(), int(at)), false;
+                shown += seen;
+            }
+            return true;
+        };
+        std::mt19937 rng(20261227);
+        auto between = [&](double lo, double hi) { return lo + (hi - lo) * double(rng() % 10001) / 10000; };
+        const std::vector<std::string>& modes = montage::blendModes();
+        for (int k = 0; k < 160; ++k) {
+            Clip c = plain;
+            std::map<std::string, double> v;
+            v["scale"] = k % 5 == 0 ? 100.0 : between(2, 160);
+            v["pos_x"] = k % 4 == 0 ? std::round(between(-300, 300)) : between(-400, 400);
+            v["pos_y"] = k % 4 == 0 ? std::round(between(-150, 150)) : between(-250, 250);
+            if (k % 3 == 0) v["rotation"] = k % 2 ? 90.0 * double(rng() % 4) : between(-180, 180);
+            if (k % 4 == 1) v["opacity"] = between(1, 99);
+            if (k % 5 == 2) v["crop_left"] = between(0, 60), v["crop_bottom"] = between(0, 60);
+            if (k % 7 == 3) v["flip_h"] = 1.0;
+            if (k % 7 == 4) v["flip_v"] = 1.0;
+            for (const auto& [name, value] : v) {
+                QVERIFY2(c.motion.params.count(name), name.c_str());
+                c.motion.params[name] = value;
+            }
+            if (k % 6 == 5) {
+                c.motion.params["motion_blur"] = 1.0;
+                c.motion.params["pos_x"].addKey(0, between(-300, 300));
+                c.motion.params["pos_x"].addKey(40, between(-300, 300));
+            }
+            if (k % 2) c.blendMode = modes[size_t(k / 2) % modes.size()];
+            if (v["scale"] == 100 && c.motion.params["pos_x"].value == 0) continue;
+            QVERIFY(same(c, k % 8 == 6 ? 0.5 : k % 8 == 7 ? 1 / 3.0 : 1, "picture " + std::to_string(k)));
+        }
+        QVERIFY2(shown > 200, std::to_string(shown).c_str());  // (most of them are in the frame)
+    }
+
+    void paintIsTheFormula() {
+        // Painterly works out half of a brush and has the other half from it, two sectors at a time, and follows the
+        // smear both ways at once: every pixel is the plain formula's, at the edges, see-through, and with a brush sampled
+        // at every pixel or at every second one. (The structure is not smoothed here. Colours are parts of a power of
+        // two, so that the boxes' running sums are exact, and the brushes' radii put no sample on the rim.)
+        std::mt19937 rng(28);
+        struct Flow {
+            std::vector<float> tx, ty, much;
+        };
+        auto flowOf = [](const Image& img) {
+            const int W = img.width, H = img.height;
+            Flow f;
+            auto L = [&](int x, int y) {
+                const float* p = img.at(std::clamp(x, 0, W - 1), std::clamp(y, 0, H - 1));
+                return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+            };
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const float gx = ((L(x + 1, y - 1) + 2 * L(x + 1, y) + L(x + 1, y + 1)) - (L(x - 1, y - 1) + 2 * L(x - 1, y) + L(x - 1, y + 1))) / 4;
+                    const float gy = ((L(x - 1, y + 1) + 2 * L(x, y + 1) + L(x + 1, y + 1)) - (L(x - 1, y - 1) + 2 * L(x, y - 1) + L(x + 1, y - 1))) / 4;
+                    const float xx = gx * gx, xy = gx * gy, yy = gy * gy;
+                    const double E = xx, F = xy, G = yy, root = std::sqrt((E - G) * (E - G) + 4 * F * F);
+                    const double l1 = (E + G + root) / 2, l2 = (E + G - root) / 2, tx = l1 - E, ty = -F, len = std::hypot(tx, ty);
+                    const bool down = E >= G && E > 0;
+                    f.tx.push_back(float(len > 1e-12 ? tx / len : down ? 0 : 1)), f.ty.push_back(float(len > 1e-12 ? ty / len : down ? 1 : 0));
+                    f.much.push_back(l1 + l2 > 1e-12 ? float((l1 - l2) / (l1 + l2)) : 0.0f);
+                }
+            return f;
+        };
+        auto oil = [&](const Image& src, const KuwaharaSettings& s) {
+            const int W = src.width, H = src.height, step = std::max(1, int(std::ceil(s.radius / kKuwaharaSamples)));
+            const Flow flow = flowOf(src);
+            // (each value and its square, over a box when the brush is a wide one)
+            auto boxed = [&](int x, int y, int c, bool square) {
+                auto value = [&](int X, int Y) {
+                    const float v = src.at(std::clamp(X, 0, W - 1), std::clamp(Y, 0, H - 1))[c];
+                    return square ? v * v : v;
+                };
+                if (step == 1) return double(value(x, y));
+                const int r = step / 2;
+                double sum = 0;
+                for (int j = -r; j <= r; ++j) {
+                    double across = 0;
+                    for (int i = -r; i <= r; ++i) across += double(value(x + i, std::clamp(y + j, 0, H - 1)));
+                    sum += double(float(across * (1.0 / (2 * r + 1))));
+                }
+                return double(float(sum * (1.0 / (2 * r + 1))));
+            };
+            Image out = src;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const size_t at = size_t(y * W + x);
+                    const double A = flow.much[at], c = flow.tx[at], sn = flow.ty[at];
+                    const double a = s.radius * std::clamp((s.anisotropy + A) / s.anisotropy, 0.1, 2.0), b = s.radius * std::clamp(s.anisotropy / (s.anisotropy + A), 0.1, 2.0);
+                    const int most = int(2 * s.radius + 1) / step * step;
+                    double m[8][4] = {}, sq[8][3] = {}, weight[8] = {}, sum[4] = {}, total = 0;
+                    for (int j = -most; j <= most; j += step)
+                        for (int k = -most; k <= most; k += step) {
+                            double vx = (c * k + sn * j) * 0.5 / a, vy = (-sn * k + c * j) * 0.5 / b, w[8], n = 0;
+                            const double d2 = vx * vx + vy * vy;
+                            if (d2 > 0.25) continue;
+                            for (int half = 0; half < 2; ++half) {
+                                const double xx = 0.33 - 0.84 * vx * vx, yy = 0.33 - 0.84 * vy * vy, z[4] = {vy + xx, -vx + yy, -vy + xx, vx + yy};
+                                for (int i = 0; i < 4; ++i) n += w[2 * i + half] = std::max(0.0, z[i]) * std::max(0.0, z[i]);
+                                const double rx = std::sqrt(0.5) * (vx - vy), ry = std::sqrt(0.5) * (vx + vy);
+                                vx = rx, vy = ry;
+                            }
+                            const int X = std::clamp(x + k, 0, W - 1), Y = std::clamp(y + j, 0, H - 1);
+                            for (int i = 0; i < 8; ++i) {
+                                const double ws = w[i] * (std::exp(-3.125 * d2) / n);
+                                if (ws == 0) continue;
+                                for (int ch = 0; ch < 4; ++ch) m[i][ch] += ws * boxed(X, Y, ch, false);
+                                for (int ch = 0; ch < 3; ++ch) sq[i][ch] += step > 1 ? ws * boxed(X, Y, ch, true) : ws * double(src.at(X, Y)[ch]) * src.at(X, Y)[ch];
+                                weight[i] += ws;
+                            }
+                        }
+                    for (int i = 0; i < 8; ++i) {
+                        double varies = 0;
+                        for (int ch = 0; ch < 3; ++ch) varies += std::fabs(sq[i][ch] / weight[i] - (m[i][ch] / weight[i]) * (m[i][ch] / weight[i]));
+                        const double counts = 1 / (1 + std::pow(255 * varies, 0.5 * s.sharpness));
+                        for (int ch = 0; ch < 4; ++ch) sum[ch] += counts * m[i][ch] / weight[i];
+                        total += counts;
+                    }
+                    for (int ch = 0; ch < 4 && total > 0; ++ch) out.at(x, y)[ch] = float(sum[ch] / total);
+                }
+            return out;
+        };
+        auto smear = [&](const Image& src, const SmearSettings& s) {
+            const int W = src.width, H = src.height, steps = int(std::lround(s.length));
+            const double sigma = s.length / 2;
+            const Flow flow = flowOf(src);
+            auto place = [&](double x, double y) { return size_t(std::clamp(int(std::floor(y)), 0, H - 1) * W + std::clamp(int(std::floor(x)), 0, W - 1)); };
+            Image out = src;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double sum[4], total = 1;
+                    for (int ch = 0; ch < 4; ++ch) sum[ch] = src.at(x, y)[ch];
+                    for (int dir = -1; dir <= 1; dir += 2) {
+                        double px = x + 0.5, py = y + 0.5, lx = dir * flow.tx[place(px, py)], ly = dir * flow.ty[place(px, py)];
+                        for (int k = 1; k <= steps; ++k) {
+                            const size_t half = place(px + lx * 0.5, py + ly * 0.5);
+                            const double tx = flow.tx[half], ty = flow.ty[half], way = tx * lx + ty * ly < 0 ? -1 : 1;
+                            lx = way * tx, ly = way * ty;
+                            px += lx, py += ly;
+                            if (px < 0 || py < 0 || px >= W || py >= H) break;
+                            const double u = px - 0.5, v = py - 0.5, fx = u - std::floor(u), fy = v - std::floor(v), w = std::exp(-0.5 * k * k / (sigma * sigma));
+                            const int x0 = int(std::floor(u)), y0 = int(std::floor(v));
+                            const double share[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+                            for (int ch = 0; ch < 4; ++ch) {
+                                double c = 0;
+                                for (int i = 0; i < 4; ++i)
+                                    if (share[i] != 0) c += share[i] * src.at(std::clamp(x0 + i % 2, 0, W - 1), std::clamp(y0 + i / 2, 0, H - 1))[ch];
+                                sum[ch] += w * float(c);
+                            }
+                            total += w;
+                        }
+                    }
+                    for (int ch = 0; ch < 4; ++ch) out.at(x, y)[ch] = float(sum[ch] / total);
+                }
+            return out;
+        };
+        const int sizes[][2] = {{1, 1}, {13, 1}, {1, 11}, {24, 17}, {23, 19}};
+        for (const auto& size : sizes) {
+            Image img(size[0], size[1]);
+            for (int y = 0; y < img.height; ++y)
+                for (int x = 0; x < img.width; ++x) {
+                    float* p = img.at(x, y);
+                    // (shapes under a little noise, a part of them see-through, some values under 0 and over 1)
+                    for (int c = 0; c < 3; ++c) p[c] = float((x * (c + 2) + y * y) / 9 % 3 * 128 + int(rng() % 40) - 20) / 256.0f;
+                    p[3] = x > 15 ? 0.0f : y > 9 ? 0.5f : 1.0f;
+                    for (int c = 0; c < 3 && p[3] < 1; ++c) p[c] *= p[3];
+                }
+            auto check = [&](const Image& got, const Image& want, const QString& what) {
+                for (size_t i = 0; i < got.px.size(); ++i) {
+#if defined(__x86_64__) || defined(__SSE2__)
+                    const bool same = got.px[i] == want.px[i];
+#else
+                    const bool same = std::fabs(got.px[i] - want.px[i]) <= 1e-5f;
+#endif
+                    QVERIFY2(same, qPrintable(QStringLiteral("%1, %2x%3, value %4: %5, not %6").arg(what).arg(img.width).arg(img.height).arg(i).arg(got.px[i], 0, 'g', 9).arg(want.px[i], 0, 'g', 9)));
+                }
+            };
+            for (const double radius : {5.3, 9.7}) {
+                KuwaharaSettings s;
+                s.radius = radius, s.tensorBlur = 0, s.anisotropy = radius < 9 ? 1 : 0.6;
+                Image got = img;
+                QVERIFY(anisotropicKuwahara(got, s));
+                check(got, oil(img, s), QStringLiteral("oil %1").arg(radius));
+            }
+            SmearSettings s;
+            s.length = 9, s.levels = 0, s.tensorBlur = 0;
+            Image got = img;
+            QVERIFY(contourSmear(got, s));
+            check(got, smear(img, s), QStringLiteral("smear"));
+        }
+    }
+
+    void filmLookAndTheBlurAreTheFormula() {
+        // The blur takes a few lines at a time and Film Look every colour at once, the vignette from a quarter of the
+        // frame and the grain from rows drawn out beforehand. Every pixel is the plain formula's, edges and clear ones too.
+        auto same = [](float got, float want) {
+#if defined(__x86_64__) || defined(__SSE2__)
+            return got == want;
+#else
+            return std::fabs(got - want) <= 1e-5f * std::max(1.0f, std::fabs(want));
+#endif
+        };
+        std::mt19937 rng(41);
+        auto picture = [&](int w, int h, float brightest) {
+            Image img(w, h);
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                const float a = rng() % 5 == 0 ? 0.0f : rng() % 2 ? 1.0f : float(rng() % 1000) / 1000.0f;
+                for (size_t k = 0; k < 3; ++k) img.px[i + k] = (float(rng() % 1000) / 1000.0f * brightest - 0.1f) * a;
+                img.px[i + 3] = a;
+            }
+            return img;
+        };
+        // Box passes of these radii, one line and one channel after another.
+        auto boxes = [](Image img, const std::vector<int>& radii, bool rows, bool columns) {
+            for (int dim = 0; dim < 2; ++dim)
+                for (const int r : (dim ? columns : rows) ? radii : std::vector<int>()) {
+                    const Image in = img;
+                    const int n = dim ? img.height : img.width;
+                    for (int line = 0; line < (dim ? img.width : img.height); ++line)
+                        for (int c = 0; c < 4; ++c) {
+                            auto at = [&](int i) { return i = std::clamp(i, 0, n - 1), (dim ? in.at(line, i) : in.at(i, line))[c]; };
+                            float sum = 0;
+                            for (int i = -r; i <= r; ++i) sum += at(i);
+                            for (int i = 0; i < n; ++i) {
+                                (dim ? img.at(line, i) : img.at(i, line))[c] = sum * (1.0f / float(2 * r + 1));
+                                sum += at(i + r + 1) - at(i - r);
+                            }
+                        }
+                }
+            return img;
+        };
+        struct Blur { double radius; std::vector<int> passes; };
+        const Blur blurs[] = {{1.1, {}}, {1.3, {1}}, {2.5, {1, 1}}, {6.4, {2, 3, 3}}, {40, {19, 19, 20}}};
+        for (const auto& [w, h] : {std::pair{1, 1}, {1, 21}, {21, 1}, {37, 50}, {90, 19}}) {
+            const Image was = picture(w, h, 1.3f);
+            for (const Blur& b : blurs)
+                for (int way = 1; way < 4; ++way) {
+                    Image got = was;
+                    gaussianBlur(got, b.radius, way & 1, way & 2);
+                    const Image want = boxes(was, b.passes, way & 1, way & 2);
+                    for (size_t i = 0; i < got.px.size(); ++i)
+                        QVERIFY2(same(got.px[i], want.px[i]), qPrintable(QStringLiteral("blur %1 of %2x%3, value %4: %5, not %6").arg(b.radius).arg(w).arg(h).arg(i).arg(got.px[i], 0, 'g', 9).arg(want.px[i], 0, 'g', 9)));
+                }
+        }
+
+        auto mix = [](uint32_t x) { return x ^= x >> 16, x *= 0x7feb352dU, x ^= x >> 15, x *= 0x846ca68bU, x ^ (x >> 16); };
+        auto luma = [](const float* p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; };
+        for (int round = 0; round < 40; ++round) {
+            const int W = round % 7 ? 60 + round : 1, H = 34 + round % 2;
+            FilmLookSettings s;
+            s.gauge = round % 4;
+            for (double* v : {&s.halation, &s.bloom, &s.grain, &s.weave, &s.vignette, &s.softness, &s.flicker, &s.aberration, &s.fade}) *v = rng() % 3 ? double(rng() % 101) / 100 : 0;
+            if (round % 3 == 2) s.aberration = -s.aberration;  // (as a curve between keyframes can go below its end)
+            const Image was = picture(W, H, round % 5 ? 1.4f : 0.5f);  // (every fifth without a highlight)
+            Image got = was, img = was;
+            filmLook(got, s, round);
+            const FilmLookPlan plan = filmLookPlan(W, H, s, round);
+            const double cx = W / 2.0, cy = H / 2.0, corner = std::hypot(cx, cy), ab = plan.aberration;
+            auto between = [](float a, float b, float f) { return a + (b - a) * f; };
+            for (int y = 0; plan.moved && y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    for (int c = 0; c < 4; ++c) {
+                        const double way = c == 0 ? ab : c == 2 ? -ab : 0;
+                        const double sx = std::clamp(x - plan.wx + (x - cx) / corner * way, 0.0, W - 1.0), sy = std::clamp(y - plan.wy + (y - cy) / corner * way, 0.0, H - 1.0);
+                        const int x0 = int(sx), y0 = int(sy), x1 = std::min(x0 + 1, W - 1), y1 = std::min(y0 + 1, H - 1);
+                        const float fx = float(sx - x0), fy = float(sy - y0);
+                        img.at(x, y)[c] = between(between(was.at(x0, y0)[c], was.at(x1, y0)[c], fx), between(was.at(x0, y1)[c], was.at(x1, y1)[c], fx), fy);
+                    }
+            if (plan.softRadius > 0) {
+                Image soft = img;
+                gaussianBlur(soft, plan.softRadius);
+                for (size_t i = 0; i < img.px.size(); ++i) img.px[i] = between(img.px[i], soft.px[i], plan.softMix);
+            }
+            auto bright = [&](float over, double radius) {
+                Image h = img;
+                for (size_t i = 0; i < h.px.size(); ++i) {
+                    const float* p = &img.px[i / 4 * 4];
+                    const float k = std::clamp(((p[3] > 0 ? luma(p) / p[3] : 0) - over) / (1 - over), 0.0f, 1.0f);
+                    h.px[i] *= k * k;
+                }
+                gaussianBlur(h, radius);
+                return h;
+            };
+            const Image halo = bright(0.6f, plan.haloRadius), bloom = bright(0.75f, plan.bloomRadius);
+            const float tint[3] = {1.0f, 0.28f, 0.06f};
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    float* p = img.at(x, y);
+                    const float *h = halo.at(x, y), *b = bloom.at(x, y);
+                    for (int c = 0; c < 3; ++c) {
+                        p[c] += float(plan.halation * 1.6) * tint[c] * luma(h);
+                        p[c] += float(plan.bloom * 0.8) * b[c];
+                    }
+                    if (plan.halation > 0 || plan.bloom > 0)
+                        p[3] = std::min(1.0f, p[3] + (plan.halation > 0 && plan.bloom > 0 ? std::max(float(plan.halation) * h[3], float(plan.bloom) * b[3])
+                                                                                           : std::max(0.0f, plan.halation > 0 ? float(plan.halation) * h[3] : float(plan.bloom) * b[3])));
+                    const float a = p[3];
+                    if (a > 0) {
+                        const double far = std::clamp((std::hypot(x + 0.5 - cx, y + 0.5 - cy) / corner - 0.35) / 0.65, 0.0, 1.0);
+                        for (int c = 0; c < 3; ++c) p[c] = (plan.lift * a + p[c] * (1 - plan.lift)) * plan.flicker * float(1 - plan.vignette * 0.65 * far * far);
+                        const float l = std::clamp(luma(p) / a, 0.0f, 1.0f), k = plan.grain * (0.35f + 2.6f * l * (1 - l)) * a;
+                        const double gx = x / plan.grainSize, gy = y / plan.grainSize;
+                        const int ix = std::min(plan.gridW - 2, int(gx)), iy = std::min(plan.gridH - 2, int(gy));
+                        auto noise = [&](int nx, int ny, int c) {
+                            const uint32_t shared = mix(mix(uint32_t(round) * 2654435761U + 977U) ^ mix(uint32_t(nx) * 73856093U ^ uint32_t(ny) * 19349663U));
+                            const uint32_t own = mix(shared ^ uint32_t(c + 1) * 83492791U);
+                            return (float(shared & 0xffff) / 65535.0f - 0.5f) * 0.8f + (float(own & 0xffff) / 65535.0f - 0.5f) * 0.2f;
+                        };
+                        for (int c = 0; plan.grain > 0 && c < 3; ++c) {
+                            const float above = between(noise(ix, iy, c), noise(ix + 1, iy, c), float(gx - ix)), below = between(noise(ix, iy + 1, c), noise(ix + 1, iy + 1, c), float(gx - ix));
+                            p[c] = std::max(0.0f, p[c] + between(above, below, float(gy - iy)) * k);
+                        }
+                    }
+                    for (int c = 0; c < 4; ++c)
+                        QVERIFY2(same(got.at(x, y)[c], p[c]), qPrintable(QStringLiteral("round %1 (%2, %3) channel %4: %5, not %6").arg(round).arg(x).arg(y).arg(c).arg(got.at(x, y)[c], 0, 'g', 9).arg(p[c], 0, 'g', 9)));
+                }
+        }
+    }
+
+    void cleanPlatesAreTheFormula() {
+        // Clean Plate and Edge Extend look only at the pixels with something to fill, four channels at once, and shrink the
+        // screen by counting along columns: each must give what the plain way does, written out here.
+        auto same = [](float got, float want) {
+#if defined(__x86_64__) || defined(__SSE2__)
+            return got == want;
+#else
+            return std::fabs(got - want) <= 1e-5f * std::max(1.0f, std::fabs(want));
+#endif
+        };
+        // One channel's holes (known `k` of 1, holes 0, cells of the smaller levels between), filled from half the size up.
+        std::function<void(std::vector<float>&, const std::vector<float>&, int, int, int, int)> fill =
+            [&](std::vector<float>& v, const std::vector<float>& k, int w, int h, int level, int sweeps) {
+                if (w == 1 && h == 1) return;
+                const int cw = (w + 1) / 2, ch = (h + 1) / 2;
+                std::vector<float> c(size_t(cw * ch)), ck(size_t(cw * ch));
+                for (int i = 0; i < cw * ch; ++i) {
+                    double sum = 0, weight = 0;
+                    int cells = 0;
+                    for (int y = i / cw * 2; y < std::min(h, i / cw * 2 + 2); ++y)
+                        for (int x = i % cw * 2; x < std::min(w, i % cw * 2 + 2); ++x, ++cells)
+                            sum += double(k[size_t(y * w + x)]) * v[size_t(y * w + x)], weight += k[size_t(y * w + x)];
+                    c[size_t(i)] = weight > 0 ? float(sum / weight) : 0.0f, ck[size_t(i)] = float(weight / cells);
+                }
+                fill(c, ck, cw, ch, level + 1, sweeps);
+                for (int i = 0; i < w * h; ++i) {
+                    if (k[size_t(i)] >= 1) continue;
+                    const double fx = std::clamp((i % w + 0.5) / 2 - 0.5, 0.0, cw - 1.0), fy = std::clamp((i / w + 0.5) / 2 - 0.5, 0.0, ch - 1.0);
+                    const int x = int(fx), y = int(fy), x1 = std::min(x + 1, cw - 1), y1 = std::min(y + 1, ch - 1);
+                    const double a = fx - x, b = fy - y;
+                    auto at = [&](int px, int py) { return double(c[size_t(py * cw + px)]); };
+                    const double up = (at(x, y) * (1 - a) + at(x1, y) * a) * (1 - b) + (at(x, y1) * (1 - a) + at(x1, y1) * a) * b;
+                    const float part = k[size_t(i)] * v[size_t(i)], rest = 1 - k[size_t(i)];
+                    v[size_t(i)] = float(part + rest * up);
+                }
+                const int times = sweeps <= 0 ? 0 : level == 0 ? std::max(1, sweeps / 8) : level == 1 ? std::max(1, sweeps / 4) : sweeps;
+                for (int half = 0; half < times * 2; ++half)
+                    for (int i = 0; i < w * h; ++i) {
+                        const int x = i % w, y = i / w;
+                        if (k[size_t(i)] >= 1 || (x + y + half) % 2) continue;
+                        double sum = 0;
+                        int n = 0;
+                        if (x > 0) sum += v[size_t(i - 1)], ++n;
+                        if (x + 1 < w) sum += v[size_t(i + 1)], ++n;
+                        if (y > 0) sum += v[size_t(i - w)], ++n;
+                        if (y + 1 < h) sum += v[size_t(i + w)], ++n;
+                        v[size_t(i)] = float(sum / n);
+                    }
+            };
+        std::mt19937 rng(41);
+        const std::pair<int, int> sizes[] = {{1, 1}, {1, 9}, {14, 1}, {2, 3}, {17, 12}, {33, 41}, {50, 35}};
+        const double shrinks[] = {0, 1, 1.5, 3, 5, 12, 230};
+        for (int round = 0; round < 84; ++round) {
+            const auto [w, h] = sizes[round % 7];
+            const size_t n = size_t(w * h);
+            // A green screen, the subject a disc or scattered pixels, some of it see-through, some out of range.
+            Image img(w, h);
+            for (size_t i = 0; i < n; ++i) {
+                const bool subject = round % 3 ? std::hypot(double(int(i) % w) - w * 0.4, double(int(i) / w) - h * 0.5) < h * 0.2 : rng() % 40 == 0;
+                const float a = rng() % 9 ? 1.0f : float(rng() % 5) / 4;
+                const float c[3] = {float(rng() % 300) / 1000 - 0.1f, (subject ? 0.1f : 0.8f) + float(rng() % 400) / 1000, float(rng() % 300) / 1000};
+                for (size_t j = 0; j < 3; ++j) img.px[i * 4 + j] = c[j] * a;
+                img.px[i * 4 + 3] = a;
+            }
+            Effect e = makeEffect("clean_plate", 1);
+            const double shrink = shrinks[round / 7 % 7];
+            e.params["plate_erode"] = shrink;
+            const PlateSettings s = plateSettings(e, 0);
+            auto lead = [&](float r, float g, float b) { return g - (s.balance * std::max(b, r) + (1 - s.balance) * std::min(b, r)); };
+            std::vector<uint8_t> unset(n);
+            for (size_t i = 0; i < n; ++i) {
+                const float *p = &img.px[i * 4], a = p[3];
+                unset[i] = !(a > 0 && lead(p[0] / a, p[1] / a, p[2] / a) >= s.threshold * lead(s.key[0], s.key[1], s.key[2]));
+            }
+            const std::vector<float> away = distanceTransform(unset, w, h);
+            std::vector<float> known(n);
+            for (size_t i = 0; i < n; ++i) {
+                constexpr int kFar = 1 << 30;  // (nothing unset)
+                int least = kFar;
+                for (size_t j = 0; j < n; ++j) {
+                    const int dx = int(i) % w - int(j) % w, dy = int(i) / w - int(j) / w;
+                    if (unset[j]) least = std::min(least, dx * dx + dy * dy);
+                }
+                const float distance = least == kFar ? 1e15f : float(std::sqrt(double(least)));
+                QVERIFY(same(away[i], distance));
+                known[i] = !unset[i] && (shrink <= 0 || distance > shrink) ? 1.0f : 0.0f;
+            }
+            Image plate = img, extended = img;
+            applyVideoEffect(e, 0, plate, 1.0);
+            const bool any = std::count(known.begin(), known.end(), 1.0f) > 0;
+            // (Edge Extend: from the pixels at least 95 % solid, over those less so, all of the way)
+            const Effect extend = makeEffect("edge_extend", 1);
+            applyVideoEffect(extend, 0, extended, 1.0);
+            std::vector<float> solid(n);
+            for (size_t i = 0; i < n; ++i) solid[i] = img.px[i * 4 + 3] >= 0.95f ? 1.0f : 0.0f;
+            const bool anySolid = std::count(solid.begin(), solid.end(), 1.0f) > 0;
+            for (size_t c = 0; c < 3; ++c) {
+                std::vector<float> v(n), u(n);
+                for (size_t i = 0; i < n; ++i) {
+                    const float a = img.px[i * 4 + 3], colour = a > 0 ? img.px[i * 4 + c] / a : 0.0f;
+                    v[i] = known[i] > 0 ? colour : 0.0f, u[i] = solid[i] > 0 ? colour : 0.0f;
+                }
+                fill(v, known, w, h, 0, 40);
+                fill(u, solid, w, h, 0, 2);
+                for (size_t i = 0; i < n; ++i) {
+                    const float was = img.px[i * 4 + c], a = img.px[i * 4 + 3];
+                    const float want = any ? v[i] : was, wantEdge = anySolid && solid[i] < 1 && a > 0 ? was + (u[i] * a - was) : was;
+                    QVERIFY2(same(plate.px[i * 4 + c], want) && same(extended.px[i * 4 + c], wantEdge),
+                             qPrintable(QStringLiteral("round %1 (%2x%3) pixel %4 channel %5: %6, not %7; edge %8, not %9").arg(round).arg(w).arg(h).arg(i).arg(c)
+                                            .arg(plate.px[i * 4 + c], 0, 'g', 9).arg(want, 0, 'g', 9).arg(extended.px[i * 4 + c], 0, 'g', 9).arg(wantEdge, 0, 'g', 9)));
+                }
+            }
+            for (size_t i = 0; i < n; ++i) QVERIFY(plate.px[i * 4 + 3] == (any ? 1.0f : img.px[i * 4 + 3]) && extended.px[i * 4 + 3] == img.px[i * 4 + 3]);
+        }
+    }
+
+    void tapeAndLocalContrastAreTheFormula() {
+        // VHS is worked out four pixels at once from a row held on past its ends, and Local Contrast's means two planes at
+        // once and its blur four pixels at once: every pixel is the plain formula's, at the edges and see-through too.
+        std::mt19937 rng(28);
+        auto close = [](float got, float want) {
+#if defined(__x86_64__) || defined(__SSE2__)
+            return got == want;
+#else
+            return std::fabs(got - want) <= 1e-5f * std::max(1.0f, std::fabs(want));
+#endif
+        };
+        auto picture = [&](int w, int h, bool opaque) {
+            Image img(w, h);
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                const float a = opaque || rng() % 3 == 0 ? 1.0f : rng() % 3 ? float(rng() % 900 + 100) / 1000.0f : 0.0f;
+                for (size_t k = 0; k < 3; ++k) img.px[i + k] = a > 0 ? float(int(rng() % 1400) - 100) / 1000.0f * a : 0.0f;
+                img.px[i + 3] = a;
+            }
+            return img;
+        };
+        auto luma = [](const std::array<float, 4>& p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; };
+        auto hash = [](uint32_t x) {
+            x = (x ^ (x >> 16)) * 0x7feb352dU;
+            x = (x ^ (x >> 15)) * 0x846ca68bU;
+            return x ^ (x >> 16);
+        };
+        auto tape = [&](const Image& src, const Effect& e, FrameTime t, double scale) {
+            Image out = src;
+            sfx::VhsSetup s;
+            const int W = src.width;
+            if (!sfx::vhsSetup(e, t, W, src.height, scale, s)) return out;
+            const float amount = float(e.p("amount", t) / 100), noise = float(e.p("noise", t) / 100) * amount;
+            const double bleed = e.p("bleed", t) * scale * amount, soft = 1.2 * scale * amount;
+            const int taps = std::max(1, int(std::ceil(bleed)));
+            for (int y = 0; y < src.height; ++y)
+                for (int x = 0; x < W; ++x) {
+                    auto at = [&](double from) {
+                        from -= 0.5;
+                        const int i = int(std::floor(from));
+                        const float *a = src.at(std::clamp(i, 0, W - 1), y), *b = src.at(std::clamp(i + 1, 0, W - 1), y), f = float(from - i);
+                        std::array<float, 4> v;
+                        for (size_t k = 0; k < 4; ++k) v[k] = a[k] + (b[k] - a[k]) * f;
+                        return v;
+                    };
+                    const double from = x + 0.5 - s.shift[size_t(y)];
+                    const std::array<float, 4> here = at(from);
+                    float* p = out.at(x, y);
+                    std::copy_n(here.data(), 4, p);
+                    const float a = here[3];
+                    if (a <= 0) continue;
+                    float l = (luma(here) * 2 + luma(at(from - soft)) + luma(at(from + soft))) / 4 / a, cb = 0, cr = 0;
+                    for (int k = 0; k <= 2 * taps; ++k) {
+                        const std::array<float, 4> q = at(from - bleed * double(k) / taps);
+                        const float qa = q[3] > 0 ? q[3] : 1, ql = luma(q) / qa;
+                        cb += q[2] / qa - ql, cr += q[0] / qa - ql;
+                    }
+                    const uint32_t h = hash(s.seed ^ (uint32_t(y) * 2246822519U + uint32_t(x / std::max(1, int(3 * scale)))));
+                    const float torn = s.torn[size_t(y)], sat = 1 - 0.2f * amount;
+                    l += (float(h & 0xffff) / 65535.0f - 0.5f) * noise * (0.35f + torn * 1.5f);
+                    if (torn > 0.3f && (h >> 16) % 7 == 0) l = std::max(l, 0.85f);
+                    l = 0.04f * amount + l * (1 - 0.1f * amount);
+                    const float r = l + cr / float(2 * taps + 1) * sat, b = l + cb / float(2 * taps + 1) * sat;
+                    const float c[3] = {r, (l - 0.2126f * r - 0.0722f * b) / 0.7152f, b};
+                    for (int k = 0; k < 3; ++k) p[k] = std::max(0.0f, c[k] * s.line[size_t(y)]) * a;
+                }
+            return out;
+        };
+        auto contrast = [&](const Image& src, const Effect& e, double scale) {
+            const int W = src.width, H = src.height;
+            using Plane = std::vector<float>;
+            const ColorSpace space = currentWorkingSpace();
+            const TransferTables tables(space.transfer);
+            double m[9];
+            primariesToXyz(space.primaries, m);
+            Plane Y, alpha, delta;
+            for (size_t i = 0; i < src.px.size(); i += 4) {
+                const float a = src.px[i + 3];
+                float light = 0;
+                for (size_t k = 0; k < 3 && a > 0; ++k) light += float(m[3 + k]) * tables.decode(src.px[i + k] / a);
+                Y.push_back(acesCct(std::max(0.0f, light))), alpha.push_back(a);
+            }
+            // The mean round each pixel, across and then down, of what is in the picture.
+            auto box = [&](const Plane& in, double size) {
+                const int r = int(size);
+                Plane mid(in.size()), out(in.size());
+                for (int pass = 0; pass < 2; ++pass)
+                    for (int y = 0; y < H; ++y)
+                        for (int x = 0; x < W; ++x) {
+                            double sum = 0, n = 0;
+                            for (int i = -r; i <= r; ++i) {
+                                const int X = pass ? x : x + i, Y = pass ? y + i : y;
+                                if (X >= 0 && Y >= 0 && X < W && Y < H) sum += (pass ? mid : in)[size_t(Y * W + X)], n += 1;
+                            }
+                            (pass ? out : mid)[size_t(y * W + x)] = float(pass ? sum * (1.0 / n) : sum / n);
+                        }
+                return out;
+            };
+            auto gauss = [&](const Plane& in, double sigma) {
+                sigma = std::max(0.3, sigma);
+                const int r = int(std::ceil(3 * sigma));
+                Plane mid(in.size()), out(in.size());
+                for (int pass = 0; pass < 2; ++pass)
+                    for (int y = 0; y < H; ++y)
+                        for (int x = 0; x < W; ++x) {
+                            float sum = 0, n = 0;
+                            for (int i = -r; i <= r; ++i) {
+                                const int X = pass ? x : x + i, Y = pass ? y + i : y;
+                                const float w = float(std::exp(-0.5 * i * i / (sigma * sigma)));
+                                if (X >= 0 && Y >= 0 && X < W && Y < H) sum += w * (pass ? mid : in)[size_t(Y * W + X)], n += w;
+                            }
+                            (pass ? out : mid)[size_t(y * W + x)] = sum / n;
+                        }
+                return out;
+            };
+            // (what is see-through counts by how much of it there is)
+            auto blurred = [&](const Plane& plane, auto blur, double size) {
+                if (std::all_of(alpha.begin(), alpha.end(), [](float a) { return a >= 1; })) return blur(plane, size);
+                Plane weighted;
+                for (size_t i = 0; i < plane.size(); ++i) weighted.push_back(plane[i] * alpha[i]);
+                Plane out = blur(weighted, size);
+                const Plane by = blur(alpha, size);
+                for (size_t i = 0; i < out.size(); ++i) out[i] = by[i] > 1e-6f ? out[i] / by[i] : plane[i];
+                return out;
+            };
+            const float mid = float(e.p("midtone_detail", 0)) / 100, pop = float(e.p("texture_pop", 0)) / 100;
+            const double size = e.p("scale", 0) * scale, r = std::max(1L, std::lround(24 * size));
+            Plane A, B;
+            for (float y : Y) A.push_back(y * y);
+            B = blurred(Y, box, r), A = blurred(A, box, r);
+            for (size_t i = 0; i < Y.size(); ++i) {
+                const float mean = B[i], var = std::max(0.0f, A[i] - mean * mean);
+                A[i] = var / (var + 0.002f), B[i] = mean - A[i] * mean;
+            }
+            A = blurred(A, box, r), B = blurred(B, box, r);
+            const Plane fine = blurred(Y, gauss, 1.5 * size);
+            const float floor = float(e.p("noise_floor", 0)) / 100 * 0.35f * (1.0f / 17.52f);
+            Image out = src;
+            for (size_t i = 0; i < Y.size(); ++i) {
+                const float d = (Y[i] - 0.41f) / 0.25f, w = d * d >= 1 ? 0.0f : (1 - d * d) * (1 - d * d), over = Y[i] - fine[i];
+                const float up = std::clamp((std::fabs(over) - floor) / (2 * floor - floor), 0.0f, 1.0f);
+                float change = 0;
+                if (mid != 0) change += mid * w * (Y[i] - (A[i] * Y[i] + B[i]));
+                if (pop != 0) change += pop * (up * up * (3 - 2 * up)) * over;
+                const float before = acesCctToLinear(Y[i]), after = acesCctToLinear(Y[i] + change);
+                if (alpha[i] <= 0 || change == 0 || before <= 1e-7f) continue;
+                const float gain = std::clamp(std::max(0.0f, after) / before, 1.0f / 16, 16.0f);
+                for (size_t k = 0; k < 3; ++k) out.px[i * 4 + k] = tables.encode(tables.decode(src.px[i * 4 + k] / alpha[i]) * gain) * alpha[i];
+            }
+            return out;
+        };
+        using Settings = std::map<std::string, double>;
+        const std::vector<std::pair<const char*, Settings>> looks{
+            {"vhs", {}},
+            {"vhs", {{"bleed", 0}, {"tracking", 0}}},
+            {"vhs", {{"amount", 60}, {"bleed", 23}, {"tracking", 100}, {"noise", 90}, {"scanlines", 70}}},
+            {"texture_pop", {{"midtone_detail", 70}}},
+            {"texture_pop", {{"texture_pop", 150}}},
+            {"texture_pop", {{"midtone_detail", -60}, {"texture_pop", 80}, {"scale", 0.25}, {"noise_floor", 40}}}};
+        for (const auto& [type, settings] : looks)
+            for (const auto& [w, h] : {std::pair{1, 1}, {1, 9}, {6, 3}, {29, 17}, {46, 23}})
+                for (const bool opaque : {true, false})
+                    for (const double scale : {1.0, 0.4}) {
+                        Effect e = makeEffect(type, 1);
+                        for (const auto& [name, v] : settings) e.params[name] = v;
+                        const Image src = picture(w, h, opaque), want = e.type == "vhs" ? tape(src, e, 5, scale) : contrast(src, e, scale);
+                        Image got = src;
+                        applyVideoEffect(e, 5, got, scale);
+                        for (size_t i = 0; i < got.px.size(); ++i)
+                            QVERIFY2(close(got.px[i], want.px[i]), qPrintable(QStringLiteral("%1 %2x%3 value %4: %5, not %6").arg(type).arg(w).arg(h).arg(i)
+                                                                                 .arg(got.px[i], 0, 'g', 9).arg(want.px[i], 0, 'g', 9)));
+                    }
+        // A pixel that is not a number is only that: the transfer functions' tables are not read by it.
+        Image broken(24, 24);
+        for (float& v : broken.px) v = 0.5f;
+        broken.at(5, 5)[0] = std::numeric_limits<float>::quiet_NaN(), broken.at(9, 5)[1] = std::numeric_limits<float>::infinity();
+        Project q = makeDefaultProject();
+        Effect both = makeEffect(q, "texture_pop");
+        both.params["midtone_detail"] = 60.0, both.params["texture_pop"] = 60.0;
+        applyVideoEffect(both, 0, broken, 1, 0);
+        QCOMPARE(broken.width, 24);
+    }
+
+    void bevelsAreTheFormula() {
+        // The bevels look for the edge only as far as they reach, and light four level pixels at once. Every pixel is the
+        // formula's: the nearest edge pixel looked for one by one over the whole picture, however far.
+        std::mt19937 rng(28);
+        auto some = [&](double lo, double hi) { return lo + (hi - lo) * double(rng() % 10001) / 10000; };
+        const int sizes[][2] = {{1, 1}, {1, 14}, {9, 2}, {23, 17}, {30, 31}, {50, 40}};
+        for (int round = 0; round < 24; ++round) {
+            const int w = sizes[round % 6][0], h = sizes[round % 6][1], pw = w + 2, ph = h + 2, kind = round % 5;
+            Image img(w, h);
+            const double lean = some(0, 6), cx = some(0, w), cy = some(0, h);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    // Opaque, a soft slanting edge, blocks, specks in an opaque picture, or noise beyond 0 and 1.
+                    const double across = (x - cx) * std::cos(lean) + (y - cy) * std::sin(lean);
+                    const double a = kind == 0 ? 1 : kind == 1 ? std::clamp(across / 2 + 0.5, 0.0, 1.0) : kind == 2 ? (x / 7 + y / 5) % 2 : kind == 3 ? (rng() % 90 ? 1 : some(0, 1)) : some(-0.3, 1.3);
+                    float* p = img.at(x, y);
+                    for (int c = 0; c < 3; ++c) p[c] = float(some(-0.2, 1.4) * a);
+                    p[3] = float(a);
+                }
+            // The distance to the edge, on the picture with a ring of empty pixels round it.
+            auto alpha = [&](int x, int y) { return x > 0 && y > 0 && x <= w && y <= h ? std::clamp(img.at(x - 1, y - 1)[3], 0.0f, 1.0f) : 0.0f; };
+            auto held = [&](int x, int y) { return alpha(std::clamp(x, 0, pw - 1), std::clamp(y, 0, ph - 1)); };
+            constexpr float kFull = 1.0f - 1.0f / 512, kNone = 1.0f / 512;
+            auto through = [&](int x, int y, int qx, int qy) {
+                double nx = (held(qx + 1, qy - 1) + 2 * held(qx + 1, qy) + held(qx + 1, qy + 1)) - (held(qx - 1, qy - 1) + 2 * held(qx - 1, qy) + held(qx - 1, qy + 1));
+                double ny = (held(qx - 1, qy + 1) + 2 * held(qx, qy + 1) + held(qx + 1, qy + 1)) - (held(qx - 1, qy - 1) + 2 * held(qx, qy - 1) + held(qx + 1, qy - 1));
+                const double len = std::hypot(nx, ny), dx = x - qx, dy = y - qy, off = double(held(qx, qy)) - 0.5;
+                if (len < 1e-9) return std::hypot(dx, dy) + std::fabs(off);
+                nx /= len, ny /= len;
+                return std::hypot(dx * nx + dy * ny + off, std::max(0.0, std::fabs(dx * ny - dy * nx) - 0.75));
+            };
+            std::vector<float> distance(size_t(pw * ph));
+            for (int y = 0; y < ph; ++y)
+                for (int x = 0; x < pw; ++x) {
+                    const float a = alpha(x, y);
+                    float& to = distance[size_t(y * pw + x)];
+                    if (a > kNone && a < kFull) {
+                        to = a - 0.5f;
+                        continue;
+                    }
+                    const bool inside = a >= kFull;
+                    int least = INT_MAX, qx = 0, qy = 0;
+                    for (int i = 0; i < pw; ++i)
+                        for (int j = 0; j < ph; ++j)
+                            if ((inside ? alpha(i, j) < kFull : alpha(i, j) > kNone) && (i - x) * (i - x) + (j - y) * (j - y) < least)
+                                least = (i - x) * (i - x) + (j - y) * (j - y), qx = i, qy = j;
+                    double best = 1e9;
+                    if (least < INT_MAX) {
+                        best = through(x, y, qx, qy);
+                        for (int j = std::max(0, qy - 1); j <= std::min(ph - 1, qy + 1); ++j)
+                            for (int i = std::max(0, qx - 1); i <= std::min(pw - 1, qx + 1); ++i)
+                                if (alpha(i, j) > kNone && alpha(i, j) < kFull) best = std::min(best, through(x, y, i, j));
+                    }
+                    to = inside ? float(best) : -float(best);
+                }
+            auto same = [](float got, float want) {
+#if defined(__x86_64__) || defined(__SSE2__)
+                return got == want;
+#else
+                return std::fabs(got - want) <= 1e-5f * std::max(1.0f, std::fabs(want));
+#endif
+            };
+            const std::vector<float> edges = bevel::edgeDistance(img);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const float got = edges[size_t(y * w + x)], want = distance[size_t((y + 1) * pw + x + 1)];
+                    QVERIFY2(same(got, want), qPrintable(QStringLiteral("round %1 (%2, %3): %4 from the edge, not %5").arg(round).arg(x).arg(y).arg(got, 0, 'g', 9).arg(want, 0, 'g', 9)));
+                }
+            // Edge Bevel, and then Layer Bevel's four styles.
+            for (int style = -1; style < 4; ++style) {
+                const bool edge = style < 0;
+                Effect e = makeEffect(edge ? "edge_bevel" : "layer_bevel", 1);
+                auto set = [&](const char* name, double v) { e.params[name] = v; };
+                const double size = rng() % 6 ? some(0.5, 9) : 100, height = some(1, 12), strength = some(20, 100), angle = some(0, 360), altitude = some(20, 70);
+                const double depth = some(50, 200), sigma = rng() % 3 ? 0 : some(0.3, 2), light = some(0, 1), shadow = some(0, 1);
+                set("angle", angle);
+                if (edge) set("thickness", size), set("height", height), set("strength", strength), set("light.g", light);
+                else {
+                    set("style", style), set("size", size), set("depth", depth), set("soften", sigma), set("altitude", altitude);
+                    set("highlight.g", light), set("shadow.g", shadow), set("highlight_opacity", strength), set("shadow_opacity", 60);
+                }
+                std::vector<float> z = distance;
+                const float sz = float(size), slope = float(height / size), k = float(std::clamp(depth / 100, 0.01, 10.0));
+                for (float& v : z)
+                    v = edge ? std::clamp(v * slope, 0.0f, float(height))
+                             : (style == 0   ? std::clamp(v, 0.0f, sz)
+                                : style == 1 ? std::clamp(v + sz, 0.0f, sz)
+                                : style == 2 ? std::clamp(v + sz * 0.5f, 0.0f, sz)
+                                             : std::min(std::fabs(v), sz * 0.5f)) * k;
+                if (!edge && sigma > 0) {
+                    const int r = int(std::ceil(sigma * 3));
+                    std::vector<float> weight;
+                    double sum = 0;
+                    for (int i = -r; i <= r; ++i) weight.push_back(float(std::exp(-0.5 * i * i / (sigma * sigma)))), sum += weight.back();
+                    for (float& v : weight) v = float(v / sum);
+                    for (const bool down : {false, true}) {
+                        const std::vector<float> was = z;
+                        for (int y = 0; y < ph; ++y)
+                            for (int x = 0; x < pw; ++x) {
+                                float acc = 0;
+                                for (int i = -r; i <= r; ++i)
+                                    acc += weight[size_t(i + r)] * was[size_t(down ? std::clamp(y + i, 0, ph - 1) * pw + x : y * pw + std::clamp(x + i, 0, pw - 1))];
+                                z[size_t(y * pw + x)] = acc;
+                            }
+                    }
+                }
+                Image got = img;
+                applyVideoEffect(e, 0, got, 1.0);
+                const double turn = angle * (M_PI / 180), up = altitude * (M_PI / 180), lz = std::sin(up);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const float* i = &z[size_t((y + 1) * pw + x + 1)];
+                        const double gx = (i[1] - i[-1]) * 0.5, gy = (i[pw] - i[-pw]) * 0.5, steep = std::sqrt(gx * gx + gy * gy + 1);
+                        const float* p = img.at(x, y);
+                        float want[4] = {p[0], p[1], p[2], p[3]};
+                        const float a = std::clamp(p[3], 0.0f, 1.0f);
+                        if ((gx != 0 || gy != 0) && edge && p[3] > 0) {
+                            const float s = float(std::clamp((-gx * std::cos(turn) - gy * -std::sin(turn)) / steep * M_SQRT2, -1.0, 1.0)), much = float(strength / 100);
+                            for (int c = 0; c < 3; ++c) want[c] = s > 0 ? p[c] + (c == 1 ? float(light) : 1.0f) * (s * much * p[3]) : p[c] * (1 - std::min(1.0f, -s * much));
+                        } else if ((gx != 0 || gy != 0) && !edge && (a > 0 || style > 0)) {
+                            const double lit = (-gx * (std::cos(turn) * std::cos(up)) - gy * (-std::sin(turn) * std::cos(up)) + lz) / steep - lz;
+                            const float s = float(lit > 0 ? std::min(1.0, lit / (1 - lz)) : std::max(-1.0, lit / lz));
+                            const float much = s > 0 ? s * float(strength / 100) : -s * float(60.0 / 100);
+                            for (int c = 0; c < 3 && s != 0; ++c) {
+                                // (the light screened, the shadow multiplied; beyond the layer, the colour itself)
+                                const float tint = c == 1 ? float(s > 0 ? light : shadow) : s > 0 ? 1.0f : 0.0f, base = a > 0 ? p[c] / a : 0.0f;
+                                want[c] = (base + ((s > 0 ? 1 - (1 - base) * (1 - tint) : base * tint) - base) * much) * a;
+                                if (style > 0 && a < 1) want[c] += tint * (much * (1 - a));
+                            }
+                            if (s != 0 && style > 0 && a < 1) want[3] = a + much * (1 - a);
+                        }
+                        for (int c = 0; c < 4; ++c)
+                            QVERIFY2(same(got.at(x, y)[c], want[c]), qPrintable(QStringLiteral("round %1 style %2 (%3, %4) channel %5: %6, not %7").arg(round).arg(style).arg(x).arg(y).arg(c).arg(got.at(x, y)[c], 0, 'g', 9).arg(want[c], 0, 'g', 9)));
+                    }
+            }
+        }
+    }
+
     void exportScalerOnEveryCore() {
         // An export's pictures to the encoder's format on every core: the codes that one core makes, at the picture's
         // size, smaller and larger, for each kind of chroma and depth.
@@ -47487,6 +48337,7 @@ private slots:
         LiveOrigin origin;
         std::string err;
         QVERIFY2(origin.start(dir.path().toStdString(), 0, [](const std::string& rel) { return rel == "seg_7.m4s"; }, &err), err.c_str());
+        std::vector<std::unique_ptr<QTcpSocket>> idle;
         auto ask = [&](QTcpSocket& s, const QByteArray& path) {
             s.setReadBufferSize(1024);
             s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
@@ -47495,25 +48346,35 @@ private slots:
             s.write("GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n");
             return s.flush() || s.bytesToWrite() == 0;
         };
-        // What waits in the origin, once it has stopped rising (the largest seen over a second and a half).
+        // What waits in the origin, once it has stopped rising (the largest seen over a second and a half), from when it
+        // has taken all the clients there are and counted what waits for them. (It counts on a timer, which on Windows
+        // comes behind the clients' sockets: with 256 answers begun at once nothing was counted yet for that second and a
+        // half, and 0 was seen, 28 Dec.)
+        QString told;
         auto waiting = [&] {
             qint64 most = 0;
             QElapsedTimer t;
             t.start();
+            while (t.elapsed() < 10000 && (origin.connectionsKept() < int(idle.size()) || origin.bytesWaiting() == 0)) QTest::qWait(20);
+            told = QStringLiteral("%1 clients: %2 taken and counted after %3 ms, %4 failed (%5)")
+                       .arg(idle.size()).arg(origin.connectionsKept()).arg(t.elapsed()).arg(origin.connectionsFailed())
+                       .arg(QString::fromStdString(origin.lastConnectionError()));
+            t.restart();
             while (t.elapsed() < 1500) {
                 QTest::qWait(50);
                 most = std::max<qint64>(most, origin.bytesWaiting());
             }
+            told += QStringLiteral(", at most %1 bytes waiting").arg(most);
+            qInfo("Unread answers: %s", qPrintable(told));
             return most;
         };
         // Forty clients that take nothing of a 24 MB file: what waits for each is a piece of it.
-        std::vector<std::unique_ptr<QTcpSocket>> idle;
         for (int i = 0; i < 40; ++i) {
             idle.push_back(std::make_unique<QTcpSocket>());
             QVERIFY(ask(*idle.back(), "/big.mp4"));
         }
         const qint64 forFiles = waiting();
-        QVERIFY2(forFiles > 0 && forFiles <= 40 * ((256 << 10) + 4096), qPrintable(QString::number(forFiles)));
+        QVERIFY2(forFiles > 0 && forFiles <= 40 * ((256 << 10) + 4096), qPrintable(told));
         idle.clear();
         QTest::qWait(300);
         // 256 that ask for the segment being made and read nothing: the same, and the next client is answered.
@@ -47522,7 +48383,7 @@ private slots:
             QVERIFY(ask(*idle.back(), "/seg_7.m4s"));
         }
         const qint64 forSegments = waiting();
-        QVERIFY2(forSegments > 0 && forSegments <= 256 * ((256 << 10) + 4096), qPrintable(QString::number(forSegments)));
+        QVERIFY2(forSegments > 0 && forSegments <= 256 * ((256 << 10) + 4096), qPrintable(told));
         for (int i = 0; i < 3; ++i) {
             QTcpSocket s;
             s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));

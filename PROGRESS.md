@@ -5687,6 +5687,7 @@ Fast on an ordinary computer: playback and export measured on four cores without
   - Test: test_render `exportScalerOnEveryCore` (the codes one core makes, in six formats, at three sizes).
 - [x] 4. Betas published as such **Done.**
   - The Package workflow marks a version with a hyphen (v0.1.0-beta.1) as a pre-release, with notes on how to open downloads that are not signed (`.github/beta-notes.md`).
+  - A release carries the source of every library it bundles. A Linux library whose version Ubuntu has since replaced is fetched from Launchpad, which keeps them all (`scripts/fetch-ubuntu-source.sh`); and a pull request that changes the packaging gathers the sources as a release does, so that part is no longer tried first on the day.
 - [x] 5. Large pages of memory for new frames, on Linux **Done.**
   - A frame's buffers came in some 4,000 pieces of 4 KB, each fetched from the system as it was first written. Buffers of 4 MB and more now ask for 2 MB pages (`adviseLargePages`): about 500 fetches a frame. Playback at 1080p 28 to 24 ms a frame, export 52 to 48; at 4K 99 to 87, and 187 to 176.
   - Test: test_render `largeFramesAskForLargePages`.
@@ -5714,4 +5715,29 @@ Fast on an ordinary computer: playback and export measured on four cores without
   - Files: a small PDF cannot ask for gigabytes; DCP, IMF, ADM, IAMF and AAF exports over footage that cannot be read fail and say so; frame rates are read from the times pictures are shown at; sound that pauses for hours keeps its time, and an export says where it could not (test_media `pdfValuesBounded`; test_footage `frameTimesAreThoseShown`, `deliveriesAreWholeOrSaySo`, `longPausesKeepTheSoundAtItsTime`).
   - Editing: two markers at one place stay two through Remote Grading, a copied sequence's effects are its own, and a reconform and the export's estimate stay quick over long programmes (test_core `remoteGradeMergeOwnItems`, `reconformToNewCut`; test_export_estimate `longProgrammesAreQuicklyWeighed`).
   - Graphics and capture: the depth network's shader is kept from one start to the next, a network too large for the device is given fewer frames, a recording ends with its own format's sound, and feeds are recorded at the rate they state, tapes at their own (test_gpu_shaders `theNextStartUsesWhatWasBuilt`, test_render `gpuVideoDepthWithinADevicesLimit`, `deckLinkFormatChangeLeavesTheNewSoundOut`, test_media `captureAtTheRateTheFeedOrItsTapeRunsAt`).
-- [ ] 11. Next: 4K, the painted looks, large projects, start-up.
+- [x] 11. Large projects: an edit among 10,000 clips stops the window for less than 0.1 s **Done.**
+  - The longest stop after a trim was 1.2 to 1.6 s and is 64 to 80 ms. An undo step kept a copy of the whole project; steps now share every part that is the same (`core/ProjectState.h`), and lists, strips and the timeline look again only at what an edit changed.
+  - The playhead's steps draw only the playhead and what it passed, not the whole timeline: 24 steps in 119 ms, not 463 to 714. The clip strip above the viewer keeps its place and its pictures as clips come and go.
+  - Tests: test_core `undoStepsShareWhatIsTheSame`; test_app `largeProjectStaysQuick`, `playheadStepsLeaveTheTimelineWhole`.
+- [x] 12. On-device models give their memory back **Done.**
+  - A model opened once (a depth map, a mask, a translation, the language model) stayed in memory until Montage closed. After three minutes unused it is now let go, on farm nodes too, and opens again at its next use: 200 to 800 MB for each of the depth, matting, clean-up and translation models.
+  - Tests: test_media `unusedModelsGiveTheirMemoryBack`, `steadyDepthCoverage`.
+- [x] 13. Titles at 4K **Done.**
+  - A title over a picture is made and mixed in only where it reaches, to the bit the same: playback at 4K 79 to 70 ms a frame and export 184 to 170, at 1080p 24 to 21 and 49 to 47.
+  - Test: test_render `titleOverAPictureIsItsWholeLayer` (every setting of a title, five colour spaces and sizes).
+- [x] 14. Smaller pictures over others at 4K **Done.**
+  - A clip placed by its transform over another is made and mixed in only where it reaches, turned, cropped, blended and blurred by its move too, to the bit the same. In a 4K export, two turned, see-through pictures at 30% cost 74 ms of the processor's time a frame, not 160, and one upright picture 19, not 33.
+  - Test: test_render `placedLayerIsItsWholeLayer`.
+- [x] 15. The slowest looks, the same pixels in less time **Done.**
+  - The processor's time for a 1080p frame: Oil Paint 12.7 to 4.7 s, Contour Smear 2.4 to 1.3 s, Film Look 0.36 to 0.13 s, VHS 0.29 to 0.09 s, Layer and Edge Bevel 0.14 to 0.03 s, Clean Plate 0.24 to 0.09 s, Local Contrast 0.20 to 0.18 s; every blur over a few pixels (glows, soft shadows, sharpening) 0.078 to 0.033 s.
+  - A pixel that is not a number no longer stops Local Contrast and the other effects that work in light.
+  - Tests: test_render `paintIsTheFormula`, `filmLookAndTheBlurAreTheFormula`, `cleanPlatesAreTheFormula`, `tapeAndLocalContrastAreTheFormula`, `bevelsAreTheFormula`.
+- [x] 16. The window opens sooner **Done.**
+  - About 410 to 320 ms until the window answers, on a computer without a graphics card; more where there is one, as its driver is now started once the window has been drawn, beside it. Frames are drawn by the processor until it is ready; an export asked for sooner waits for it, so it is made as before.
+  - Plug-ins' OpenGL is set up only once an OpenFX plug-in has been found, and what was drawn before that is drawn again with it.
+  - The render queue reads a finished job's project when it is retried or sent to the farm, the Sound Library and the Gallery fill as they are first seen, the effects list is built again only when a plug-in or preset is new, and Speed Editors are looked for off the window's thread.
+  - Tests: test_app `theGraphicsDeviceStartsOnceTheWindowIsDrawn`, `framesDrawnBeforeAPluginWasReadyAreDrawnAgain`, `renderQueueReadsEndedJobsWhenNeeded`, `soundLibraryFillsItsTableWhenItIsSeen`, `galleryReadsItsPicturesWhenItIsSeen`, `effectsListIsBuiltAgainOnlyForWhatIsNew`, `speedEditorsAreLookedForOffTheWindowsThread`.
+- [x] 17. An H.265 export cannot stop for good at its end, or as it is cancelled **Done.**
+  - The software H.265 encoder (x265, every release up to 4.2) could sleep through the one signal that its last frame had come, or that it was to close, and the export then never finished: rare, and likeliest on busy computers with few cores. The packages' FFmpeg, and spatial video, are now built with an x265 that looks again before it sleeps (`cmake/PatchX265.cmake`); what it encodes is the same to the byte.
+  - Shown by holding the encoder's thread for a thousandth of a second at that moment: without the repair it hung after 2 encodes, with it 284 in a row ended. A Montage built with a system's own FFmpeg uses that system's x265, which may not have the repair.
+- [ ] 18. Next: what is still slow on an ordinary computer, measured first.

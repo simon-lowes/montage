@@ -52,6 +52,7 @@
 #include <unistd.h>
 #endif
 
+#include "FreePort.h"
 #include "automation/McpServer.h"
 #include "control/AdmOsc.h"
 #include "core/Model.h"
@@ -1557,12 +1558,8 @@ private slots:
         }
         const QSslCertificate made(QByteArray::fromStdString(cert), QSsl::Pem);
         const std::string fingerprint = made.digest(QCryptographicHash::Sha256).toHex().toStdString();
-        int port = 0;
-        {
-            QTcpServer t;
-            QVERIFY(t.listen(QHostAddress::LocalHost, 0));
-            port = t.serverPort();
-        }
+        const int port = freeTcpAndUdpPort();  // (the review holds the viewers' UDP port on the page's number)
+        QVERIFY(port);
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
         s.width = 320, s.height = 180, s.fps = {25, 1}, s.sampleRate = 48000, s.colorSpace = "rec709";

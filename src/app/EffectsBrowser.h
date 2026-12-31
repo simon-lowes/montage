@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QString>
 #include <QWidget>
+#include <memory>
 
 #include "core/Effects.h"
 
@@ -23,12 +24,14 @@ class EffectsBrowser : public QWidget {
     Q_OBJECT
 public:
     explicit EffectsBrowser(QWidget* parent = nullptr);
+    ~EffectsBrowser() override;
 
     // Filters the tree as if `text` had been typed in the search field.
     void setFilterText(const QString& text);
     QString filterText() const;
-    // Rebuilds the tree, e.g. after a plugin scan.
-    void reload() { populate(); }
+    // Reads the plugins and presets again, e.g. after a plugin scan, and rebuilds the tree if there is anything to show
+    // that it does not. (A scan that found nothing new leaves it as it is, the item chosen and the folders open in it too.)
+    void reload();
     // As if the pointer had come to rest on the item of this type ("preset:<file>" for a preset), or had left the
     // list (an empty type): what is pointed at is shown on the Program monitor. False when no item has that type.
     bool pointAt(const QString& type);
@@ -45,12 +48,15 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void populate();
+    struct Listed;  // what the tree shows that can change while Montage runs
+    static Listed listedNow();
+    void populate(const Listed& now);
     void applyFilter(const QString& text);
     void requestApply(QTreeWidgetItem* item);
     void focusFirstMatch();
     void point(const QString& type, EffectCategory category);
 
+    std::unique_ptr<Listed> listed_;  // what the tree was built from
     QLineEdit* search_ = nullptr;
     QTreeWidget* tree_ = nullptr;
     QString activeFilter_;

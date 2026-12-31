@@ -11,37 +11,50 @@ SUDO=""
 # sum could be taken of it.
 ORT_VERSION=1.32.0
 ORT_NUPKG_SHA256=a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db
+case "$(uname -s)" in
+  Darwin) ORT_OS=osx ;;
+  *) ORT_OS=linux ;;
+esac
 case "$(uname -m)" in
   x86_64) ORT_ARCH=x64 ;;
-  aarch64) ORT_ARCH=arm64 ;;
+  aarch64 | arm64) ORT_ARCH=arm64 ;;
   *) ORT_ARCH="" ;;
 esac
-# Checks a NuGet package against the sum above and takes Linux's library, headers and licences for one architecture
-# out of it into a folder: ort_unpack <package> <folder> <x64|arm64>. A package that is not the one the sum was taken
-# of is refused before it is opened.
+# Checks a NuGet package against the sum above and takes Linux's or macOS's library, headers and licences for one
+# architecture out of it into a folder: ort_unpack <package> <folder> <x64|arm64> [linux|osx]. A package that is not
+# the one the sum was taken of is refused before it is opened.
 ort_unpack() {
-  local got
-  got=$(sha256sum "$1" | cut -d' ' -f1)
+  local got os_name
+  os_name="${4:-$ORT_OS}"
+  if command -v sha256sum > /dev/null; then
+    got=$(sha256sum "$1" | cut -d' ' -f1)
+  else
+    got=$(shasum -a 256 "$1" | cut -d' ' -f1)
+  fi
   if [ "$got" != "$ORT_NUPKG_SHA256" ]; then
     echo "$1 is not ONNX Runtime $ORT_VERSION's NuGet package: its SHA-256 is $got, not $ORT_NUPKG_SHA256" >&2
     return 1
   fi
   mkdir -p "$2/include" "$2/lib"
-  python3 -I - "$1" "$2" "$3" "$ORT_VERSION" <<'EOF' || return 1
+  python3 -I - "$1" "$2" "$3" "$ORT_VERSION" "$os_name" <<'EOF' || return 1
 import os, sys, zipfile
-nupkg, out, arch, version = sys.argv[1:]
-native = f"runtimes/linux-{arch}/native/"
+nupkg, out, arch, version, os_name = sys.argv[1:]
+native = f"runtimes/{os_name}-{arch}/native/"
+lib_name = "libonnxruntime.dylib" if os_name == "osx" else "libonnxruntime.so"
+ext = ".dylib" if os_name == "osx" else ".so"
+versioned = f"libonnxruntime.{version}.dylib" if os_name == "osx" else f"libonnxruntime.so.{version}"
+soname = "libonnxruntime.1.dylib" if os_name == "osx" else "libonnxruntime.so.1"
 with zipfile.ZipFile(nupkg) as z:
     names = z.namelist()
-    if native + "libonnxruntime.so" not in names:
-        sys.exit(f"no {native}libonnxruntime.so in the package")
+    if native + lib_name not in names:
+        sys.exit(f"no {native}{lib_name} in the package")
     for name in names:
         base = os.path.basename(name)
         if name.startswith("build/native/include/") and base.endswith(".h"):
             target = os.path.join(out, "include", base)
-        elif name == native + "libonnxruntime.so":
-            target = os.path.join(out, "lib", "libonnxruntime.so." + version)
-        elif name.startswith(native) and base.endswith(".so"):
+        elif name == native + lib_name:
+            target = os.path.join(out, "lib", versioned)
+        elif name.startswith(native) and base.endswith(ext):
             target = os.path.join(out, "lib", base)
         elif name in ("LICENSE", "ThirdPartyNotices.txt"):
             target = os.path.join(out, name)
@@ -49,9 +62,9 @@ with zipfile.ZipFile(nupkg) as z:
             continue
         with z.open(name) as src, open(target, "wb") as dst:
             dst.write(src.read())
-os.chmod(os.path.join(out, "lib", "libonnxruntime.so." + version), 0o755)
-os.symlink("libonnxruntime.so." + version, os.path.join(out, "lib", "libonnxruntime.so.1"))
-os.symlink("libonnxruntime.so.1", os.path.join(out, "lib", "libonnxruntime.so"))
+os.chmod(os.path.join(out, "lib", versioned), 0o755)
+os.symlink(versioned, os.path.join(out, "lib", soname))
+os.symlink(soname, os.path.join(out, "lib", lib_name))
 with open(os.path.join(out, "VERSION_NUMBER"), "w") as f:
     f.write(version + "\n")
 EOF
@@ -62,11 +75,51 @@ if [ "${1:-}" = --check-onnxruntime ]; then
   [ -n "${2:-}" ] || { echo "Usage: $0 --check-onnxruntime <package>" >&2; exit 2; }
   check=$(mktemp -d)
   status=0
-  ort_unpack "$2" "$check/ort" "${ORT_ARCH:-x64}" || status=1
+  ort_unpack "$2" "$check/ort" "${ORT_ARCH:-x64}" "$ORT_OS" || status=1
   [ "$status" != 0 ] || [ -f "$check/ort/include/onnxruntime_cxx_api.h" ] || { echo "No headers in $2" >&2; status=1; }
   rm -rf "$check"
   [ "$status" != 0 ] || echo "$2 is ONNX Runtime $ORT_VERSION's NuGet package"
   exit "$status"
+fi
+# scripts/setup-deps.sh --install-onnxruntime <prefix> [linux|osx] [x64|arm64]: fetches, checks and installs
+# Microsoft's ONNX Runtime NuGet package into <prefix> without running apt.
+if [ "${1:-}" = --install-onnxruntime ]; then
+  prefix="${2:-}"
+  target_os="${3:-$ORT_OS}"
+  target_arch="${4:-$ORT_ARCH}"
+  if [ -z "$prefix" ] || [ -z "$target_arch" ]; then
+    echo "Usage: $0 --install-onnxruntime <prefix> [linux|osx] [x64|arm64]" >&2
+    exit 2
+  fi
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  echo "$(date -u +%T) ONNX Runtime $ORT_VERSION ($target_os-$target_arch)"
+  ort_url="https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$ORT_VERSION/microsoft.ml.onnxruntime.$ORT_VERSION.nupkg"
+  for round in 1 2 3 4 5 6; do
+    rm -rf "$tmp/ort" "$tmp/ort.nupkg"
+    if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --speed-limit 51200 --speed-time 60 --max-time 900 \
+         -o "$tmp/ort.nupkg" "$ort_url" && ort_unpack "$tmp/ort.nupkg" "$tmp/ort" "$target_arch" "$target_os"; then
+      mkdir -p "$prefix"
+      prefix=$(cd "$prefix" && pwd)
+      cp -pPR "$tmp/ort/." "$prefix/"
+      dylib="$prefix/lib/libonnxruntime.$ORT_VERSION.dylib"
+      if [ "$(uname -s)" = Darwin ] && [ -f "$dylib" ]; then
+        # Microsoft's ESRP signature carries a 181 s CMS/TSA timestamp skew that macOS 15's codesign refuses to
+        # replace in place; codesign_allocate -r strips LC_CODE_SIGNATURE first without Security.framework validation.
+        alloc=$(xcrun -f codesign_allocate 2>/dev/null || command -v codesign_allocate)
+        "$alloc" -i "$dylib" -r -o "$dylib.unsigned"
+        mv "$dylib.unsigned" "$dylib"
+        chmod 755 "$dylib"
+        install_name_tool -id "$prefix/lib/libonnxruntime.1.dylib" "$dylib"
+        codesign --force --sign - "$dylib"
+      fi
+      break
+    fi
+    [ "$round" -eq 6 ] && { echo "ONNX Runtime could not be downloaded from $ort_url" >&2; exit 22; }
+    echo "$(date -u +%T) ONNX Runtime download failed; trying again in 45 s"
+    sleep 45
+  done
+  exit 0
 fi
 # Retry flaky mirrors, give up on a stalled connection instead of hanging, and wait a bounded time for another apt
 # (a runner's own updates) to let go of its lock. Each step says when it starts, so a log shows where one stalls.

@@ -90,6 +90,7 @@
 #include "core/History.h"
 #include "core/WideRegisters.h"
 #include "media/MediaPool.h"
+#include "media/Sample4.h"
 #include "media/Sofa.h"
 #include "media/Proxy.h"
 #include "media/Relink.h"
@@ -716,6 +717,7 @@ Geometry clipGeometryAt(const Clip& c, double at, double mw, double mh, int SW, 
 
 // Layers placed by their transforms (each time through a transform's shutter counted), for tests.
 std::atomic<uint64_t> gTransformDraws{0};
+std::atomic<uint64_t> gTitleParts{0}, gLayerParts{0};
 
 // The transforms a clip's layer is drawn at through its transform's shutter (Motion Blur on the transform), `g` being
 // its transform at its frame lt (any offset the compositor gave it, as Stereo 3D's, kept at every time): none when its
@@ -771,25 +773,47 @@ std::vector<Geometry> shutterGeometries(const Sequence& seq, const Clip& c, Fram
     return out;
 }
 
-// Draws `src` (which depicts the media at any resolution) onto a canvas of
-// W x H (sequence size * scale) according to the geometry.
 // True when the layer maps one source pixel to one output pixel, unmoved,
 // filling the output exactly at full opacity: it can be used as it is.
-bool identityLayer(const Image& src, const Geometry& g, int SW, int SH, double scale) {
+bool identityLayer(int width, int height, const Geometry& g, int SW, int SH, double scale) {
     const int W = std::max(1, int(std::lround(SW * scale))), H = std::max(1, int(std::lround(SH * scale)));
-    if (src.width != W || src.height != H || g.opacity < 1 || g.rot != 0 || g.sx <= 0 || g.sy <= 0) return false;
+    if (width != W || height != H || g.opacity < 1 || g.rot != 0 || g.sx <= 0 || g.sy <= 0) return false;
     if (g.cl != 0 || g.cr != 0 || g.ct != 0 || g.cb != 0) return false;
-    const double kx = src.width / g.mw, ky = src.height / g.mh;
+    const double kx = width / g.mw, ky = height / g.mh;
     const double pxX = g.sx * scale / kx, pxY = g.sy * scale / ky;
     const double ox = (SW / 2.0 + g.px - (g.mw / 2 + g.ax) * g.sx) * scale;
     const double oy = (SH / 2.0 + g.py - (g.mh / 2 + g.ay) * g.sy) * scale;
     return std::fabs(pxX - 1) < 1e-6 && std::fabs(pxY - 1) < 1e-6 && std::fabs(ox) < 1e-3 && std::fabs(oy) < 1e-3;
 }
+bool identityLayer(const Image& src, const Geometry& g, int SW, int SH, double scale) {
+    return identityLayer(src.width, src.height, g, SW, SH, scale);
+}
 
-Image transformLayer(const Image& src, const Geometry& g, int SW, int SH, double scale) {
-    int W = std::max(1, int(std::lround(SW * scale))), H = std::max(1, int(std::lround(SH * scale)));
-    Image out(W, H);
-    if (src.empty() || g.sx == 0 || g.sy == 0 || g.opacity <= 0) return out;
+// The part of the W x H output that a layer placed by `g` reaches (empty: none of it).
+QRect placedArea(const Geometry& g, int SW, int SH, double scale) {
+    const int W = std::max(1, int(std::lround(SW * scale))), H = std::max(1, int(std::lround(SH * scale)));
+    const double us[2] = {g.mw * g.cl, g.mw * (1 - g.cr)}, vs[2] = {g.mh * g.ct, g.mh * (1 - g.cb)};
+    if (g.sx == 0 || g.sy == 0 || g.opacity <= 0 || us[1] <= us[0] || vs[1] <= vs[0]) return {};
+    const double cosr = std::cos(g.rot), sinr = std::sin(g.rot);
+    double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
+    for (int k = 0; k < 4; ++k) {
+        const double rx = (us[k & 1] - g.mw / 2 - g.ax) * g.sx, ry = (vs[k >> 1] - g.mh / 2 - g.ay) * g.sy;
+        const double x = (SW / 2.0 + g.px + rx * cosr - ry * sinr) * scale, y = (SH / 2.0 + g.py + rx * sinr + ry * cosr) * scale;
+        if (!std::isfinite(x) || !std::isfinite(y)) return QRect(0, 0, W, H);
+        x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    }
+    // (Its edges are soft for half a pixel; two, so that no rounding matters.)
+    const int left = int(std::clamp(std::floor(x0) - 2, 0.0, double(W))), right = int(std::clamp(std::ceil(x1) + 2, 0.0, double(W)));
+    const int top = int(std::clamp(std::floor(y0) - 2, 0.0, double(H))), bottom = int(std::clamp(std::ceil(y1) + 2, 0.0, double(H)));
+    return QRect(left, top, right - left, bottom - top);
+}
+
+// Draws `src` (which depicts the media at any resolution) as `g` places it on the output of W x H (sequence size *
+// scale), and gives that output's `area`.
+Image transformLayer(const Image& src, const Geometry& g, int SW, int SH, double scale, const QRect& area) {
+    Image out(std::max(0, area.width()), std::max(0, area.height()));
+    if (out.empty() || src.empty() || g.sx == 0 || g.sy == 0 || g.opacity <= 0) return out;
+    const int left = area.x(), top = area.y();
     const double kx = src.width / g.mw, ky = src.height / g.mh;  // media px -> image px
     const double cosr = std::cos(g.rot), sinr = std::sin(g.rot);
     const double cxs = SW / 2.0 + g.px, cys = SH / 2.0 + g.py;
@@ -804,15 +828,16 @@ Image transformLayer(const Image& src, const Geometry& g, int SW, int SH, double
         double ox = (cxs - (g.mw / 2 + g.ax) * g.sx) * scale, oy = (cys - (g.mh / 2 + g.ay) * g.sy) * scale;
         if (std::fabs(pxX - 1) < 1e-6 && std::fabs(pxY - 1) < 1e-6 && std::fabs(ox - std::round(ox)) < 1e-3 &&
             std::fabs(oy - std::round(oy)) < 1e-3) {
+            if (std::fabs(ox) > 1e8 || std::fabs(oy) > 1e8) return out;  // (far outside the frame, and past counting in ints)
             int dx = int(std::lround(ox)), dy = int(std::lround(oy));
-            int x0 = std::max(0, dx), x1 = std::min(W, dx + src.width);
+            int x0 = std::max(left, dx), x1 = std::min(left + out.width, dx + src.width);
             if (x1 > x0)
-                parallelRows(H, [&](int y0, int y1) {
-                    for (int Y = y0; Y < y1; ++Y) {
-                        int sy = Y - dy;
+                parallelRows(out.height, [&](int y0, int y1) {
+                    for (int row = y0; row < y1; ++row) {
+                        int sy = top + row - dy;
                         if (sy < 0 || sy >= src.height) continue;
                         const float* in = src.at(x0 - dx, sy);
-                        float* o = out.at(x0, Y);
+                        float* o = out.at(x0 - left, row);
                         if (op >= 1.0f) std::copy(in, in + size_t(x1 - x0) * 4, o);
                         else
                             for (int i = 0; i < (x1 - x0) * 4; ++i) o[i] = in[i] * op;
@@ -821,41 +846,54 @@ Image transformLayer(const Image& src, const Geometry& g, int SW, int SH, double
             return out;
         }
     }
-    parallelRows(H, [&](int y0, int y1) {
-        for (int Y = y0; Y < y1; ++Y) {
-            float* o = out.row(Y);
-            for (int X = 0; X < W; ++X, o += 4) {
-                double pxs = (X + 0.5) / scale - cxs, pys = (Y + 0.5) / scale - cys;
-                double rx = axis ? pxs : pxs * cosr + pys * sinr;
-                double ry = axis ? pys : -pxs * sinr + pys * cosr;
-                double u = rx / g.sx + g.mw / 2 + g.ax;
-                double v = ry / g.sy + g.mh / 2 + g.ay;
-                if (u < u0 - 1 || u > u1 + 1 || v < v0 - 1 || v > v1 + 1) continue;
-                // Coverage for anti-aliased crop / frame edges (in output pixels).
-                double pxPerMediaX = std::fabs(g.sx) * scale, pxPerMediaY = std::fabs(g.sy) * scale;
-                double cov = std::clamp((u - u0) * pxPerMediaX + 0.5, 0.0, 1.0) * std::clamp((u1 - u) * pxPerMediaX + 0.5, 0.0, 1.0) *
-                             std::clamp((v - v0) * pxPerMediaY + 0.5, 0.0, 1.0) * std::clamp((v1 - v) * pxPerMediaY + 0.5, 0.0, 1.0);
-                if (cov <= 0) continue;
-                // Bilinear sample with edge clamping (coverage handles the borders).
-                double ix = u * kx - 0.5, iy = v * ky - 0.5;
-                int x0 = int(std::floor(ix)), y0i = int(std::floor(iy));
-                float fx = float(ix - x0), fy = float(iy - y0i);
-                int xa = std::clamp(x0, 0, src.width - 1), xb = std::clamp(x0 + 1, 0, src.width - 1);
-                int ya = std::clamp(y0i, 0, src.height - 1), yb = std::clamp(y0i + 1, 0, src.height - 1);
-                const float* p00 = src.at(xa, ya);
-                const float* p10 = src.at(xb, ya);
-                const float* p01 = src.at(xa, yb);
-                const float* p11 = src.at(xb, yb);
-                float k = op * float(cov);
-                for (int c = 0; c < 4; ++c) {
-                    float top = p00[c] + (p10[c] - p00[c]) * fx;
-                    float bot = p01[c] + (p11[c] - p01[c]) * fx;
-                    o[c] = (top + (bot - top) * fy) * k;
-                }
+    // Where an output pixel falls along the source, and how much of it the layer's two edges leave (for anti-aliased crop
+    // and frame edges); coverage 0: none. Bilinear samples, clamped to the edge (coverage handles the borders).
+    struct Sample {
+        double coverage = 0;
+        int a = 0, b = 0;
+        float f = 0;
+    };
+    const double pxPerMediaX = std::fabs(g.sx) * scale, pxPerMediaY = std::fabs(g.sy) * scale;
+    auto along = [](double u, double from, double to, double perMedia, double k, int size) {
+        Sample s;
+        if (!(u >= from - 1 && u <= to + 1)) return s;
+        s.coverage = std::clamp((u - from) * perMedia + 0.5, 0.0, 1.0) * std::clamp((to - u) * perMedia + 0.5, 0.0, 1.0);
+        const double i = u * k - 0.5;
+        const int at = int(std::floor(i));
+        s.f = float(i - at), s.a = std::clamp(at, 0, size - 1), s.b = std::clamp(at + 1, 0, size - 1);
+        return s;
+    };
+    auto across = [&](double rx) { return along(rx / g.sx + g.mw / 2 + g.ax, u0, u1, pxPerMediaX, kx, src.width); };
+    auto down = [&](double ry) { return along(ry / g.sy + g.mh / 2 + g.ay, v0, v1, pxPerMediaY, ky, src.height); };
+    auto draw = [&](const Sample& x, const Sample& y, float* o) {
+        const double cov = x.coverage * y.coverage;
+        if (!(cov > 0)) return;
+        store4(o, between4(src.at(x.a, y.a), src.at(x.b, y.a), src.at(x.a, y.b), src.at(x.b, y.b), x.f, y.f) * (op * float(cov)));
+    };
+    std::vector<Sample> columns;  // (upright, each column is the same on every row)
+    if (axis)
+        for (int X = 0; X < out.width; ++X) columns.push_back(across((left + X + 0.5) / scale - cxs));
+    parallelRows(out.height, [&](int y0, int y1) {
+        for (int row = y0; row < y1; ++row) {
+            float* o = out.row(row);
+            const double pys = (top + row + 0.5) / scale - cys;
+            if (axis) {
+                const Sample y = down(pys);
+                if (y.coverage > 0)
+                    for (const Sample& x : columns) draw(x, y, o), o += 4;
+                continue;
+            }
+            for (int X = 0; X < out.width; ++X, o += 4) {
+                const double pxs = (left + X + 0.5) / scale - cxs;
+                const Sample x = across(pxs * cosr + pys * sinr);
+                if (x.coverage > 0) draw(x, down(-pxs * sinr + pys * cosr), o);
             }
         }
     });
     return out;
+}
+Image transformLayer(const Image& src, const Geometry& g, int SW, int SH, double scale) {
+    return transformLayer(src, g, SW, SH, scale, QRect(0, 0, std::max(1, int(std::lround(SW * scale))), std::max(1, int(std::lround(SH * scale)))));
 }
 
 // Size in pixels to decode/generate the clip's source at, given its geometry.
@@ -1010,7 +1048,7 @@ bool sourceStageLooks(const Clip& c, FrameTime lt, const ColorSpace& from, const
 }
 
 Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, const Image* below = nullptr,
-                bool* displayReferred = nullptr);
+                bool* displayReferred = nullptr, PlacedPicture* part = nullptr);
 
 // A track's picture at t for a 3D model's image-based light (render/ModelClip.h).
 std::function<Image(int)> modelLightLayer(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o) {
@@ -1957,7 +1995,7 @@ bool facesFindable() { return gStandIns.faces || (faceSearchAvailable() && faceM
 std::shared_ptr<const std::vector<FaceBox>> facesIn(const Image& shown) { return gStandIns.faces ? gStandIns.faces(shown) : cachedFaces(shown); }
 
 // The rest of a clip's layer from its source: its effects (and grade graph), then its transform onto the canvas.
-Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o, ClipSource& cs) {
+Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o, ClipSource& cs, PlacedPicture* part = nullptr) {
     const FrameTime lt = cs.lt;
     const int SW = seq.width;
     Image& src = cs.src;
@@ -2078,22 +2116,32 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
     // Graded scene-referred, layers are composited in light (dissolves and blend modes mix light).
     if (const SceneGrading* sg = currentSceneGrading()) convertExactly(src, *sg->working, *sg->linear);
     // Its transform's motion blur: the layer drawn at its transform at each time through the shutter, and the mean kept.
+    const int SH = seq.height;
     const std::vector<Geometry> through = shutterGeometries(seq, c, lt, g, cs.mw, cs.mh, o.scale);
     gTransformDraws.fetch_add(through.empty() ? 1 : through.size());
-    if (!through.empty()) {
-        Image sum;
-        for (const Geometry& gs : through) {
-            Image one = transformLayer(src, gs, SW, seq.height, o.scale);
-            if (sum.empty()) sum = std::move(one);
-            else
-                for (size_t i = 0; i < sum.px.size(); ++i) sum.px[i] += one.px[i];
-        }
-        const float k = 1.0f / float(through.size());
-        for (float& v : sum.px) v *= k;
-        return sum;
+    if (through.empty() && identityLayer(src, g, SW, SH, o.scale)) return std::move(src);  // a full-frame clip: no copy
+    QRect area(0, 0, std::max(1, int(std::lround(SW * o.scale))), std::max(1, int(std::lround(SH * o.scale))));
+    if (part) {
+        area = through.empty() ? placedArea(g, SW, SH, o.scale) : QRect();
+        for (const Geometry& gs : through) area = area.united(placedArea(gs, SW, SH, o.scale));
+        part->x = area.x(), part->y = area.y();
+        if (area.isEmpty()) return {};
     }
-    if (identityLayer(src, g, SW, seq.height, o.scale)) return std::move(src);  // a full-frame clip: no copy
-    return transformLayer(src, g, SW, seq.height, o.scale);
+    Image placed;
+    if (through.empty()) placed = transformLayer(src, g, SW, SH, o.scale, area);
+    for (const Geometry& gs : through) {
+        Image one = transformLayer(src, gs, SW, SH, o.scale, area);
+        if (placed.empty()) placed = std::move(one);
+        else
+            for (size_t i = 0; i < placed.px.size(); ++i) placed.px[i] += one.px[i];
+    }
+    if (!through.empty()) {
+        const float k = 1.0f / float(through.size());
+        for (float& v : placed.px) v *= k;
+    }
+    if (!part) return placed;
+    part->picture = std::move(placed);
+    return {};
 }
 
 const Clip* clipAt(const Track& track, FrameTime t);  // (below)
@@ -2169,7 +2217,7 @@ VolumePassContext volumePassesFor(const Project& p, const Sequence& seq, const C
 // `below` is what the tracks under the clip have made so far, for adjustment layers; `displayReferred` is told whether
 // the layer came in display-referred (graded scene-referred: graphics, a display-referred clip).
 Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
-                const Image* below, bool* displayReferred) {
+                const Image* below, bool* displayReferred, PlacedPicture* part) {
     if (compositeShown(c)) return compositeLayer(p, seq, c, t, o, displayReferred);  // (its graph's output)
     ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
     GradeProjectScope gradeProject(&p);  // (matte nodes read their media from it)
@@ -2177,9 +2225,38 @@ Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
     if (!clipSource(p, seq, c, t, o, below, false, cs)) return {};
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));
     VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its volume masks' depth or position passes)
-    Image layer = finishClipLayer(seq, c, o, cs);
+    Image layer = finishClipLayer(seq, c, o, cs, part);
     if (displayReferred) *displayReferred = cs.displayReferred;
     return layer;
+}
+
+// A title over the canvas as its layer (clipLayer) would be put there, but only the part of the frame it reaches is made
+// and mixed: at 4K most of a title's time went on the clear rest. For a title as it is, where it is, in a sequence graded
+// as shown; false, and nothing done, for any other clip.
+bool titleOnto(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, Image& canvas) {
+    if (!c.isGenerator() || c.generator.type != "title" || c.blendMode != "normal" || !c.effects.empty() || !c.grade.empty() || seq.stereo3d ||
+        currentSceneGrading() || compositeShown(c) || !colorGroupsOf(seq, c).empty())
+        return false;
+    ExpressionScope expressions(&p, &seq, &c, o.cancel);
+    const FrameTime lt = t - c.start;
+    const int SW = seq.width, SH = seq.height;
+    const Geometry g = clipGeometry(c, lt, SW, SH, SW, SH, seq.fpsValue());
+    int w, h;
+    sourceSize(g, o.scale, int(SW * 4), int(SH * 4), w, h);
+    if (w != canvas.width || h != canvas.height || !identityLayer(w, h, g, SW, SH, o.scale) || !shutterGeometries(seq, c, lt, g, SW, SH, o.scale).empty())
+        return false;
+    PlacedPicture title;
+    {
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
+        if (!renderTitlePart(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue(), titlePathSource(p, seq, c, w, h),
+                             titleLayerSource(p, seq, c, w, h), title))
+            return false;
+    }
+    intoWorking(title.picture, rec709Space(), seq);
+    blendPartOnto(canvas, title.picture, title.x, title.y);
+    gTransformDraws.fetch_add(1);
+    gTitleParts.fetch_add(1);
+    return true;
 }
 
 // Blend modes that mean the same on light of any brightness (the rest are made for values from 0 to 1).
@@ -3469,8 +3546,20 @@ Image renderSequenceFrame(const Project& p, const Sequence& seq, FrameTime t, co
             continue;
         }
         if (const Clip* c = clipAt(track, t)) {
+            if (!canvasEmpty && canvas.width == W && canvas.height == H && titleOnto(p, seq, *c, t, o, canvas)) continue;
             bool shown = false;
-            Image layer = clipLayer(p, seq, *c, t, o, canvasEmpty ? nullptr : &canvas, &shown);
+            // A layer placed on the canvas as it is, with nothing more done to it there, is made and mixed only where it
+            // reaches (a smaller picture over another leaves most of the frame alone).
+            const bool asPlaced = !scene && !canvasEmpty && canvas.width == W && canvas.height == H && !trackMatteOf(*c) &&
+                                  !enabledEffect(seq, *c, "displace_by_layer") && !enabledEffect(seq, *c, "sky_replace") &&
+                                  !enabledEffect(seq, *c, "behind_people");
+            PlacedPicture part;
+            Image layer = clipLayer(p, seq, *c, t, o, canvasEmpty ? nullptr : &canvas, &shown, asPlaced ? &part : nullptr);
+            if (!part.picture.empty()) {
+                blendPartOnto(canvas, part.picture, part.x, part.y, c->blendMode);
+                gLayerParts.fetch_add(1);
+                continue;
+            }
             displaceLayer(p, seq, ti, *c, t, o, layer, W, H);
             if (const Effect* e = trackMatteOf(*c); e && !layer.empty()) {
                 // With no track to use the key does nothing; with nothing on that track now, the matte is empty.
@@ -6716,5 +6805,7 @@ void setModelStandInsForTesting(ModelStandIns standIns) { gStandIns = std::move(
 std::shared_ptr<const std::vector<FaceBox>> facesInPicture(const Image& shown) { return facesIn(shown); }
 
 uint64_t transformLayerDraws() { return gTransformDraws.load(); }
+uint64_t titlePartsPut() { return gTitleParts.load(); }
+uint64_t layerPartsPut() { return gLayerParts.load(); }
 
 }  // namespace montage

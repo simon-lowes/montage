@@ -405,16 +405,21 @@ void MediaPool::clear() {
         lru_.clear();
         index_.clear();
         cacheBytes_ = 0;
-        for (auto it = decoders_.begin(); it != decoders_.end();) {
-            auto& slots = it->second;
-            slots.erase(std::remove_if(slots.begin(), slots.end(), [](const Slot& s) { return !s.busy; }), slots.end());
-            it = slots.empty() ? decoders_.erase(it) : std::next(it);
-        }
     }
+    closeIdleDecoders();
     std::lock_guard lock(audioM_);
     audio_.clear();
     readAgainAt_.clear();
     peaks_.clear();
+}
+
+void MediaPool::closeIdleDecoders() {
+    std::lock_guard lock(m_);
+    for (auto it = decoders_.begin(); it != decoders_.end();) {
+        auto& slots = it->second;
+        slots.erase(std::remove_if(slots.begin(), slots.end(), [](const Slot& s) { return !s.busy; }), slots.end());
+        it = slots.empty() ? decoders_.erase(it) : std::next(it);
+    }
 }
 
 void MediaPool::forget(const std::string& path, bool sound) {

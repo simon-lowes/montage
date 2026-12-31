@@ -84,6 +84,7 @@ add_library(montage_engine STATIC
   core/WorkCount.h core/WorkCount.cpp
   core/ResourceUse.h core/ResourceUse.cpp
   core/ProjectIO.h core/ProjectIO.cpp
+  core/ProjectState.h core/ProjectState.cpp
   core/ProjectCompat.h core/ProjectCompat.cpp
   core/ProjectLock.h core/ProjectLock.cpp
   core/Production.h core/Production.cpp
@@ -160,6 +161,7 @@ add_library(montage_engine STATIC
   media/Analysis.h media/Analysis.cpp
   media/Proxy.h media/Proxy.cpp
   media/Inference.h media/Inference.cpp
+  media/ModelRest.h media/ModelRest.cpp
   render/ColorChart.h render/ColorChart.cpp
   media/Loudness.h media/Loudness.cpp
   media/StereoAnalysis.h media/StereoAnalysis.cpp

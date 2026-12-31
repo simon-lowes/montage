@@ -35,6 +35,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include "control/Hid.h"
 #include "control/SpeedEditor.h"
@@ -64,11 +65,15 @@ public:
         std::function<bool(int bank)> setBank;
         std::function<bool(double speed)> shuttleTrim;     // the selected edit trimmed as it plays (0: stopped, kept)
         std::function<bool(const QString& field)> sortBin; // the media bin's clips in order of a field (core/MediaLog.h)
+        // The devices there are (control/Hid.h's hidDevices() unless given: tests). Called on another thread, and it may
+        // still run once the control is gone.
+        std::function<std::vector<HidDeviceInfo>(uint16_t vendor, uint16_t product)> devices;
     };
     SpeedEditorControl(EditorState* state, QWidget* window, Hooks hooks, QObject* parent = nullptr);
     ~SpeedEditorControl() override;
 
-    // Looks for a device now and every few seconds while on (and lets one go when turned off).
+    // Looks for a device now and every few seconds while on (and lets one go when turned off). Before the window has
+    // been drawn, the first look waits until it has.
     void setEnabled(bool on);
     bool isEnabled() const { return enabled_; }
     bool isConnected() const { return device_ != nullptr; }
@@ -123,6 +128,7 @@ private:
     void endEntry(bool go);
     void showEntry();
     void poll();
+    void openOneOf(const std::vector<HidDeviceInfo>& listed);
     void lost();
     void keyDown(speed::Key k);
     void keyUp(speed::Key k);
@@ -148,6 +154,8 @@ private:
     QString name_, error_;
     uint16_t product_ = 0;
     bool enabled_ = false;
+    bool drawn_ = false;    // the window has been, once
+    bool listing_ = false;  // the devices are being listed, on another thread
     QTimer* pollTimer_ = nullptr;
     QTimer* authTimer_ = nullptr;
     QTimer* ledTimer_ = nullptr;

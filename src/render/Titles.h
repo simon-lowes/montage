@@ -179,6 +179,14 @@ std::vector<TitleGlyph> titleGlyphs(const Effect& g, FrameTime t, int w, int h, 
 // rest at every time.
 Image renderTitle(const Effect& g, FrameTime t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path = {},
                   const TitleLayerFn& layer = {});
+// The same where the frame's title is drawn once (no Motion Blur), as only the part of the w x h frame it reaches, whose
+// top left corner is at x, y (an empty picture: it shows nothing); false, and nothing drawn, where it is not.
+struct PlacedPicture {
+    Image picture;
+    int x = 0, y = 0;
+};
+bool renderTitlePart(const Effect& g, FrameTime t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path,
+                     const TitleLayerFn& layer, PlacedPicture& out);
 // How many times a styled title's text has been laid out so far (tests: with Motion Blur a frame's text is laid out
 // once, not at every time through the shutter, unless its text or its letters' styles change between them).
 long titleLayoutsMade();

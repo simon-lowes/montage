@@ -148,6 +148,7 @@
 #include "DeckControl.h"
 #include "EditorState.h"
 #include "Footage.h"
+#include "FreePort.h"
 #include "ProjectWriter.h"
 #include "EffectsBrowser.h"
 #include "ExportDialog.h"
@@ -975,6 +976,8 @@ private slots:
         win_->resize(1600, 1000);
         win_->show();
         QVERIFY(QTest::qWaitForWindowExposed(win_.get()));
+        // (its graphics device too, which otherwise starts a moment later: theGraphicsDeviceStartsOnceTheWindowIsDrawn)
+        win_->startGraphicsNow();
     }
 
     void cleanupTestCase() {
@@ -1720,6 +1723,52 @@ private slots:
         QCOMPARE(state()->project().media.size(), media + 1);
         state()->newProject();
         panel.reset();
+    }
+
+    void soundLibraryFillsItsTableWhenItIsSeen() {
+        // A library filled before the panel is made, as at a later start.
+        const QString dir = dir_.path() + "/sfx-unseen";
+        QVERIFY(QDir().mkpath(dir));
+        const auto writeWav = [](const QString& file) {
+            const std::vector<float> x(4800, 0.1f);
+            WavWriter w;
+            if (!w.open(file, 48000, 1)) return false;
+            w.write(x.data(), int64_t(x.size()));
+            return w.close();
+        };
+        QVERIFY(writeWav(dir + "/DOORWood_Slam_TS_Lib.wav"));
+        QVERIFY(writeWav(dir + "/WATRSurf_Waves_TS_Lib.wav"));
+        auto library = std::make_shared<SoundLibrary>();
+        QVERIFY(library->open((dir_.path() + "/library-unseen.sqlite").toStdString()));
+        QVERIFY(library->addFolder(dir.toStdString()));
+        library->scan();
+        QCOMPARE(library->count(), 2);
+        // Not shown, its table is not filled, nor by a rescan; it is as soon as it is shown.
+        auto panel = std::make_unique<SoundLibraryPanel>(state(), library);
+        auto* table = panel->findChild<QTableWidget*>("soundLibraryResults");
+        QVERIFY(table);
+        QCOMPARE(table->rowCount(), 0);
+        QCoreApplication::processEvents();  // (the rescan every start makes begins)
+        QTRY_VERIFY(!panel->busy());
+        QCOMPARE(table->rowCount(), 0);
+        panel->show();
+        QCOMPARE(table->rowCount(), 2);
+        QCOMPARE(table->item(0, 0)->text(), QString::fromStdString(panel->results()[0].name));
+        // From then on a rescan brings in what is new, seen at that moment or not.
+        panel->hide();
+        QVERIFY(writeWav(dir + "/WOODCrack_Branch_TS_Lib.wav"));
+        panel->rescan(true);
+        QTRY_COMPARE(table->rowCount(), 3);
+        // Asked for its results without being shown, a panel has them.
+        panel = std::make_unique<SoundLibraryPanel>(state(), library);
+        QCOMPARE(panel->results().size(), size_t(3));
+        panel = std::make_unique<SoundLibraryPanel>(state(), library);
+        panel->select(1);
+        QVERIFY(panel->current());
+        QCOMPARE(panel->current()->name, panel->results()[1].name);
+        panel.reset();
+        win_->activateWindow();  // (for the next test's shortcuts)
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
     }
 
     void filmCounterAndLists() {
@@ -4265,6 +4314,78 @@ private slots:
         dlg->close();
         appSettings().remove("speedEditor/bindings");
         state()->newProject();
+    }
+
+    void speedEditorsAreLookedForOffTheWindowsThread() {
+        // The devices are listed once a look for both keyboards, on a thread of its own, one listing at a time, and the
+        // first once the window has been drawn. Before, each look listed them twice on the window's thread, the first
+        // before the window was seen.
+        struct Seen {
+            std::atomic<int> began{0}, ended{0}, onTheWindows{0}, oneProduct{0};
+            QSemaphore goOn;  // each listing waits to be let go on
+        };
+        auto seen = std::make_shared<Seen>();
+        const auto letGo = qScopeGuard([seen] { seen->goOn.release(1000); });  // (none left waiting if this fails)
+        auto device = [](const char* path, uint16_t product, uint16_t usage) {
+            HidDeviceInfo d;
+            d.path = path;
+            d.vendor = speed::kVendor;
+            d.product = product;
+            d.usagePage = 1;
+            d.usage = usage;
+            return d;
+        };
+        // None of these can be opened. The maker's other device and the ordinary keys of a keyboard are not tried.
+        const std::vector<HidDeviceInfo> there{device("montage-test-keyboard", speed::kEditorKeyboard, 0), device("montage-test-other", 1, 0),
+                                               device("montage-test-keys", speed::kEditorKeyboard, 6), device("montage-test-editor", speed::kSpeedEditor, 0)};
+        SpeedEditorControl::Hooks hooks;
+        hooks.devices = [seen, there, windows = QThread::currentThread()](uint16_t, uint16_t product) {
+            ++seen->began;
+            if (product != 0) ++seen->oneProduct;
+            if (QThread::currentThread() == windows) ++seen->onTheWindows;
+            else seen->goOn.acquire();
+            ++seen->ended;
+            return there;
+        };
+        auto window = std::make_unique<QWidget>();
+        auto* control = new SpeedEditorControl(state(), window.get(), std::move(hooks), window.get());
+        QSignalSpy told(control, &SpeedEditorControl::connectionChanged);
+        // Turned on before the window is shown: it waits for the window to be drawn.
+        control->setEnabled(true);
+        QVERIFY(control->isEnabled());
+        QCoreApplication::processEvents();
+        QCOMPARE(seen->began.load(), 0);
+        window->show();
+        QTRY_COMPARE(seen->began.load(), 1);
+        // Asked to look again while that goes on: no second listing beside it.
+        control->setEnabled(true);
+        QTest::qWait(50);
+        QCOMPARE(seen->began.load(), 1);
+        QCOMPARE(told.count(), 0);
+        // Both of the keyboards found are tried (each says that it could not be opened), and nothing else is.
+        seen->goOn.release();
+        QTRY_COMPARE(told.count(), 2);
+        QVERIFY(!control->isConnected() && !control->lastError().isEmpty());
+        // Turned off while the devices are listed: what was found is left alone.
+        control->setEnabled(true);
+        QTRY_COMPARE(seen->began.load(), 2);
+        control->setEnabled(false);
+        seen->goOn.release();
+        QTRY_COMPARE(seen->ended.load(), 2);
+        QTest::qWait(50);
+        QCOMPARE(told.count(), 2);
+        // The window closed while they are listed: nobody is left to hear of it.
+        control->setEnabled(true);
+        QTRY_COMPARE(seen->began.load(), 3);
+        window.reset();
+        seen->goOn.release();
+        QTRY_COMPARE(seen->ended.load(), 3);
+        QTest::qWait(50);
+        QCOMPARE(told.count(), 2);
+        QCOMPARE(seen->onTheWindows.load(), 0);
+        QCOMPARE(seen->oneProduct.load(), 0);
+        win_->activateWindow();  // (for the next test's shortcuts)
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
     }
 
     void captureWhileEditing() {
@@ -8521,7 +8642,8 @@ private slots:
         // this as its only test, as Montage started again and again, MONTAGE_TEST_CRASH_HELPER saying what to do:
         // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "deep-..." and
         // "two-crashes" (crashes on other threads, crashReportFromAnyThread), "offer" (the report offered, shown and
-        // copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
+        // copied), "safe" (in safe mode after two crashes, then closed), "normal" (not), "start" and "graphics" (what a
+        // start leaves until later: aStartLeavesWhatIsNotNeeded, theGraphicsDeviceStartsOnceTheWindowIsDrawn).
         const QString mode = qEnvironmentVariable("MONTAGE_TEST_CRASH_HELPER");
         if (mode.isEmpty()) return;
         const crash::SafeStart safe = crash::safeStart();
@@ -8654,6 +8776,108 @@ private slots:
             }
             for (const char* part : {"Panels", "Menus", "MonitoringPanel", "TranscriptPanel"}) QVERIFY2(parts.count(part), part);
             startup::answered();
+        } else if (mode == "graphics") {
+            QVERIFY(!safe.on);
+            const QString key = QStringLiteral("playback/gpuRendering"), mark = QStringLiteral("playback/gpuStarting");
+            auto action = [](MainWindow& w) { return w.findChild<QAction*>(QStringLiteral("gpuRendering")); };
+            auto player = [](MainWindow& w) { return w.findChild<PlaybackController*>(QStringLiteral("programPlayback")); };
+            const bool device = gpu::initialize(nullptr);  // (whether there is one to start in the end)
+            if (action(*win_)->isChecked()) action(*win_)->trigger();  // (this window draws with none from here on)
+            QVERIFY(prefs::set(key, true));
+            // A window as Montage opens it: the device not started yet.
+            auto open = [&] {
+                gpu::shutdown();
+                appSettings().remove(mark);
+                return std::make_unique<MainWindow>();
+            };
+            gpu::shutdown();
+            if (!gpu::settled()) {  // (else a build without the GPU, or it is switched off: there is no device to start)
+                {
+                    // Not shown: not started, though the menu says GPU rendering is on, as it will be.
+                    auto w = open();
+                    QVERIFY(w->startingGpu() && !gpu::settled());
+                    QVERIFY(action(*w)->isChecked() && !player(*w)->gpuRendering());
+                    w.reset();
+                    QVERIFY(!gpu::settled() && !appSettings().contains(mark));
+                }
+                {
+                    // Shown: started once it has been drawn, and used from then on where there is one.
+                    auto w = open();
+                    QVERIFY(w->startingGpu() && !gpu::settled());
+                    w->show();
+                    QTRY_VERIFY_WITH_TIMEOUT(!w->startingGpu(), 60000);
+                    QVERIFY(gpu::settled());
+                    QCOMPARE(gpu::available(), device);
+                    QCOMPARE(action(*w)->isChecked(), device);
+                    QCOMPARE(player(*w)->gpuRendering(), device);
+                }
+                QVERIFY(prefs::set(key, true));
+                {
+                    // An export asked for before that: made with the device, started for it.
+                    auto w = open();
+                    QVERIFY(w->startingGpu());
+                    QCOMPARE(exportsOnGpu(), device);
+                    QVERIFY(!w->startingGpu());
+                    QCOMPARE(player(*w)->gpuRendering(), device);
+                }
+                QVERIFY(prefs::set(key, true));
+                {
+                    // Turned off before that: never started, until it is turned on again.
+                    auto w = open();
+                    action(*w)->trigger();
+                    QVERIFY(!prefs::toggle(key));
+                    w->show();
+                    QTRY_VERIFY(!w->startingGpu());
+                    QVERIFY(!gpu::settled() && !player(*w)->gpuRendering() && !appSettings().contains(mark));
+                    action(*w)->trigger();
+                    QCOMPARE(action(*w)->isChecked(), device);
+                    QCOMPARE(player(*w)->gpuRendering(), device);
+                }
+                QVERIFY(prefs::set(key, true));
+                {
+                    // Closed while it starts: waited for, and no mark left that would keep it off the next time.
+                    auto w = open();
+                    w->show();
+                    while (w->startingGpu() && !appSettings().contains(mark)) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+                    const bool under = w->startingGpu();
+                    w.reset();
+                    if (under) QVERIFY(!appSettings().contains(mark));
+                }
+            }
+            // OpenGL for OpenFX plug-ins: not started by a scan that finds none, started by one that finds some. (In
+            // folders of the test's own, whatever is installed on this computer.)
+            const QString none = dir_.filePath(QStringLiteral("no-plugins"));
+            QVERIFY(QDir().mkpath(none));
+            plugins::Registry& audio = plugins::Registry::instance();
+            audio.setCachePath(dir_.filePath(QStringLiteral("graphics-plugins.json")).toStdString());
+            audio.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+            for (plugins::Format f : plugins::kAllFormats) audio.setSearchPaths(f, {none.toStdString()});
+            ofx::Registry& video = ofx::Registry::instance();
+            video.setCachePath(dir_.filePath(QStringLiteral("graphics-ofx.json")).toStdString());
+            video.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+            video.setSearchPaths({none.toStdString()});
+            qunsetenv("MONTAGE_NO_PLUGIN_SCAN");
+            const std::string notStarted = "OpenGL for plugins was not started";
+            std::string why;
+            {
+                MainWindow w;
+                QVERIFY(w.scanningPlugins());
+                w.show();
+                QTRY_VERIFY_WITH_TIMEOUT(!w.scanningPlugins() && !w.startingGpu(), 60000);
+                QVERIFY(video.plugins().empty());
+                QVERIFY(!ofx::gpuAvailable(&why));
+                QCOMPARE(why, notStarted);
+            }
+            video.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+            {
+                MainWindow w;
+                w.show();
+                QTRY_VERIFY_WITH_TIMEOUT(!w.scanningPlugins() && !w.startingGpu(), 60000);
+                QCOMPARE(video.plugins().size(), size_t(7));
+                const bool there = ofx::gpuAvailable(&why);
+                QVERIFY2(why != notStarted, why.c_str());
+                QCOMPARE(there, ofx::initializeGpu());
+            }
         } else if (mode == "offer") {
             QVERIFY(!safe.on);
             const QFileInfoList reports = QDir(crash::reportsFolder()).entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
@@ -8711,6 +8935,18 @@ private slots:
         QVERIFY2(out.contains("Montage's start, by part:") && out.contains("in all, until the window answered"), qPrintable(out));
         static const QRegularExpression panels(QStringLiteral("\\n +[0-9.]+ ms  +Panels"));
         QVERIFY2(out.contains(panels), qPrintable(out));
+    }
+
+    void theGraphicsDeviceStartsOnceTheWindowIsDrawn() {
+        // The graphics device starts once the window has been drawn, on a thread of its own, and OpenGL for OpenFX
+        // plug-ins once a scan has found one; before, both were started as the window was made, which held it up on
+        // every start. An export asked for sooner starts the device itself, so it is made as before. In a helper
+        // process, as neither can be started afresh here.
+        if (!prefs::fixedBy(QStringLiteral("playback/gpuRendering")).isEmpty()) QSKIP("GPU rendering is not this test's to change here");
+        const QString recovery = dir_.filePath(QStringLiteral("graphics-recovery")), settings = dir_.filePath(QStringLiteral("graphics-settings"));
+        QString out;
+        QVERIFY2(!crashHelperRun("graphics", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
     }
 
     void crashReportWrittenAndOffered() {
@@ -10075,6 +10311,84 @@ private slots:
         state()->undo();
         state()->undo();
         QCOMPARE(edit::clipById(*state()->sequence(), red)->effects.size(), size_t(0));
+    }
+
+    void effectsListIsBuiltAgainOnlyForWhatIsNew() {
+        // Each start ends by reading the plug-ins again. Where that finds nothing the list does not show, the list stays
+        // as it is, with the item chosen and the folders closed in it. Before, it was thrown away and built again.
+        plugins::Registry& reg = plugins::Registry::instance();
+        const std::string cacheWas = reg.cachePath();
+        const auto back = qScopeGuard([&] { reg.setCachePath(cacheWas); });
+        reg.setCachePath(dir_.filePath("effects-list-none.json").toStdString());  // (no such file: no plug-ins)
+        EffectsBrowser browser;
+        auto* tree = browser.findChild<QTreeWidget*>();
+        QVERIFY(tree && tree->topLevelItemCount() >= 5);
+        QTreeWidgetItem* closed = nullptr;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i)
+            if (tree->topLevelItem(i)->text(0) == "Audio Effects") closed = tree->topLevelItem(i);
+        QVERIFY(closed && closed->isExpanded());
+        closed->setExpanded(false);
+        auto itemOf = [tree](const QString& type) {
+            QTreeWidgetItem* found = nullptr;
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole).toString() == type) found = *it;
+            return found;
+        };
+        QTreeWidgetItem* chosen = itemOf("gaussian_blur");
+        QVERIFY(chosen);
+        tree->setCurrentItem(chosen);
+        QSignalSpy built(tree->model(), &QAbstractItemModel::rowsInserted);
+        browser.reload();
+        QCOMPARE(built.count(), 0);
+        QVERIFY(!closed->isExpanded() && tree->currentItem() == chosen);
+        // A plug-in found is listed, once.
+        plugins::Descriptor d;
+        d.id = "clap:org.montage.test.newly-found";
+        d.pluginId = "org.montage.test.newly-found";
+        d.name = "Newly Found";
+        d.vendor = "Montage Test";
+        d.path = "/nowhere/newly-found.clap";
+        const QJsonObject described = QJsonDocument::fromJson(QByteArray::fromStdString(plugins::descriptorsToJson({d}))).object();
+        const QJsonObject entry{{"format", plugins::formatName(plugins::Format::Clap)}, {"path", "/nowhere/newly-found.clap"},
+                                {"signature", "1"}, {"plugins", described.value("plugins")}};
+        const QString cache = dir_.filePath("effects-list-one.json");
+        {
+            QFile f(cache);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"version", 2}, {"entries", QJsonArray{entry}}}).toJson());
+        }
+        reg.setCachePath(cache.toStdString());
+        const QString type = QString::fromStdString(plugins::pluginType(d));
+        browser.reload();
+        QVERIFY(built.count() > 0);
+        QVERIFY(itemOf(type) && itemOf(type)->text(0) == "Newly Found");
+        built.clear();
+        browser.reload();
+        QCOMPARE(built.count(), 0);
+        // Turned off in the plug-in manager, it goes; turned on again, it comes back.
+        reg.setPluginDisabled(d.id, true);
+        browser.reload();
+        QVERIFY(!itemOf(type));
+        reg.setPluginDisabled(d.id, false);
+        browser.reload();
+        QVERIFY(itemOf(type));
+        // So does a preset: saved, saved again under its name with another effect in it, and deleted.
+        EffectPreset preset;
+        preset.name = "Effects List Test";
+        preset.effects.push_back(makeEffect("gaussian_blur", 0));
+        const QString file = presets::save(preset);
+        QVERIFY(!file.isEmpty());
+        const auto gone = qScopeGuard([&] { presets::remove(file); });
+        browser.reload();
+        QVERIFY(itemOf("preset:" + file));
+        const QString said = itemOf("preset:" + file)->toolTip(0);
+        preset.effects.push_back(makeEffect("film_grain", 0));
+        QCOMPARE(presets::save(preset), file);
+        browser.reload();
+        QVERIFY(itemOf("preset:" + file) && itemOf("preset:" + file)->toolTip(0) != said);
+        QVERIFY(presets::remove(file));
+        browser.reload();
+        QVERIFY(!itemOf("preset:" + file));
     }
 
     void audioPluginFromBrowserToInspector() {
@@ -12810,12 +13124,15 @@ private slots:
         TranscribeOptions opts;
         opts.model = "tiny.en";
         startTranscription(state(), ids, opts, win_.get());
-        QTRY_COMPARE_WITH_TIMEOUT(server.asked, QList<QByteArray>{"ggml-tiny.en.bin bytes=30000-"}, 30000);
-        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(part).size(), qint64(50000), 30000);
+        // (The progress window is there from the start, whenever the server answers. Before, it came with the first bytes, or
+        // after four seconds.)
         QProgressDialog* progress = nullptr;
         for (auto* d : win_->findChildren<QProgressDialog*>())
             if (d->isVisible()) progress = d;
         QVERIFY(progress);
+        QVERIFY(server.asked.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(server.asked, QList<QByteArray>{"ggml-tiny.en.bin bytes=30000-"}, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(part).size(), qint64(50000), 30000);
 
         // The same model asked for elsewhere meanwhile: refused, and said why; nothing fetched, the part left alone. The
         // model manager does not remove it either.
@@ -24336,7 +24653,8 @@ const auto seq = [this] { return state()->sequence(); };
             const MediaItem* m = state.project().findMedia(video);
             return m && analysisDone(*m, AnalysisKind::SceneCuts) && analysisDone(*m, AnalysisKind::Liveliness);
         };
-        // Each state's stored analysis of the file, and how many states have the file (none is changed).
+        // Each stored analysis of the file, and how many hold one: the project, and once what all the states that have the
+        // file share of it (none is changed).
         auto kept = [&](int* states) {
             std::set<const StoredAnalysis*> seen;
             *states = 0;
@@ -24351,9 +24669,17 @@ const auto seq = [this] { return state()->sequence(); };
         QTRY_COMPARE(simple.pending(), 0);
         int states = 0;
         std::set<const StoredAnalysis*> seen = kept(&states);
-        QCOMPARE(states, 41);  // the project, 30 states to undo to after the import and 10 to redo
+        QCOMPARE(states, 2);
         QCOMPARE(seen.size(), size_t(1));
         QCOMPARE(*seen.begin(), state.project().findMedia(video)->analysis.get());
+        // It is there in each of the 41 states: the project, 30 to undo to after the import and 10 to redo.
+        for (int i = 0; i < 10; ++i) state.redo();
+        for (int i = 0; i <= 40; ++i) {
+            QCOMPARE(state.sequence()->markers.size(), size_t(40 - i));
+            QCOMPARE(state.project().findMedia(video)->analysis.get(), *seen.begin());
+            if (i < 40) state.undo();
+        }
+        for (int i = 0; i < 30; ++i) state.redo();
         // Found again after its file changed: shared again.
         emit state.mediaFileChanged(video);
         QCOMPARE(kept(&states), std::set<const StoredAnalysis*>{nullptr});
@@ -27289,6 +27615,46 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void framesDrawnBeforeAPluginWasReadyAreDrawnAgain() {
+        // A project opened as Montage starts can be drawn before its OpenFX plug-ins are there, or their OpenGL. The
+        // monitor keeps the frames of a project that has not changed, so asking for the frame would show the same one.
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath(dir_.filePath("ofx-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        const QString none = dir_.filePath(QStringLiteral("no-openfx"));
+        QVERIFY(QDir().mkpath(none));
+        const auto back = qScopeGuard([&] {
+            reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+            reg.scan();
+            state()->newProject();
+        });
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        reg.scan();
+        ofx::PluginDesc invert;
+        QVERIFY(reg.find("org.montage.test.invert/1", invert));
+        reg.setSearchPaths({none.toStdString()});
+        QCOMPARE(reg.scan(), 0);
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        QVERIFY(program);
+        int green = -1;  // (of the middle of the frame last shown)
+        QObject listener;
+        connect(program, &PlaybackController::frameRendered, &listener,
+                [&](const QImage& img, FrameTime) { green = qGreen(img.pixel(img.width() / 2, img.height() / 2)); });
+        // A dark matte the plug-in would invert: without the plug-in it stays dark.
+        state()->newProject();
+        QVERIFY(state()->edit("Inverted matte", [&](Project& p, Sequence& s) {
+            Clip c = makeGeneratorClip(p, "color", 50);
+            c.effects.push_back(ofx::makeEffect(p, invert));
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok;
+        }));
+        QTRY_VERIFY_WITH_TIMEOUT(green > 5 && green < 100, 20000);
+        // The plug-in there from now on, the project as it was: drawn again, with it.
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        program->redraw();
+        QTRY_VERIFY_WITH_TIMEOUT(green > 150, 20000);
+    }
+
     void extendClipCommand() {
         QVERIFY(win_->findChild<QAction*>("extendClip1s"));
         QVERIFY(win_->findChild<QAction*>("extendClip2s"));
@@ -27985,6 +28351,92 @@ const auto seq = [this] { return state()->sequence(); };
         }
         QVERIFY(!heldUp);
         state()->undo();
+    }
+
+    void renderQueueReadsEndedJobsWhenNeeded() {
+        // A queue with jobs that had ended when Montage was last left: they are listed without their projects being
+        // read, and their records are not written while Montage starts.
+        loadDemo();
+        const Id seq = state()->sequence()->id;
+        const Project project = state()->project();
+        QTemporaryDir store;
+        QVERIFY(store.isValid());
+        const auto folder = [&](int id) { return jobs::jobFolder(RenderQueue::storeId(id), store.path()); };
+        const auto text = [&](int id) {
+            QFile f(folder(id) + "/job.json");
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const auto leave = [&](int id, const char* status, qint64 pid, const char* process) {
+            jobs::Record r;
+            if (!jobs::load(RenderQueue::storeId(id), r, store.path())) return false;
+            r.status = status, r.pid = pid, r.process = process;
+            return jobs::save(r, store.path());
+        };
+        int waiting = 0, done = 0, failed = 0, missing = 0, damaged = 0, taken = 0;
+        {
+            RenderQueue queue(nullptr, store.path());
+            ExportSettings e = findExportPreset("H.264 - High Quality")->settings;
+            for (int* id : {&waiting, &done, &failed, &missing, &damaged, &taken}) {
+                e.path = (store.path() + QStringLiteral("/%1.mp4").arg(queue.jobs().size())).toStdString();
+                *id = queue.add("Kept", "H.264", project, seq, e);
+            }
+        }
+        constexpr qint64 kGone = 0x7ffffff0;  // (no process has it)
+        QVERIFY(leave(waiting, "waiting", kGone, "gone") && leave(failed, "failed", kGone, "gone"));
+        for (int id : {done, missing, damaged, taken}) QVERIFY(leave(id, "done", kGone, "gone"));
+        jobs::Record r;
+        QVERIFY(jobs::load(RenderQueue::storeId(done), r, store.path()));
+        r.data["later"] = "kept";  // (something only a newer Montage knows of)
+        QVERIFY(jobs::save(r, store.path()));
+        QVERIFY(QFile::remove(folder(missing) + "/project.json"));
+        {
+            QFile f(folder(damaged) + "/project.json");
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("{");
+        }
+        {
+            const QByteArray before = text(done);
+            RenderQueue queue(nullptr, store.path());
+            QCOMPARE(queue.jobs().size(), size_t(5));
+            QVERIFY(!queue.job(missing));  // (without its project it cannot be rendered again: not listed)
+            QCOMPARE(queue.job(done)->status, RenderQueue::Status::Done);
+            QCOMPARE(queue.job(failed)->status, RenderQueue::Status::Failed);
+            QVERIFY(queue.job(waiting)->project);
+            QVERIFY(!queue.job(done)->project && !queue.job(failed)->project);
+            QCOMPARE(text(done), before);
+            // One another Montage took at the same moment is left to it.
+            {
+                QFile alive(store.path() + "/alive/another");
+                QVERIFY(alive.open(QIODevice::WriteOnly));
+            }
+            QVERIFY(leave(taken, "done", jobs::thisProcess(), "another"));
+            QTRY_VERIFY_WITH_TIMEOUT(!queue.job(taken), 20000);
+            QVERIFY(jobs::load(RenderQueue::storeId(taken), r, store.path()));
+            QCOMPARE(r.process, QString("another"));
+            // The others are this Montage's a moment after it started.
+            const auto held = [&](int id) { return jobs::load(RenderQueue::storeId(id), r, store.path()) && jobs::runningHere(r); };
+            QTRY_VERIFY_WITH_TIMEOUT(held(done) && held(failed) && held(damaged), 20000);
+            QVERIFY(held(done));
+            QCOMPARE(r.status, QString("done"));
+            QCOMPARE(r.data.value("later").toString(), QString("kept"));  // (nothing else in the record changed)
+            // Needed, the project is read as it was kept.
+            const std::shared_ptr<const Project> read = queue.projectOf(done);
+            QVERIFY(read && read->findSequence(seq));
+            QCOMPARE(read->findSequence(seq)->videoTracks[0].clips.size(), project.findSequence(seq)->videoTracks[0].clips.size());
+            QVERIFY(queue.retry(failed));
+            QCOMPARE(queue.job(failed)->status, RenderQueue::Status::Waiting);
+            QVERIFY(queue.job(failed)->project);
+            // One that cannot be read says why, and is not put back to waiting.
+            QVERIFY(!queue.retry(damaged));
+            QCOMPARE(queue.job(damaged)->status, RenderQueue::Status::Failed);
+            QVERIFY(!queue.job(damaged)->error.isEmpty());
+        }
+        // Read back where nothing changes, no record is written again.
+        const QByteArray doneBefore = text(done), waitingBefore = text(waiting);
+        RenderQueue again(nullptr, store.path());
+        QCOMPARE(again.job(waiting)->status, RenderQueue::Status::Waiting);
+        QCOMPARE(text(done), doneBefore);
+        QCOMPARE(text(waiting), waitingBefore);
     }
 
     void renderQueueSideBySideAndResumed() {
@@ -31055,6 +31507,38 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(galleryStills(galleryFolder(""), kDefaultAlbum).empty());
         QDir(QString::fromStdString(galleryFolder(""))).removeRecursively();
         QStandardPaths::setTestModeEnabled(false);
+    }
+
+    void galleryReadsItsPicturesWhenItIsSeen() {
+        const QString path = dir_.path() + "/gallery-unseen.montage";
+        QVERIFY(saveProject(demoProject(), path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* gallery = win_->findChild<GalleryPanel*>();
+        gallery->setAlbum("Stills");
+        state()->setPlayhead(5);
+        QVERIFY(gallery->grab());
+        // A Gallery not shown lists the still, which can be picked, but has not read its picture; shown, it has.
+        GalleryPanel panel(state());
+        auto* stills = panel.findChild<QListWidget*>("galleryStills");
+        QVERIFY(stills);
+        QCOMPARE(stills->count(), 1);
+        QVERIFY(stills->item(0)->icon().isNull());
+        const QString id = stills->item(0)->data(Qt::UserRole).toString();
+        panel.selectStill(id);
+        panel.show();
+        QVERIFY(!stills->item(0)->icon().isNull());
+        QCOMPARE(panel.selectedStill(), id);
+        // Read again while it is behind another panel: the picture waits until it is seen.
+        panel.hide();
+        panel.refresh();
+        QCOMPARE(panel.selectedStill(), id);
+        QVERIFY(stills->item(0)->icon().isNull());
+        panel.show();
+        QVERIFY(!stills->item(0)->icon().isNull());
+        panel.hide();
+        state()->newProject();
+        win_->activateWindow();  // (for the next test's shortcuts)
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
     }
 
     // A shared album made in one project's Gallery seen from another's; a split screen of four stills, each in its
@@ -43052,17 +43536,7 @@ print("added " + ui["name"])
         std::string why;
         if (!output::BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
         // (a port free for UDP too, not shared: while it runs, the review holds the viewers' UDP port on the page's number)
-        int port = 0;
-        for (int tries = 0; tries < 50 && !port; ++tries) {
-            QTcpServer tcp;
-            tcp.listen(QHostAddress::LocalHost, 0);
-            const quint16 p = tcp.serverPort();
-            const auto udpFree = [p](const QHostAddress& at) {
-                QUdpSocket udp;
-                return udp.bind(at, p, QAbstractSocket::DontShareAddress);
-            };
-            if (udpFree(QHostAddress::AnyIPv4) && udpFree(QHostAddress::LocalHost)) port = p;
-        }
+        const int port = freeTcpAndUdpPort();
         QVERIFY(port);
         // Playback › Video Output › Remote Review…, viewers in a browser: the address and codecs are a browser's, the SRT
         // settings put away.
@@ -44852,9 +45326,31 @@ print("added " + ui["name"])
         QVERIFY(tally[Kind::TimelineLayout] <= paints * 10);
         QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
 
-        // A trim and a ripple trim where the timeline shows them: each one copy of the project (its undo step) and one
-        // comparison, a repaint or two, and in the index only the rows of the clips that moved or changed length (and
-        // their markers) changed in place, not the index made again.
+        // The playhead stepped along: only the clips under where it was and where it is are drawn again.
+        {
+            const FrameTime at = state()->playhead();
+            timeline()->followPlayhead(at);
+            settle();
+            timeline()->viewport()->repaint();
+            tally.restart();
+            clock.restart();
+            for (int k = 1; k <= 12; ++k) {
+                state()->setPlayhead(at + k);
+                settle();
+            }
+            QVERIFY(step("12 steps of the playhead") < 30000);
+            const int64_t painted = tally[Kind::TimelinePaint], drawn = tally[Kind::ClipsDrawn];
+            QVERIFY(painted >= 1 && painted <= 40);
+            // (each row's clip under the playhead, and one beside it; the whole view once in two seconds, on a slow computer)
+            QVERIFY2(drawn <= painted * 2 * (videoTracks + audioTracks) + (clock.elapsed() / 2000 + 1) * 200, qPrintable(QStringLiteral("%1 in %2").arg(drawn).arg(painted)));
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+            QCOMPARE(tally[Kind::ClipsKept], int64_t(0));
+        }
+
+        // A trim and a ripple trim where the timeline shows them: the project itself is not copied (the first undo step
+        // since it was opened keeps every clip, the next only those the edit before it changed), one copy for the
+        // Program monitor to play and one comparison, a repaint or two, and in the index only the rows of the clips that
+        // moved or changed length (and their markers) changed in place, not the index made again.
         const Id middle = state()->sequence()->videoTracks[0].clips[150].id;
         const FrameTime lastStart = state()->sequence()->videoTracks[0].clips.back().start;
         timeline()->followPlayhead(edit::clipById(*state()->sequence(), middle)->end());
@@ -44875,6 +45371,7 @@ print("added " + ui["name"])
                         if (const auto it = was.find(c.id); it == was.end() || it->second != std::pair{c.start, c.duration}) n += 1 + int64_t(c.markers.size());
             return n;
         };
+        int64_t changedBefore = clips;  // clips the undo step holds for itself
         for (const auto& [what, mode, by] : {std::tuple{"trim", edit::TrimMode::Normal, FrameTime(-10)}, std::tuple{"ripple", edit::TrimMode::Ripple, FrameTime(-20)}}) {
             const auto was = placesOf();
             tally.restart();
@@ -44884,7 +45381,12 @@ print("added " + ui["name"])
             timeline()->repaint();
             QCOMPARE(index->rowCount(), rows);
             QVERIFY(step(what) < 30000);
-            QCOMPARE(tally[Kind::ProjectCopies], int64_t(1));
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+            QCOMPARE(tally[Kind::PlayerCopies], int64_t(1));
+            QCOMPARE(tally[Kind::ClipsKept], changedBefore);
+            changedBefore = 0;
+            for (const auto& [id, place] : placesOf())
+                if (was.at(id) != place) ++changedBefore;
             QVERIFY(tally[Kind::RecoveryCopies] <= 1);  // (when the step took a second and more)
             QCOMPARE(tally[Kind::ProjectCompares], int64_t(1));
             QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
@@ -44943,6 +45445,7 @@ print("added " + ui["name"])
         QVERIFY(step("undo") < 30000);
         QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
         QCOMPARE(tally[Kind::ProjectCompares], int64_t(0));
+        QVERIFY2(tally[Kind::ClipsKept] >= 1 && tally[Kind::ClipsKept] <= rowsMoved(beforeUndo) + 1, qPrintable(QString::number(tally[Kind::ClipsKept])));
         QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
         QCOMPARE(tally[Kind::ClipListRowsChanged], int64_t(0));
         QVERIFY(tally[Kind::TimelinePaint] >= 1 && tally[Kind::TimelinePaint] <= 6);
@@ -44955,7 +45458,175 @@ print("added " + ui["name"])
         QVERIFY2(tally[Kind::ClipListRowsChanged] >= 1 && tally[Kind::ClipListRowsChanged] <= moved,
                  qPrintable(QStringLiteral("%1 of %2").arg(tally[Kind::ClipListRowsChanged]).arg(moved)));
         index->setHidden(indexHidden);
+
+        // The Colour page's clip strip: out of sight it is left as it was; in sight an edit writes only the rows of the
+        // clips it changed, and thumbnails are drawn for those in sight and a few beside them.
+        tally.restart();
+        ClipStripPanel strip(state());
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(videoTracks * perVideo));
+        strip.resize(900, 160);
+        auto rename = [&](const char* name) {
+            return state()->edit(QStringLiteral("Rename"), [&](Project&, Sequence& sq) {
+                edit::clipById(sq, middle)->name = name;
+                return true;
+            });
+        };
+        tally.restart();
+        QVERIFY(rename("Out of sight"));
+        QTest::qWait(600);
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(0));
+        QCOMPARE(strip.clips().size(), size_t(videoTracks * perVideo));  // (asked for, it is brought up to date)
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(1));
+        strip.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&strip));
+        QTRY_COMPARE_WITH_TIMEOUT(strip.pending(), 0, 60000);
+        tally.restart();
+        QVERIFY(rename("In sight"));
+        QTRY_COMPARE_WITH_TIMEOUT(tally[Kind::ClipStripRowsWritten], int64_t(1), 30000);
+        QTest::qWait(600);
+        QCOMPARE(tally[Kind::ClipStripRowsWritten], int64_t(1));
+        // Scrolled to while out of sight, its last rows have their thumbnails once it is in sight again.
+        auto* list = strip.findChild<QListWidget*>(QStringLiteral("clipStrip"));
+        QVERIFY(list);
+        state()->setPlayhead(length / 2);
+        const int current = list->currentRow();
+        QVERIFY(current > 100 && current < list->count() - 100);
+        QTest::qWait(200);  // (the thumbnails around it are asked for)
+        QTRY_COMPARE_WITH_TIMEOUT(strip.pending(), 0, 60000);
+        const qint64 blank = list->item(1000 + (current < 2000 ? 2000 : 0))->icon().cacheKey();
+        QListWidgetItem* last = list->item(list->count() - 1);
+        QCOMPARE(last->icon().cacheKey(), blank);
+        strip.hide();
+        QScrollBar* across = list->horizontalScrollBar();
+        across->setValue(across->maximum());
+        QTest::qWait(300);
+        QCOMPARE(strip.pending(), 0);
+        QCOMPARE(last->icon().cacheKey(), blank);
+        strip.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&strip));
+        QTRY_VERIFY_WITH_TIMEOUT(last->icon().cacheKey() != blank, 60000);
+        // A clip before the current one gone, the current one's row is another: the strip goes to it.
+        QVERIFY(!list->visualItemRect(list->item(current)).intersects(list->viewport()->rect()));
+        QVERIFY(state()->edit(QStringLiteral("Remove"), [&, first = strip.clips().front()](Project&, Sequence& sq) {
+            for (Track& t : sq.videoTracks)
+                if (std::erase_if(t.clips, [&](const Clip& c) { return c.id == first; })) return true;
+            return false;
+        }));
+        QTRY_COMPARE_WITH_TIMEOUT(list->currentRow(), current - 1, 30000);
+        QVERIFY(list->visualItemRect(list->item(current - 1)).intersects(list->viewport()->rect()));
+        strip.hide();
+        state()->undo();
+        state()->undo();
+        state()->undo();
+        // A parameter drag without asking for gestureBase() or Auto Duck copies no full sequence up front.
+        {
+            const Id dragId = middle;
+            QVERIFY(state()->edit(QStringLiteral("Seed"), [dragId](Project&, Sequence& sq) {
+                if (Clip* c = edit::clipById(sq, dragId); c && !c->effects.empty()) {
+                    c->effects[0].params["exposure"].value = 0.0;
+                    return true;
+                }
+                return false;
+            }));
+            tally.restart();
+            clock.restart();
+            state()->beginGesture(QStringLiteral("Grade"));
+            for (int k = 1; k <= 10; ++k)
+                state()->updateGesture([dragId, k](Project&, Sequence& sq) {
+                    if (Clip* c = edit::clipById(sq, dragId); c && !c->effects.empty())
+                        c->effects[0].params["exposure"].value = 0.05 * k;
+                });
+            state()->endGesture(true);
+            QVERIFY(step("grade drag") < 30000);
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+            QVERIFY2(tally[Kind::ClipsKept] <= 4, qPrintable(QString::number(tally[Kind::ClipsKept])));
+            state()->undo();
+            state()->undo();
+        }
         timeline()->zoomToFit();
+    }
+
+    // The playhead moved redraws only where it was and where it is; what is on screen afterwards is what drawing the
+    // whole timeline would give.
+    void playheadStepsLeaveTheTimelineWhole() {
+        // The demo (two clips and a title over the first), with sound under it and captions, markers and keyframes.
+        Project demo = demoProject();
+        MediaItem sound;
+        sound.id = demo.newId();
+        sound.kind = MediaKind::Audio;
+        sound.name = "jfk.wav";
+        sound.path = std::string(MONTAGE_TEST_DATA_DIR) + "/jfk.wav";
+        sound.duration = 11;
+        sound.hasAudio = true;
+        sound.sampleRate = 16000;
+        sound.channels = 1;
+        sound.audioCodec = "pcm_s16le";
+        demo.media.push_back(sound);
+        Clip words = makeClip(demo, sound, TrackKind::Audio, *demo.active());
+        words.start = 4;
+        words.duration = 90;
+        QVERIFY(edit::overwrite(demo, *demo.active(), A1, words).ok);
+        const QString path = dir_.filePath(QStringLiteral("playhead-steps.montage"));
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        QTRY_VERIFY_WITH_TIMEOUT(MediaPool::instance().peaksIfReady(audioKey(sound.path, words.channels)) != nullptr, 60000);
+        state()->edit("Dress it", [](Project& p, Sequence& s) {
+            s.markers.push_back(Marker{20, 0, "Here"});
+            CaptionTrack ct;
+            ct.id = p.newId();
+            ct.name = "CC1";
+            ct.captions.push_back(Caption{10, 40, "Words over the cut"});
+            s.captionTracks.push_back(ct);
+            for (Track& t : s.videoTracks)
+                for (Clip& c : t.clips) {
+                    c.motion.params["opacity"].keys = {Keyframe{0, 0.2}, Keyframe{std::max<FrameTime>(1, c.duration / 2), 1.0}};
+                    c.markers.push_back(Marker{FrameTime(c.sourceIn) + 5, 0, "Mark"});
+                }
+            return true;
+        });
+        QWidget* view = timeline()->viewport();
+        struct Painted : QObject {
+            QRegion region;
+            bool eventFilter(QObject*, QEvent* e) override {
+                if (e->type() == QEvent::Paint) region += static_cast<QPaintEvent*>(e)->region();
+                return false;
+            }
+        } painted;
+        auto whole = [&] {
+            QImage image(view->size(), QImage::Format_RGB32);
+            image.fill(Qt::black);
+            view->render(&image, {}, view->rect(), QWidget::DrawChildren);
+            return image;
+        };
+        for (const bool close : {false, true}) {
+            if (close) {
+                timeline()->zoomIn();
+                timeline()->zoomIn();
+            }
+            state()->setPlayhead(0);
+            for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+            QImage screen = whole();
+            view->installEventFilter(&painted);
+            int parts = 0;
+            for (const FrameTime at : {1, 2, 3, 9, 30, 29, 28, 60, 61, 5, 20, 21, 0}) {
+                view->repaint();
+                painted.region = {};
+                state()->setPlayhead(at);
+                for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+                const QRegion region = painted.region;
+                QVERIFY(!region.isEmpty());
+                parts += !QRegion(view->rect()).subtracted(region).isEmpty();
+                view->removeEventFilter(&painted);
+                view->render(&screen, region.boundingRect().topLeft(), region, QWidget::DrawChildren);
+                const QImage now = whole();
+                view->installEventFilter(&painted);
+                QVERIFY2(screen == now, qPrintable(QStringLiteral("frame %1").arg(at)));
+            }
+            view->removeEventFilter(&painted);
+            QVERIFY2(parts >= 6, qPrintable(QString::number(parts)));
+        }
+        timeline()->zoomToFit();
+        state()->newProject();
     }
 
     void defaultButtonGivesEveryKeyBack() {

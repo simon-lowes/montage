@@ -574,7 +574,7 @@ std::shared_ptr<CloneModel> loadCloneModel(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<CloneModel>();  // kept for the session, never torn down
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.encoder.get(), k.embed.get(), k.lm.get(), k.decoder.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     const ModelPack& pack = voiceCloneModel();
     if (!pack.installed()) {

@@ -138,7 +138,7 @@ std::shared_ptr<Model> loadModel(std::string* error) {
     static std::mutex m;
     static auto* cached = new std::shared_ptr<Model>();  // kept for the session, never torn down
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    if (keptReady(*cached, [](auto& k) { return std::vector{k.session.get()}; })) return *cached;
     if (!ortUsable(error)) return nullptr;
     const ModelPack& pack = upscaleModel();
     if (!pack.installed()) {

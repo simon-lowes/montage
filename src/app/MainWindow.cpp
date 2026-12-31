@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "Accessibility.h"
+#include "AfterPaint.h"
 #include "Language.h"
 #include "MonitorCalibrationDialog.h"
 #include "PatchGenerator.h"
@@ -71,6 +72,7 @@
 #include <QMenuBar>
 #include <QPointer>
 #include <QProgressDialog>
+#include <QPromise>
 #include <QPageSize>
 #include <QDateTime>
 #include <QDateTimeEdit>
@@ -230,6 +232,7 @@ extern "C" {
 #include "VfxShotsDialog.h"
 #include "render/FootageWords.h"
 #include "media/LanguageModel.h"
+#include "media/ModelRest.h"
 #include "CaptionsPanel.h"
 #include "MaskOverlay.h"
 #include "OfxOverlay.h"
@@ -359,6 +362,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     timed("Panels", [this] { buildPanels(); });
     timed("Commands", [this] { buildActions(); });
     timed("Menus", [this] { buildMenus(); });
+    readyForExports(this, [this] { startGraphicsNow(); });
     timed("Simple mode", [this] { simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); }); });
     applyHdrViewer();
     timed("Keyboard shortcuts", [this] { keymap::load(this); });
@@ -521,6 +525,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                                                    : QString()));
     });
     cacheTimer->start(1000);
+    // On-device models nothing has used for some minutes give their memory back (freed on a thread of their own).
+    auto* modelTimer = new QTimer(this);
+    connect(modelTimer, &QTimer::timeout, this, [] {
+        auto taken = std::make_shared<std::vector<std::shared_ptr<void>>>(takeUnusedModels(kModelKept));
+        if (!taken->empty()) longWork()->start([taken] { freeModels(std::move(*taken)); });
+    });
+    modelTimer->start(30'000);
 
     if (!crash::safeStart().on) timed("Saved layout", [this] { restoreLayout(); });  // (safe mode: the default layout, the saved one kept for next time)
     timed("Monitors", [this] {
@@ -535,6 +546,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 }
 
 MainWindow::~MainWindow() {
+    readyForExports(this, {});
     stopPreparingGpu();
 }
 
@@ -1164,7 +1176,7 @@ void MainWindow::buildPanels() {
     for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched})
         connect(state_, sig, this, &MainWindow::stopBackgroundRender);
     connect(program_, &PlaybackController::playingChanged, this, &MainWindow::stopBackgroundRender);
-    resetLayout();
+    timed("Default layout", [this] { resetLayout(); });
 }
 
 // A side as the layout reads it: left and right swap places in a language written right to left (QMainWindow keeps its
@@ -1449,10 +1461,66 @@ void MainWindow::prepareGpu(std::function<void(bool ready, const std::string& wh
 }
 
 void MainWindow::stopPreparingGpu() {
+    gpuStarted_ = nullptr;  // (a start still to come never begins; one under way cannot be stopped, and is waited for)
+    if (gpuStarting_.valid()) {
+        gpuStarting_.get();
+        appSettings().remove("playback/gpuStarting");
+    }
     if (!preparingGpu()) return;
     *gpuPrepareStop_ = true;
     gpuPreparing_.get();  // (a shader the compiler has begun is waited for)
     appSettings().remove("playback/gpuStarting");
+}
+
+void MainWindow::startGpuOncePainted(std::function<void()> started) {
+    gpuStarted_ = std::move(started);
+    new AfterPaint(this, [this] { beginStartingGpu(); });
+    // (a window opened minimised is not drawn for as long as it stays so)
+    QTimer::singleShot(5000, this, [this] { beginStartingGpu(); });
+}
+
+void MainWindow::beginStartingGpu() {
+    if (!gpuStarted_ || gpuStarting_.valid()) return;
+    if (!prefs::toggle(QStringLiteral("playback/gpuRendering"))) {  // (turned off by now: left alone)
+        gpuStarted_ = nullptr;
+        startPluginGl();
+        return;
+    }
+    const startup::Part part("Graphics device: this thread's part");
+    appSettings().setValue("playback/gpuStarting", true);  // (as startGpuGuarded marks it: the driver is started here)
+    appSettings().sync();
+    gpu::readyForThread();
+    gpuStarting_ = std::async(std::launch::async, [this] {
+        gpu::initialize();
+        QMetaObject::invokeMethod(this, [this] { endStartingGpu(); }, Qt::QueuedConnection);
+    });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &MainWindow::stopPreparingGpu, Qt::UniqueConnection);
+}
+
+void MainWindow::endStartingGpu() {
+    if (!gpuStarting_.valid()) return;  // (ended already, waited for by startGraphicsNow, or the window is closing)
+    gpuStarting_.get();
+    // Files opened meanwhile are opened again: their decoders did not know yet which frames the device takes as they are.
+    if (!gpu::mappedHardware().empty()) MediaPool::instance().closeIdleDecoders();
+    if (const auto started = std::exchange(gpuStarted_, nullptr)) started();
+    startPluginGl();
+}
+
+void MainWindow::startGraphicsNow() {
+    beginStartingGpu();
+    endStartingGpu();
+    // (a plug-in found by a scan still under way may draw as soon as it ends)
+    wantPluginGl_ = wantPluginGl_ || scanningPlugins_;
+    startPluginGl();
+}
+
+void MainWindow::startPluginGl() {
+    if (!wantPluginGl_ || startingGpu()) return;
+    wantPluginGl_ = false;
+    if (ofx::gpuAvailable() || !ofx::initializeGpu()) return;
+    // What was drawn since the plug-ins were found, without their OpenGL, is drawn again.
+    program_->redraw();
+    source_->redraw();
 }
 
 bool MainWindow::startGpuGuarded(std::string* why, bool asked) {
@@ -3144,12 +3212,15 @@ void MainWindow::buildMenus() {
         }
         // (Where its shaders have yet to be built, for seconds, the window opens meanwhile: gpu::startsSlowly.)
         const bool later = wantGpu && gpu::startsSlowly();
-        const bool onGpu = wantGpu && !later && startGpuGuarded(&why);
+        // (And where the device has yet to be started, which takes a while on any system, it is once the window has been
+        // drawn. Where that has been done, as a window opened again finds it, what came of it is known at once.)
+        const bool oncePainted = wantGpu && !later && !gpu::settled();
+        const bool onGpu = wantGpu && !later && !oncePainted && startGpuGuarded(&why);
         program_->setGpuRendering(onGpu);
         QAction* g = add(play, QT_TR_NOOP("&GPU Rendering"), QKeySequence(), [](bool) {});
         g->setObjectName(QStringLiteral("gpuRendering"));
         g->setCheckable(true);
-        g->setChecked(onGpu || later);
+        g->setChecked(onGpu || later || oncePainted);
         auto describe = [g](const std::string& problem) {
             g->setToolTip(problem.empty() ? tr("Composite and grade on the GPU: the Program monitor, Render In to Out and exports; "
                                                "effects it has no GPU form for render on the CPU")
@@ -3175,6 +3246,15 @@ void MainWindow::buildMenus() {
             });
         };
         if (later) prepare();
+        if (oncePainted)
+            startGpuOncePainted([this, g, describe] {
+                if (!g->isChecked()) return appSettings().remove("playback/gpuStarting");  // (turned off meanwhile)
+                std::string problem;
+                const bool on = startGpuGuarded(&problem);
+                g->setChecked(on);
+                describe(problem);
+                program_->setGpuRendering(on);
+            });
         connect(g, &QAction::triggered, this, [this, g, describe, prepare](bool on) {
             // (kept off after a launch that closed while starting it, though a facility file or MONTAGE_GPU keeps it on:
             // turned on as they ask, it is tried again, and not kept off from then on)
@@ -3189,6 +3269,7 @@ void MainWindow::buildMenus() {
                 prepare();
                 return;
             }
+            if (on) beginStartingGpu(), endStartingGpu();  // (its start still to come, or under way: ended first)
             std::string problem;
             if (on && !startGpuGuarded(&problem, true)) {
                 g->setChecked(false);
@@ -3828,6 +3909,7 @@ void MainWindow::buildMenus() {
     })->setObjectName(QStringLiteral("findCommand"));
     add(help, QT_TR_NOOP("Hardware &Self-Test…"), QKeySequence(), [this] {
         // (one at a time: shown again, with its last report, when asked again)
+        startGraphicsNow();  // (it measures with the device there is)
         SelfTestDialog* d = findChild<SelfTestDialog*>();
         if (!d) d = new SelfTestDialog(this);
         d->show();
@@ -11845,6 +11927,7 @@ int MainWindow::renderInToOut() {
     if (to < from) return 0;
     auto project = std::make_shared<const Project>(state_->project());
     const Id seqId = s->id;
+    startGraphicsNow();
     RenderOptions o = program_->renderOptions();
     o.gpu = program_->gpuRendering();  // (as the Program monitor draws them)
     int rendered = 0;
@@ -11888,6 +11971,7 @@ void MainWindow::startBackgroundRender() {
     if (ranges.empty()) return;
     auto project = std::make_shared<const Project>(state_->project());
     const Id seqId = s->id;
+    startGraphicsNow();
     RenderOptions o = program_->renderOptions();
     o.gpu = program_->gpuRendering();
     auto cancel = std::make_shared<std::atomic<bool>>(false);
@@ -12248,7 +12332,8 @@ void MainWindow::syncByAudio() {
     AudioBufferPtr refBuf = MediaPool::instance().audio(audioKey(state_->project().findMedia(ref->mediaId)->path, ref->channels), s->sampleRate);
     std::vector<std::pair<std::vector<Id>, FrameTime>> moves;
     QStringList failed;
-    Id refGroup = ref->linkGroup;
+    const Id refGroup = ref->linkGroup;
+    const QString refName = QString::fromStdString(ref->name);  // (the clips move in memory with the edit)
     for (size_t i = 1; i < items.size(); ++i) {
         const Clip* o = edit::clipById(*s, items[i].id);
         if (refGroup && o->linkGroup == refGroup) continue;
@@ -12269,7 +12354,7 @@ void MainWindow::syncByAudio() {
             return true;
         });
     if (!failed.isEmpty()) QMessageBox::information(this, tr("Synchronize"), tr("No reliable audio match for: %1").arg(failed.join(", ")));
-    else state_->message(tr("Synchronized %n clip(s) to %1", "", int(moves.size())).arg(QString::fromStdString(ref->name)), 5000);
+    else state_->message(tr("Synchronized %n clip(s) to %1", "", int(moves.size())).arg(refName), 5000);
 }
 
 void MainWindow::exportInterchange(Interchange format) {
@@ -12826,19 +12911,32 @@ void MainWindow::scanPluginsInBackground() {
     // ones come from the cache, so this is quick after the first run.
     if (qEnvironmentVariableIsSet("MONTAGE_NO_PLUGIN_SCAN")) return;
     PluginManagerDialog::applySavedFolders();
+    // OpenGL for OpenFX plug-ins is set up here, on the GUI thread, once there is one to use it (without it they render on
+    // the CPU). They are looked for first, and this is done as soon as they are known: a project opened meanwhile draws
+    // with them from then on, while the audio plug-ins can take many seconds the first time.
+    const auto openGlIfFound = [this] {
+        wantPluginGl_ = !ofx::Registry::instance().plugins().empty();
+        startPluginGl();
+    };
     auto* watcher = new QFutureWatcher<plugins::ScanReport>(this);
-    connect(watcher, &QFutureWatcher<plugins::ScanReport>::finished, this, [this, watcher] {
+    connect(watcher, &QFutureWatcher<plugins::ScanReport>::progressValueChanged, this, [openGlIfFound](int known) {
+        if (known > 0) openGlIfFound();
+    });
+    connect(watcher, &QFutureWatcher<plugins::ScanReport>::finished, this, [this, watcher, openGlIfFound] {
         watcher->deleteLater();
+        scanningPlugins_ = false;
+        openGlIfFound();  // (before the browser offers them)
         effects_->reload();
         const int blocked = int(watcher->result().newlyBlocked.size());
         if (blocked > 0)
             state_->message(tr("%n audio plugin(s) failed to load and were blocked (Tools › Audio Plugins)", "", blocked), 8000);
     });
-    ofx::initializeGpu();  // (OpenGL for plugins is set up here, on the GUI thread; without it they render on the CPU)
-    watcher->setFuture(QtConcurrent::run(longWork(), [] {
-        plugins::ScanReport report = plugins::Registry::instance().scan();
-        ofx::Registry::instance().scan();  // and the OpenFX video plugins
-        return report;
+    scanningPlugins_ = true;
+    watcher->setFuture(QtConcurrent::run(longWork(), [](QPromise<plugins::ScanReport>& scan) {
+        scan.setProgressRange(0, 1);
+        ofx::Registry::instance().scan();
+        scan.setProgressValue(1);  // (the OpenFX video plug-ins are known)
+        scan.addResult(plugins::Registry::instance().scan());
     }));
 }
 

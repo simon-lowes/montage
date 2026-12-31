@@ -31,6 +31,7 @@
 #include "render/FarmStore.h"
 #include "media/Decoder.h"
 #include "media/HwAccel.h"
+#include "media/ModelRest.h"
 #include "render/DcpSecurity.h"
 #include "render/Imf.h"
 #include "render/SegmentedExport.h"
@@ -2596,6 +2597,7 @@ bool runFarmNode(const FarmNodeOptions& options, int* rendered, std::string* err
             continue;
         }
         if (options.once) break;
+        restModels();  // (the models its last jobs used)
         // (Looking now and then for work, ready to stop.)
         for (int waited = 0; waited < options.pollMs && !n.stopped(); waited += 100) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }

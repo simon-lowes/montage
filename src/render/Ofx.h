@@ -208,8 +208,8 @@ private:
 };
 
 // ---- GPU (the OpenGL render suite) ----
-// Makes the offscreen surface OpenGL renders and controls use (the GUI thread, once; the app does at startup). False,
-// with why, where there is no OpenGL; plugins then render on the CPU.
+// Makes the offscreen surface OpenGL renders and controls use (the GUI thread, once; the app does when a scan has found
+// a plugin). False, with why, where there is no OpenGL; plugins then render on the CPU.
 bool initializeGpu(std::string* why = nullptr);
 bool gpuAvailable(std::string* why = nullptr);
 void setGpuRendering(bool on);  // use OpenGL for plugins that take it (on by default once initialised)
