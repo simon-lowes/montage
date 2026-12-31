@@ -102,9 +102,16 @@ if [ "${1:-}" = --install-onnxruntime ]; then
       mkdir -p "$prefix"
       prefix=$(cd "$prefix" && pwd)
       cp -pPR "$tmp/ort/." "$prefix/"
-      if [ "$(uname -s)" = Darwin ] && [ -f "$prefix/lib/libonnxruntime.$ORT_VERSION.dylib" ]; then
-        install_name_tool -id "$prefix/lib/libonnxruntime.1.dylib" "$prefix/lib/libonnxruntime.$ORT_VERSION.dylib"
-        codesign --force --sign - "$prefix/lib/libonnxruntime.$ORT_VERSION.dylib"
+      dylib="$prefix/lib/libonnxruntime.$ORT_VERSION.dylib"
+      if [ "$(uname -s)" = Darwin ] && [ -f "$dylib" ]; then
+        # Microsoft's ESRP signature carries a 181 s CMS/TSA timestamp skew that macOS 15's codesign refuses to
+        # replace in place; codesign_allocate -r strips LC_CODE_SIGNATURE first without Security.framework validation.
+        alloc=$(xcrun -f codesign_allocate 2>/dev/null || command -v codesign_allocate)
+        "$alloc" -i "$dylib" -r -o "$dylib.unsigned"
+        mv "$dylib.unsigned" "$dylib"
+        chmod 755 "$dylib"
+        install_name_tool -id "$prefix/lib/libonnxruntime.1.dylib" "$dylib"
+        codesign --force --sign - "$dylib"
       fi
       break
     fi
