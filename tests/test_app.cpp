@@ -45518,6 +45518,31 @@ print("added " + ui["name"])
         state()->undo();
         state()->undo();
         state()->undo();
+        // A parameter drag without asking for gestureBase() or Auto Duck copies no full sequence up front.
+        {
+            const Id dragId = middle;
+            QVERIFY(state()->edit(QStringLiteral("Seed"), [dragId](Project&, Sequence& sq) {
+                if (Clip* c = edit::clipById(sq, dragId); c && !c->effects.empty()) {
+                    c->effects[0].params["exposure"].value = 0.0;
+                    return true;
+                }
+                return false;
+            }));
+            tally.restart();
+            clock.restart();
+            state()->beginGesture(QStringLiteral("Grade"));
+            for (int k = 1; k <= 10; ++k)
+                state()->updateGesture([dragId, k](Project&, Sequence& sq) {
+                    if (Clip* c = edit::clipById(sq, dragId); c && !c->effects.empty())
+                        c->effects[0].params["exposure"].value = 0.05 * k;
+                });
+            state()->endGesture(true);
+            QVERIFY(step("grade drag") < 30000);
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+            QVERIFY2(tally[Kind::ClipsKept] <= 4, qPrintable(QString::number(tally[Kind::ClipsKept])));
+            state()->undo();
+            state()->undo();
+        }
         timeline()->zoomToFit();
     }
 

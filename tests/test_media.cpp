@@ -3,6 +3,7 @@
 #include <QtTest>
 #include <QElapsedTimer>
 #ifdef Q_OS_UNIX
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -66292,6 +66293,48 @@ private slots:
             QVERIFY2(lm, err.c_str());
             QCOMPARE(lm->write(r, &err), words);
         }
+    }
+
+    void evictedModelConcurrentReadyWaitsForOpen() {
+        using namespace std::chrono_literals;
+        if (montage::inferenceDevices().empty()) QSKIP("ONNX Runtime unavailable");
+        restModels(0ms);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string file = dir.filePath(QStringLiteral("identity.onnx")).toStdString();
+        KeptInferenceTest t = openKeptInferenceTest(file);
+        QVERIFY(t.run());
+        QCOMPARE(restModels(0ms), 1);
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::remove(QString::fromStdString(file)));
+        QCOMPARE(::mkfifo(file.c_str(), 0600), 0);
+        std::atomic<bool> ranOk{true}, runDone{false};
+        std::thread opener([&] {
+            ranOk = t.run();
+            runDone = true;
+        });
+        // Wait until opener has opened the FIFO read end and is blocked inside open() holding OrtModel::mutex_.
+        int fd = -1;
+        for (int i = 0; i < 200 && fd < 0 && !runDone.load(); ++i) {
+            fd = ::open(file.c_str(), O_WRONLY | O_NONBLOCK);
+            if (fd < 0) QTest::qWait(10);
+        }
+        std::atomic<int> readyState{0};
+        std::thread checker([&] { readyState = t.ready() ? 1 : -1; });
+        QTest::qWait(50);
+        const int duringOpen = readyState.load();
+        // Remove the path before closing the writer so checker cannot block on a second FIFO open; then send EOF.
+        QFile::remove(QString::fromStdString(file));
+        if (fd >= 0) ::close(fd);
+        opener.join();
+        checker.join();
+        QVERIFY(!ranOk.load());
+        QCOMPARE(duringOpen, 0);
+        QCOMPARE(readyState.load(), -1);
+#else
+        QVERIFY(QFile::remove(QString::fromStdString(file)));
+        QVERIFY(!t.ready());
+#endif
     }
 
     void inferenceDevices() {

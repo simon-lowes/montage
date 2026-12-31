@@ -93,9 +93,9 @@ fetch_source() {
   brew fetch --build-from-source --retry "$@" > /dev/null && return
   from_tag "${!#}"
 }
-# from_tag <formula>: a source its server did not give. GitLab makes a release's archive from its tag when asked, and
-# code.videolan.org gave GitHub's Macs the same other file for hours (28 Dec, librist) while it let them clone: so the
-# same archive is made here, and kept only if it is, byte for byte, the one the formula's SHA-256 names.
+# from_tag <formula>: fallback when a GitLab archive endpoint fails while git clone still works (stale Homebrew
+# formula checksums after an upstream re-tag are handled by `brew update`). The archive is rebuilt from its tag and
+# kept only if it matches, byte for byte, the SHA-256 the formula names.
 from_tag() {
   read -r url sum <<< "$(brew info --json=v2 "$1" | jq -r '.formulae[0].urls.stable | "\(.url) \(.checksum)"')"
   echo "$1: its server gave another file than its source. Now it gives: $(curl -sSL --max-time 60 -o /dev/null -w '%{http_code}, %{content_type}, %{size_download} bytes' "$url" 2>&1)"
@@ -104,7 +104,7 @@ from_tag() {
   # Resources and patches would be other files, of which nothing is known here.
   formula=$(brew info --json=v2 "$1" | jq -r '.formulae[0] | "\(.tap_git_head)/\(.ruby_source_path)"') || return 1
   formula=$(curl -fsSL --retry 8 --retry-all-errors --max-time 120 "https://raw.githubusercontent.com/Homebrew/homebrew-core/$formula") || return 1
-  if grep -qE '^ *(resource|patch)\b' <<< "$formula"; then echo "$1 has resources or patches too"; return 1; fi
+  if grep -qE '^ *(resource|patch)([^[:alnum:]_]|$)' <<< "$formula"; then echo "$1 has resources or patches too"; return 1; fi
   made=$(mktemp -d)
   # GNU's gzip, as the server's: macOS's own packs the same files into other bytes.
   if git clone -q --bare --depth 1 --branch "$tag" "$repo.git" "$made/git" &&

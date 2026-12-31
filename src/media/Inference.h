@@ -40,5 +40,12 @@ std::string lastInferenceFallback();
 // A tiny model opened and run as the real ones are (with the chosen device); false with the reason if it fails.
 // `between`, for tests: called with the model open, which is then run again.
 bool inferenceCheck(std::string* error = nullptr, const std::function<void()>& between = {});
+// For tests: writes the tiny Identity model to `path`, opens it as loaders hold a model, and returns handles to run it
+// directly (like a thread holding an already-fetched model) and to check it through keptReady().
+struct KeptInferenceTest {
+    std::function<bool()> run;
+    std::function<bool()> ready;
+};
+KeptInferenceTest openKeptInferenceTest(const std::string& path);
 
 }  // namespace montage

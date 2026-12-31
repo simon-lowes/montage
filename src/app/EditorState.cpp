@@ -321,6 +321,7 @@ bool EditorState::amendFacts(const std::function<bool(Project&)>& fn) {
     const bool changed = fn(project_);
     bool any = changed;
     history_.forEachState([&](Project& p) { any = fn(p) || any; }, gesture_ ? &gesture_->origin : nullptr);
+    if (gesture_) gesture_->base.reset();
     if (!any) return false;
     // (only states undo can bring back changed: the project as it would be saved did not, so it is not modified)
     if (!readOnly_ && changed) history_.touch();
@@ -344,15 +345,33 @@ void EditorState::beginGesture(const QString& label) {
     if (refuseReadOnly()) return;  // no gesture: its updates change nothing
     if (gesture_) endGesture(true);
     const Sequence* s = project_.active();
-    gesture_ = Gesture{label, history_.state(project_), s ? *s : Sequence(), false};
+    gesture_ = Gesture{label, history_.state(project_), s ? s->id : 0, std::nullopt, false};
     lastMergeKey_.clear();
+}
+
+const Sequence* EditorState::ensureGestureBase() const {
+    if (!gesture_ || !gesture_->sequenceId) return nullptr;
+    if (!gesture_->base) {
+        Project p = gesture_->origin.project();
+        Sequence* s = p.findSequence(gesture_->sequenceId);
+        if (!s) return nullptr;
+        int64_t n = 0;
+        for (const Track& t : s->videoTracks) n += int64_t(t.clips.size());
+        for (const Track& t : s->audioTracks) n += int64_t(t.clips.size());
+        if (n) work::add(work::Kind::ClipsKept, n);
+        gesture_->base = std::move(*s);
+    }
+    return &*gesture_->base;
 }
 
 void EditorState::updateGesture(const std::function<void(Project&, Sequence&)>& fn) {
     if (!gesture_) return;
     gesture_->origin.restore(project_);
     if (Sequence* s = project_.active()) fn(project_, *s);
-    followDucks([this](Id id) { return gesture_->base.id == id ? &gesture_->base : nullptr; }, false);
+    followDucks([this](Id id) -> const Sequence* {
+        const Sequence* b = ensureGestureBase();
+        return b && b->id == id ? b : nullptr;
+    }, false);
     work::add(work::Kind::ProjectCompares);
     gesture_->changed = !gesture_->origin.same(project_);
     emit projectChanged();
@@ -707,6 +726,7 @@ bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fre
     };
     const bool changed = apply(project_);
     history_.forEachState(apply, gesture_ ? &gesture_->origin : nullptr);
+    if (gesture_) gesture_->base.reset();
     if (changed) history_.touch();  // (saved, or the next open would have the old length)
     return changed;
 }
@@ -823,6 +843,7 @@ bool EditorState::noteRecordedLength(Id media, double seconds) {
     };
     apply(project_);
     history_.forEachState(apply, gesture_ ? &gesture_->origin : nullptr);
+    if (gesture_) gesture_->base.reset();
     history_.touch();
     // (its pictures read again from the file as it is now: the new end decoded once it is written)
     MediaPool::instance().forget(path, false);
@@ -935,6 +956,7 @@ void EditorState::startCredentialRead(const MediaItem& m) {
             };
             const bool changed = apply(self->project_);
             self->history_.forEachState(apply, self->gesture_ ? &self->gesture_->origin : nullptr);
+            if (self->gesture_) self->gesture_->base.reset();
             if (!changed) return;
             self->history_.touch();
             emit self->projectChanged();
@@ -2031,6 +2053,7 @@ void EditorState::footageScanned(const std::vector<OldFootage>& found, bool soun
     auto everywhere = [&](const std::function<bool(Project&)>& f) {
         const bool here = f(project_);
         history_.forEachState(f, gesture_ ? &gesture_->origin : nullptr);
+        if (gesture_) gesture_->base.reset();
         return here;
     };
     for (const OldFootage& o : found) {

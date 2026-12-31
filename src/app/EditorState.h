@@ -111,7 +111,7 @@ public:
     uint64_t projectGeneration() const { return projectGeneration_; }
     // The active sequence as it was when the current gesture began (or the
     // live one outside gestures): drag maths must be relative to this.
-    const Sequence* gestureBase() const { return gesture_ ? (gesture_->base.id ? &gesture_->base : nullptr) : sequence(); }
+    const Sequence* gestureBase() const { return gesture_ ? ensureGestureBase() : sequence(); }
 
     void undo();
     void redo();
@@ -547,9 +547,11 @@ private:
     struct Gesture {
         QString label;
         ProjectState origin;
-        Sequence base;  // the active sequence then
+        Id sequenceId = 0;
+        mutable std::optional<Sequence> base;  // made only when a drag asks for gestureBase() or Auto Duck
         bool changed = false;
     };
+    const Sequence* ensureGestureBase() const;
     std::optional<Gesture> gesture_;
 };
 

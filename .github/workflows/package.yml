@@ -59,8 +59,11 @@ jobs:
           fi
       - name: Install dependencies
         # Only the Qt modules Montage uses; the "qt" formula installs all of Qt.
-        # FFmpeg itself is built below, from the libraries it uses. (gzip: GNU's, for package-macos.sh's sources.)
-        run: brew install gzip qtbase qtmultimedia qtshadertools qttools qttranslations opencolorio lilv libraw openjpeg jpeg-xl libmysofa onnxruntime openssl@3 ninja pkgconf x264 libvpx svt-av1 dav1d opus lame srt librist gnutls
+        # FFmpeg itself is built below, from the libraries it uses. (gzip: GNU's, for package-macos.sh's sources;
+        # brew update first: the runner's cached formula index can lag an upstream re-tag.)
+        run: |
+          brew update
+          brew install gzip qtbase qtmultimedia qtshadertools qttools qttranslations opencolorio lilv libraw openjpeg jpeg-xl libmysofa onnxruntime openssl@3 ninja pkgconf x264 libvpx svt-av1 dav1d opus lame srt librist gnutls
       - name: FFmpeg's libraries (part of its cache key)
         id: ffdeps
         run: echo "versions=$(brew list --versions x264 libvpx svt-av1 dav1d opus lame openjpeg srt librist gnutls | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
@@ -659,13 +662,23 @@ jobs:
           TAG: ${{ inputs.release_tag || github.ref_name }}
           TARGET: ${{ inputs.target || github.sha }}
         run: |
+          prerelease=
+          case "$TAG" in *-*|*alpha*|*beta*|*rc*) prerelease=1 ;; esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            if [ -n "$prerelease" ]; then
+              body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+              if [ -z "$body" ]; then
+                gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --notes-file .github/beta-notes.md
+              else
+                gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease
+              fi
+            fi
           else
-            # A tag with a hyphen (v0.1.0-beta.1) is a pre-release: never shown as the latest version, and it says what
-            # a beta is and how to open an unsigned download.
+            # A beta or hyphenated tag (v0.1.0-beta.1, beta) is a pre-release: never shown as the latest version, and it
+            # says what a beta is and how to open an unsigned download.
             how=(--generate-notes)
-            case "$TAG" in *-*) how=(--prerelease --notes-file .github/beta-notes.md) ;; esac
+            [ -z "$prerelease" ] || how=(--prerelease --notes-file .github/beta-notes.md)
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$TARGET" \
               --title "Montage ${TAG#v}" "${how[@]}"
           fi
