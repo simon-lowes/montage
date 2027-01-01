@@ -64,23 +64,6 @@ bool decodeAudioStereoBlocks(const std::string&, int, size_t, const std::functio
 FramesOf::FramesOf(const MediaItem& m, std::string file) : path(std::move(file)) { (void)m; }
 const YcbcrPlanes* planesInMemory(const YcbcrPlanes& p) { return &p; }
 
-// Temporary Task 4 seam stubs (replaced by WebMediaReader.cpp in Task 5, Ruling R7).
-namespace reading {
-std::unique_ptr<Pictures> openPictures(const std::string&, std::string* e) {
-    unavailable(e, "Pictures");
-    return nullptr;
-}
-AudioBufferPtr sound(const std::string&, int, std::string* e, const std::atomic<bool>*, const std::vector<int>&) {
-    unavailable(e, "Sound");
-    return nullptr;
-}
-bool soundStereoBlocks(const std::string&, int, size_t, const std::function<bool(const std::vector<float>&)>&,
-                       std::string* e, const std::atomic<bool>*) {
-    unavailable(e, "Sound");
-    return false;
-}
-}  // namespace reading
-
 // Camera gyro data: not read in the browser.
 bool readMotionData(const std::string&, MotionData&, std::string* e) {
     unavailable(e, "Gyro data");

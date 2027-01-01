@@ -14,6 +14,9 @@ list(TRANSFORM MONTAGE_WEB_ENGINE_SOURCES PREPEND "${MONTAGE_ROOT}/src/")
 add_library(montage_web_core STATIC
   ${MONTAGE_WEB_ENGINE_SOURCES}
   Unavailable.cpp
+  WebMedia.cpp
+  Resample.cpp
+  WebMediaReader.cpp
 )
 target_include_directories(montage_web_core PUBLIC
   "${MONTAGE_ROOT}/src"
