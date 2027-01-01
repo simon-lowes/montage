@@ -543,13 +543,19 @@ as it is without it: the same menus, panels, shortcuts and project bytes. Help �
 
 ## Installing
 
-The [Package workflow](.github/workflows/package.yml) builds installers on every push and pull request; download them from the run's **Artifacts**. Pushing a version tag (`git tag v0.1.0 && git push origin v0.1.0`), or running the Package workflow from the Actions tab with a release tag, also publishes them as a GitHub Release.
+**Current beta pre-release:** download installers from the [`beta` release on GitHub](https://github.com/simon-lowes/montage/releases/tag/beta). Builds stay **unsigned** during early beta testing, so your computer will warn you once on first launch — that is expected. See [`docs/getting-started.md`](docs/getting-started.md) for your first edit and [`docs/beta-email-template.txt`](docs/beta-email-template.txt) for the tester read-first note (the narrated install and Simple-mode walkthrough videos can be built with `scripts/build-walkthrough-videos.py`).
 
-- **macOS** (Apple Silicon, macOS 15 or later): `Montage-<version>-macos-arm64.dmg`. Open it and drag Montage to Applications. The app is not notarised, so the first launch is blocked: open System Settings › Privacy & Security and choose **Open Anyway**.
-- **Windows** (x64, Windows 10 or later): `Montage-<version>-windows-x64-setup.exe` installs Montage, adds it to the Start menu and opens `.montage` projects on double-click. `Montage-<version>-windows-x64.zip` is the same app without installing. The installer is not code-signed, so SmartScreen warns: choose **More info › Run anyway**.
-- **Linux** (x86_64 and aarch64, glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, openSUSE Leap 16 and newer, Arch): `Montage-<version>-linux-x86_64.AppImage`, or `-aarch64` on a 64-bit Arm computer. Make it executable (`chmod +x`) and run it. It mounts itself with the system's `fusermount3` (the `fuse3` package, on most desktops already); without it, run it with `--appimage-extract-and-run`, which unpacks it to a temporary folder at each start and takes a few seconds longer. `Montage-<version>-linux-x86_64.tar.xz` is the same as a folder. On an older system it says which glibc it needs. The Package workflow tries both on Debian, Fedora, openSUSE and Arch, with the libraries a desktop installation of each has.
+- **macOS** (Apple Silicon, macOS 15 or later): open `Montage-<version>-macos-arm64.dmg` and drag Montage to Applications. The app is not notarised, so first launch is blocked:
+  1. Try opening Montage once and click **Done** when macOS refuses.
+  2. Open **System Settings › Privacy & Security**, scroll to the message about Montage, click **Open Anyway**, and enter your password.
+  (On macOS 11–14, right-clicking and choosing **Open** bypasses Gatekeeper, though the current beta targets Apple Silicon on macOS 15 or later.)
+- **Windows** (x64, Windows 10 or 11): run `Montage-<version>-windows-x64-setup.exe` to install Montage, add it to the Start menu and open `.montage` projects on double-click, or extract `Montage-<version>-windows-x64.zip` for the portable app. The installer is not code-signed, so when SmartScreen warns, choose **More info › Run anyway**. If Windows Smart App Control blocks unsigned installers outright, please report it (there is no bypass for unsigned builds yet).
+- **Linux** (x86_64 and aarch64, glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, openSUSE Leap 16 and newer, Arch): make `Montage-<version>-linux-x86_64.AppImage` (or `-aarch64` on 64-bit Arm) executable (`chmod +x`) and run it. It mounts itself with the system's `fusermount3` (the `fuse3` package, on most desktops already); without it, run it with `--appimage-extract-and-run`, which unpacks it to a temporary folder at each start and takes a few seconds longer. `Montage-<version>-linux-x86_64.tar.xz` is the same as a folder. On an older system it says which glibc it needs. The Package workflow tries both on Debian, Fedora, openSUSE and Arch, with the libraries a desktop installation of each has.
 
 All include `montage-cli`: inside `Montage.app/Contents/MacOS/` on macOS, next to `montage.exe` on Windows.
+
+The [Package workflow](.github/workflows/package.yml) also builds installers on every push and pull request; download them from the run's **Artifacts**. Pushing a version tag (`git tag v0.1.0 && git push origin v0.1.0`), or running the Package workflow from the Actions tab with a release tag, publishes them as a GitHub Release (floating tags such as `beta` are moved to the built commit).
+
 
 ## Building
 

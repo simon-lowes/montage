@@ -1,0 +1,67 @@
+Subject: Montage private beta — v0.1.0-beta.1 (<sha>)
+
+Hi,
+
+Thanks for helping test Montage — my free, open-source video editor (GPL-3.0-or-later)
+with both a full professional timeline/colour/sound workspace and an optional Simple
+mode for making a video quickly. No account, subscription or cloud is needed, and if
+it is ever sold the goal is break-even pricing only (£1 / $1 / €1) so it stays
+accessible to everyone.
+
+Download your installer from the beta release page:
+
+  https://github.com/simon-lowes/montage/releases/tag/beta
+
+(Browser preview of Simple mode, once deployed: <WEB_PREVIEW_URL>)
+
+Current beta build: v0.1.0-beta.1 (<sha>)
+Supported systems:
+  - Mac:     macOS 15 or later (Apple Silicon)
+  - Windows: Windows 10 or 11 (64-bit)
+  - Linux:   x86_64 or aarch64, glibc 2.39+ (Ubuntu 24.04, Debian 13,
+             Fedora 40, openSUSE Leap 16+, Arch)
+
+First-time install (unsigned beta installers)
+---------------------------------------------
+Builds stay unsigned during early beta testing, so your computer will warn you once
+when you open Montage. That's expected. Short walkthrough videos and a read-first
+guide accompany the release (docs/getting-started.md inside the repo).
+
+  - macOS 15+ (Apple Silicon): open Montage-0.1.0-macos-arm64.dmg and drag Montage
+    to Applications. Try opening it once; when macOS refuses, click Done, then open
+    System Settings -> Privacy & Security, scroll to the message about Montage,
+    click Open Anyway and enter your password.
+  - Windows 10/11 (64-bit): run Montage-0.1.0-windows-x64-setup.exe (or unzip the
+    portable .zip). When SmartScreen warns you, click More info, then Run anyway.
+    (If Windows Smart App Control blocks unsigned installers outright, please let
+    me know.)
+  - Linux (x86_64 / aarch64): make the AppImage executable (chmod +x) and run it
+    (or use --appimage-extract-and-run if fuse3 is unavailable). The .tar.xz holds
+    the same folder.
+
+A few things worth trying
+-------------------------
+  - Simple mode: add photos, videos and music, review the three Ideas cards
+    (Best moments, Cut to the music, tidy-ups), edit the story row, and export in
+    one step (Phone 9:16, Widescreen or Square at -14 LUFS).
+  - Switch between Simple and Full mode (top right or View -> Simple Mode): both
+    edit the exact same project and share one undo history, with nothing converted.
+  - Scopes and colour grading (Colour workspace), plus background analysis.
+  - Audio mixing, beat/bar markers and Fit Music to Length.
+  - montage-cli (bundled inside Montage.app/Contents/MacOS/ on macOS, beside
+    montage.exe on Windows) for headless rendering.
+
+Note: the *-sources.tar downloads on the release page are only the library source
+archives required by the licences — you don't need them to run Montage.
+
+Reporting feedback & bugs
+-------------------------
+Please open an issue on GitHub or reply directly to this email with:
+  - your OS and version (and whether Apple Silicon / x64 / Arm64),
+  - the beta build commit (<sha>),
+  - what you were doing and what happened (and a screenshot if helpful).
+
+As with any beta, it comes with no warranty, so please test on copies of your
+projects and footage. Thanks again for giving it a spin.
+
+Simon
