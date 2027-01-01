@@ -33,7 +33,7 @@ if [[ -f "$EMSDK_ENV" ]]; then
 fi
 
 mkdir -p "$OUT_DIR"
-"$QT_WASM/bin/qt-cmake" -S "$ROOT/web/engine" -B "$BUILD_DIR" -G Ninja \
+sh "$QT_WASM/bin/qt-cmake" -S "$ROOT/web/engine" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DQT_HOST_PATH="$QT_HOST"
 

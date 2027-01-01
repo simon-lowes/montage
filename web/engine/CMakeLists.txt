@@ -65,6 +65,7 @@ target_compile_options(montage_web PRIVATE $<$<CONFIG:Release>:-Oz>)
 target_link_options(montage_web PRIVATE
   $<$<CONFIG:Release>:-Oz>
   ${MONTAGE_WEB_QT_LINK_FLAGS}
+  -sDYNAMIC_EXECUTION=0
   -sMODULARIZE=1
   -sEXPORT_NAME=MontageEngine
   -sENVIRONMENT=web,worker,node
