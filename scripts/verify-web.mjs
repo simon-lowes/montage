@@ -75,6 +75,7 @@ async function launchBrowser() {
         '--no-sandbox',
         '--disable-gpu',
         '--disable-dev-shm-usage',
+        '--autoplay-policy=no-user-gesture-required',
         '--remote-debugging-port=0',
         `--user-data-dir=${profileDir}`,
         'about:blank',
@@ -388,6 +389,62 @@ async function main() {
             assert.equal(finalCount, 1);
         });
         editPage.close();
+
+        // Dedicated page for Task 11 player & sync checks
+        const playPage = await openPage(browser.cdpPort, { width: 1280, height: 800 });
+        await playPage.send('Page.navigate', { url: baseUrl + '/' });
+        await playPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+        await check('play shows frames and moves the playhead', async () => {
+            const fixturesDir = path.join(ROOT, 'web/tests/fixtures');
+            const doc = await playPage.send('DOM.getDocument');
+            const q = await playPage.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file-input' });
+            await playPage.send('DOM.setFileInputFiles', { nodeId: q.nodeId, files: [path.join(fixturesDir, 'sample.mp4')] });
+            await playPage.waitFor(`document.querySelector('[data-name="sample.mp4"]')?.dataset.status === 'ready'`, 30000);
+            await playPage.eval(`document.querySelector('[data-name="sample.mp4"] [data-testid="tile-add"]').click()`);
+            await playPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length === 1`, 10000);
+            await playPage.eval(`document.querySelector('[data-testid="add-title-btn"]').click()`);
+            await playPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="titles"]').length === 1`, 10000);
+            await playPage.eval(`document.querySelector('#play-btn').click()`);
+            await new Promise((r) => setTimeout(r, 1100));
+            const state = await playPage.eval(`(() => {
+                const p = window.__montagePlayer;
+                const c = document.getElementById('preview-canvas');
+                const ctx = c.getContext('2d');
+                const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                let nonBlack = 0;
+                for (let i = 0; i < d.length; i += 16) {
+                    if (d[i] > 8 || d[i + 1] > 8 || d[i + 2] > 8) nonBlack++;
+                }
+                return { time: p ? p.currentTime : 0, nonBlack, titles: p ? p.titleCache.size : 0 };
+            })()`);
+            await playPage.eval(`window.__montagePlayer?.pause?.()`);
+            assert.ok(state.time >= 0.8, `expected currentTime >= 0.8 after 1.1s, got ${state.time}`);
+            assert.ok(state.nonBlack > 100, `expected non-black canvas pixels, got ${state.nonBlack}`);
+            assert.ok(state.titles >= 1, `expected engine titleCache >= 1, got ${state.titles}`);
+        });
+
+        await check('sync', async () => {
+            const fixturesDir = path.join(ROOT, 'web/tests/fixtures');
+            const syncPage = await openPage(browser.cdpPort, { width: 1280, height: 800 });
+            try {
+                await syncPage.send('Page.navigate', { url: baseUrl + '/' });
+                await syncPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+                const doc = await syncPage.send('DOM.getDocument');
+                const q = await syncPage.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file-input' });
+                await syncPage.send('DOM.setFileInputFiles', { nodeId: q.nodeId, files: [path.join(fixturesDir, 'sync.mp4')] });
+                await syncPage.waitFor(`document.querySelector('[data-name="sync.mp4"]')?.dataset.status === 'ready'`, 30000);
+                await syncPage.eval(`document.querySelector('[data-name="sync.mp4"] [data-testid="tile-add"]').click()`);
+                await syncPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length === 1`, 10000);
+                await syncPage.eval(`document.querySelector('#play-btn').click()`);
+                await new Promise((r) => setTimeout(r, 650));
+                const diff = await syncPage.eval(`window.__montagePlayer?.syncDelta?.() ?? 999`);
+                await syncPage.eval(`window.__montagePlayer?.pause?.()`);
+                assert.ok(Math.abs(diff) <= 1 / 30, `expected audio/video sync delta <= 1/30 s, got ${diff}`);
+            } finally {
+                syncPage.close();
+            }
+        });
+        playPage.close();
 
         // 4: narrow viewport
         const narrow = await openPage(browser.cdpPort, { width: 600, height: 800 });

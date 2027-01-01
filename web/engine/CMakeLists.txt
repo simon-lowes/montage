@@ -8,6 +8,26 @@ get_filename_component(MONTAGE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui)
 
+set(LIBERATION_TTF "${MONTAGE_ROOT}/src/resources/fonts/LiberationSans-Regular.ttf")
+set(LIBERATION_CPP "${CMAKE_CURRENT_BINARY_DIR}/LiberationSansFont.cpp")
+add_custom_command(
+  OUTPUT "${LIBERATION_CPP}"
+  COMMAND "${CMAKE_COMMAND}" "-DIN_FILE=${LIBERATION_TTF}" "-DOUT_FILE=${LIBERATION_CPP}" -P "${CMAKE_CURRENT_SOURCE_DIR}/embed_font.cmake"
+  DEPENDS "${LIBERATION_TTF}" "${CMAKE_CURRENT_SOURCE_DIR}/embed_font.cmake"
+)
+
+add_library(montage_web_headless STATIC
+  HeadlessGui.cpp
+  "${LIBERATION_CPP}"
+)
+set_target_properties(montage_web_headless PROPERTIES AUTOMOC ON)
+target_compile_definitions(montage_web_headless PRIVATE QT_STATICPLUGIN)
+target_include_directories(montage_web_headless PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${Qt6Gui_PRIVATE_INCLUDE_DIRS}"
+)
+target_link_libraries(montage_web_headless PUBLIC Qt6::Core Qt6::Gui)
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/engine-sources.cmake")
 list(TRANSFORM MONTAGE_WEB_ENGINE_SOURCES PREPEND "${MONTAGE_ROOT}/src/")
 
@@ -24,7 +44,7 @@ target_include_directories(montage_web_core PUBLIC
   "${MONTAGE_ROOT}/src/core"
   "${CMAKE_CURRENT_SOURCE_DIR}"
 )
-target_link_libraries(montage_web_core PUBLIC Qt6::Core Qt6::Gui)
+target_link_libraries(montage_web_core PUBLIC Qt6::Core Qt6::Gui montage_web_headless)
 
 set(MONTAGE_WEB_QT_LINK_FLAGS
   -sINITIAL_MEMORY=50MB

@@ -23,6 +23,8 @@
 #include "media/VisualSearch.h"
 #include "render/DcpMxf.h"
 #include "render/Ofx.h"
+#include "render/Processing.h"
+#include "render/TemporalFx.h"
 
 namespace montage {
 
@@ -114,5 +116,9 @@ bool PluginDesc::generator() const { return false; }
 bool isOfxType(const std::string&) { return false; }
 Effect makeEffect(Project&, const PluginDesc&) { return {}; }
 }  // namespace ofx
+
+// Title motion blur and letter blur are omitted from the web Simple-mode build.
+bool motionBlurOff() { return true; }
+void gaussianBlur(Image&, double, bool, bool) {}
 
 }  // namespace montage

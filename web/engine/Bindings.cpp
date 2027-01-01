@@ -41,6 +41,15 @@ std::string sessionMeasureLoudness(const montage::web::Session& self, const val&
     return self.measureLoudness(copyTypedArray<float>(stereoF32));
 }
 
+val sessionTitleImage(const montage::web::Session& self, double clipId, int w, int h) {
+    const std::vector<uint8_t> rgba = self.titleImage(clipId, w, h, 0);
+    val out = val::global("Uint8Array").new_(rgba.size());
+    if (!rgba.empty()) {
+        out.call<void>("set", val(emscripten::typed_memory_view(rgba.size(), rgba.data())));
+    }
+    return out;
+}
+
 }  // namespace
 
 EMSCRIPTEN_BINDINGS(montage_web_bindings) {
@@ -60,6 +69,7 @@ EMSCRIPTEN_BINDINGS(montage_web_bindings) {
         .function("undo", &montage::web::Session::undo)
         .function("redo", &montage::web::Session::redo)
         .function("sequence", &montage::web::Session::sequence)
+        .function("titleImage", &sessionTitleImage)
         .function("measureLoudness", &sessionMeasureLoudness)
         .function("preferences", &montage::web::Session::preferences)
         .function("setPreferences", &montage::web::Session::setPreferences)

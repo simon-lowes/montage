@@ -34,6 +34,7 @@ public:
     std::string undo();
     std::string redo();
     std::string sequence() const;
+    std::vector<uint8_t> titleImage(double clipId, int w, int h, double frame = 0) const;
 
     std::string measureLoudness(const std::vector<float>& stereo48k) const;
     std::string preferences() const;
@@ -48,6 +49,8 @@ private:
     static std::string errJson(const std::string& msg);
 
     Project project_;
+    std::unique_ptr<Project> previewProject_;
+    Id previewSeqId_ = 0;
     History history_;
     ideas::IdeaPreferences prefs_;
     std::unique_ptr<ideas::IdeaGenerator> generator_;

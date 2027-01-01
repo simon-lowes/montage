@@ -8,6 +8,7 @@
 #include <cmath>
 #include <utility>
 
+#include "HeadlessGui.h"
 #include "WebMedia.h"
 #include "core/EditOps.h"
 #include "core/ProposedEdit.h"
@@ -18,6 +19,7 @@
 #include "media/Loudness.h"
 #include "media/MediaReader.h"
 #include "render/Liveliness.h"
+#include "render/Titles.h"
 
 namespace montage::web {
 
@@ -296,7 +298,10 @@ std::string Session::previewIdea(const std::string& key) {
     if (!proposal::preview(project_, it->second.plan, copy, &seqId, &err)) return errJson(err);
     const Sequence* s = copy.findSequence(seqId);
     if (!s) return errJson("Preview sequence missing");
-    return sequenceOf(copy, *s);
+    std::string json = sequenceOf(copy, *s);
+    previewProject_ = std::make_unique<Project>(std::move(copy));
+    previewSeqId_ = seqId;
+    return json;
 }
 
 std::string Session::useIdea(const std::string& key) {
@@ -463,6 +468,46 @@ std::string Session::sequence() const {
     const Sequence* s = project_.active();
     if (!s) return errJson("No active sequence");
     return sequenceOf(project_, *s);
+}
+
+std::vector<uint8_t> Session::titleImage(double clipIdVal, int w, int h, double frame) const {
+    if (w <= 0 || h <= 0) return {};
+    const Id clipId = Id(clipIdVal);
+    auto findClip = [&](const Sequence* seq) -> const Clip* {
+        if (!seq) return nullptr;
+        const auto loc = edit::locate(*seq, clipId);
+        if (!loc) return nullptr;
+        const Track* tr = trackAt(*seq, loc->track);
+        if (!tr || loc->index >= tr->clips.size()) return nullptr;
+        return &tr->clips[loc->index];
+    };
+    const Sequence* seq = project_.active();
+    const Clip* c = findClip(seq);
+    if (!c && previewProject_) {
+        seq = previewProject_->findSequence(previewSeqId_);
+        c = findClip(seq);
+    }
+    if (!c || !seq || c->generator.type != "title") return {};
+
+    ensureHeadlessGui();
+    const double scale = double(h) / double(std::max(1, seq->height));
+    const Image img = montage::renderTitle(
+        c->generator, FrameTime(std::llround(frame)), w, h, scale, c->duration, seq->fps.toDouble());
+    std::vector<uint8_t> out(size_t(w) * size_t(h) * 4, 0);
+    if (img.width != w || img.height != h) return out;
+    for (size_t i = 0; i < size_t(w) * size_t(h); ++i) {
+        const float r = img.px[i * 4 + 0];
+        const float g = img.px[i * 4 + 1];
+        const float b = img.px[i * 4 + 2];
+        const float a = std::clamp(img.px[i * 4 + 3], 0.0f, 1.0f);
+        if (a <= 1e-6f) continue;
+        const float inv = 1.0f / a;
+        out[i * 4 + 0] = static_cast<uint8_t>(std::lround(std::clamp(r * inv, 0.0f, 1.0f) * 255.0f));
+        out[i * 4 + 1] = static_cast<uint8_t>(std::lround(std::clamp(g * inv, 0.0f, 1.0f) * 255.0f));
+        out[i * 4 + 2] = static_cast<uint8_t>(std::lround(std::clamp(b * inv, 0.0f, 1.0f) * 255.0f));
+        out[i * 4 + 3] = static_cast<uint8_t>(std::lround(a * 255.0f));
+    }
+    return out;
 }
 
 std::string Session::measureLoudness(const std::vector<float>& stereo48k) const {

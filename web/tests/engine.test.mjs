@@ -183,3 +183,26 @@ test('frames dropped after analysis', async () => {
     assert.ok(s.bytesHeld() <= 41 * 64 * 36 * 4, `bytesHeld=${s.bytesHeld()}`);
     s.delete();
 });
+
+test('title image has the text\'s pixels', async () => {
+    const s = await makeSession();
+    const seq = JSON.parse(s.edit(JSON.stringify({ op: 'addTitle', at: 0, text: 'Hello' })));
+    assert.equal(seq.ok, true);
+    assert.equal(seq.rows.titles.length, 1);
+    const clipId = seq.rows.titles[0].id;
+    assert.equal(typeof s.titleImage, 'function', 'Session.titleImage must be exported');
+    const rgba = s.titleImage(clipId, 320, 180);
+    assert.equal(rgba.length, 320 * 180 * 4);
+    let opaque = 0;
+    let middleRowOpaque = 0;
+    for (let y = 0; y < 180; ++y) {
+        for (let x = 0; x < 320; ++x) {
+            const a = rgba[(y * 320 + x) * 4 + 3];
+            if (a > 0) opaque++;
+            if (a > 0 && y >= 70 && y <= 110) middleRowOpaque++;
+        }
+    }
+    assert.ok(opaque > 50, `expected opaque title pixels, got ${opaque}`);
+    assert.ok(middleRowOpaque > 20, `expected middle-band pixels, got ${middleRowOpaque}`);
+    s.delete();
+});

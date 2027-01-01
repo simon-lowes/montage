@@ -1,6 +1,7 @@
 import { Engine } from './engine-client.js';
 import { ingestFiles } from './media/analyse.js';
 import { createIdeasView } from './ui/ideas.js';
+import { Player } from './ui/player.js';
 import { createStoryView } from './ui/story.js';
 import { renderTiles } from './ui/tiles.js';
 
@@ -96,6 +97,9 @@ async function boot() {
     const addBtn = document.getElementById('add-media-btn');
     const fileInput = document.getElementById('file-input');
     const mediaPanel = document.querySelector('.media-panel');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const playBtn = document.getElementById('play-btn');
+    const fullscreenBtn = document.getElementById('fullscreen-btn');
     const scrubBar = document.getElementById('scrub-bar');
     const timeReadout = document.getElementById('time-readout');
     const splitBtn = document.getElementById('split-btn');
@@ -104,19 +108,24 @@ async function boot() {
     const starterBase = new URL('./starter/', import.meta.url);
 
     let engine = null;
+    let player = null;
     let currentSequence = null;
     let playheadSeconds = 0;
 
     const updateTimeUi = () => {
-        const dur = currentSequence && currentSequence.fps > 0
-            ? (currentSequence.frames || 0) / currentSequence.fps
-            : 0;
+        const dur = player && player.seq
+            ? player.duration()
+            : (currentSequence && currentSequence.fps > 0 ? (currentSequence.frames || 0) / currentSequence.fps : 0);
         if (scrubBar) {
             scrubBar.max = String(dur);
             scrubBar.value = String(Math.min(playheadSeconds, dur));
         }
         if (timeReadout) {
             timeReadout.textContent = `${fmtClock(playheadSeconds)} / ${fmtClock(dur)}`;
+        }
+        if (playBtn && player) {
+            playBtn.textContent = player.playing ? 'Pause' : 'Play';
+            playBtn.setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
         }
     };
 
@@ -125,10 +134,31 @@ async function boot() {
             ? (currentSequence.frames || 0) / currentSequence.fps
             : 0;
         playheadSeconds = Math.max(0, Math.min(dur > 0 ? dur : Math.max(0, Number(sec) || 0), Number(sec) || 0));
+        if (player) player.seek(playheadSeconds);
         updateTimeUi();
     };
     window.__montageSetPlayhead = setPlayhead;
     scrubBar?.addEventListener('input', () => setPlayhead(Number(scrubBar.value)));
+
+    const togglePlay = () => {
+        if (!player) return;
+        if (player.playing) player.pause();
+        else player.play();
+        updateTimeUi();
+    };
+    playBtn?.addEventListener('click', togglePlay);
+    fullscreenBtn?.addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else previewCanvas?.requestFullscreen?.();
+    });
+    window.addEventListener('keydown', (ev) => {
+        const tag = ev.target?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.target?.isContentEditable) return;
+        if (ev.code === 'Space' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target?.closest?.('[data-testid="story-clip"]')) {
+            ev.preventDefault();
+            togglePlay();
+        }
+    });
 
     window.addEventListener('beforeunload', (ev) => {
         if (currentSequence?.rows?.story?.length > 0) {
@@ -143,6 +173,7 @@ async function boot() {
     const onSequenceUpdated = (seq) => {
         currentSequence = seq;
         window.__montageSequence = seq;
+        if (player) player.load(seq, filesByPath);
         updateTimeUi();
     };
 
@@ -195,6 +226,15 @@ async function boot() {
         const saved = readSavedPrefs();
         if (saved) await engine.call('setPreferences', saved);
 
+        player = new Player(previewCanvas, {
+            engine,
+            onTime: (t) => {
+                playheadSeconds = t;
+                updateTimeUi();
+            },
+        });
+        window.__montagePlayer = player;
+
         storyView = createStoryView(storyEl, {
             engine,
             getPlayheadSeconds: () => playheadSeconds,
@@ -207,8 +247,12 @@ async function boot() {
         ideasView = createIdeasView(ideasEl, {
             engine,
             getAudioItems: () => tiles.filter((t) => t.kind === 'audio' && t.id),
-            onPlay: (_previewSeq, idea) => {
-                status.textContent = `Preview ready: ${idea.title || idea.recipe}`;
+            onPlay: (previewSeq, idea) => {
+                player.load(previewSeq, filesByPath);
+                player.seek(0);
+                player.play();
+                updateTimeUi();
+                status.textContent = `Previewing: ${idea.title || idea.recipe}`;
             },
             onSequence: (seq) => storyView.setSequence(seq),
             onPrefsChanged: writeSavedPrefs,
