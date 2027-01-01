@@ -45,4 +45,6 @@ for t in engine_tests ideas_dump; do
         cp "$BUILD_DIR/$t.js" "$BUILD_DIR/$t.wasm" "$OUT_DIR/"
     fi
 done
+rm -rf "$ROOT/web/starter"
+cp -r "$ROOT/src/resources/starter" "$ROOT/web/starter"
 echo "built montage_web into $OUT_DIR"

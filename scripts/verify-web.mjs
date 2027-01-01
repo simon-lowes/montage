@@ -215,6 +215,43 @@ async function main() {
             await page.eval(`document.querySelector('[data-testid="whats-missing-btn"]')?.click()`);
             const missingText = await page.eval(`document.querySelector('[data-testid="whats-missing-dialog"]')?.textContent || ''`);
             assert.match(missingText, /Steady shaky shots/);
+            await page.eval(`document.querySelector('[data-testid="whats-missing-close"]')?.click()`);
+        });
+
+        await check('adds a video, a photo and music', async () => {
+            const fixturesDir = path.join(ROOT, 'web/tests/fixtures');
+            const doc = await page.send('DOM.getDocument');
+            const q = await page.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file-input' });
+            await page.send('DOM.setFileInputFiles', {
+                nodeId: q.nodeId,
+                files: [
+                    path.join(fixturesDir, 'sample.mp4'),
+                    path.join(fixturesDir, 'sample.jpg'),
+                    path.join(fixturesDir, 'song.mp3'),
+                    path.join(fixturesDir, 'broken.mp4'),
+                ],
+            });
+            await page.waitFor(
+                `document.querySelectorAll('[data-testid="media-tile"]').length === 4 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready' || el.dataset.status === 'error')`,
+                45000
+            );
+            const statuses = await page.eval(`Array.from(document.querySelectorAll('[data-testid="media-tile"]')).map(el => ({name: el.dataset.name, status: el.dataset.status, error: el.querySelector('[data-testid="tile-error"]')?.textContent || ''}))`);
+            const byName = Object.fromEntries(statuses.map((s) => [s.name, s]));
+            assert.equal(byName['sample.mp4']?.status, 'ready', JSON.stringify(statuses));
+            assert.equal(byName['sample.jpg']?.status, 'ready', JSON.stringify(statuses));
+            assert.equal(byName['song.mp3']?.status, 'ready', JSON.stringify(statuses));
+            const ideaCount = await page.eval(`document.querySelectorAll('[data-testid="idea-card"]').length`);
+            assert.ok(ideaCount >= 1 && ideaCount <= 3, `expected 1-3 idea cards, got ${ideaCount}`);
+            assert.equal(byName['broken.mp4']?.status, 'error', JSON.stringify(statuses));
+            assert.ok(byName['broken.mp4']?.error.length > 0, 'broken.mp4 should show a plain reason');
+            assert.deepEqual(page.consoleErrors, [], 'console errors after ingest: ' + page.consoleErrors.join('; '));
+            const bytesHeld = await page.eval(`window.__montageEngine.call('bytesHeld')`);
+            assert.ok(bytesHeld < 200 * 1024 * 1024, `bytesHeld=${bytesHeld}`);
+        });
+
+        await check('broken file is named', async () => {
+            const errText = await page.eval(`document.querySelector('[data-name="broken.mp4"] [data-testid="tile-error"]')?.textContent || ''`);
+            assert.match(errText, /can't be read/i);
         });
         page.close();
 
@@ -241,7 +278,7 @@ async function main() {
         });
         noStore.close();
 
-        console.log(`\n${passed}/5 checks passed`);
+        console.log(`\n${passed} checks passed`);
     } finally {
         await browser.close();
         if (srv) srv.server.close();

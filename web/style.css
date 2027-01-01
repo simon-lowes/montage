@@ -243,3 +243,94 @@ button:disabled {
     font-size: 12px;
     color: var(--text-dim);
 }
+
+.tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 8px;
+}
+.media-tile {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.media-tile.is-error {
+    border-color: var(--playhead);
+}
+.media-tile img, .tile-placeholder {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 4px;
+    background: var(--base);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-dim);
+    font-size: 18px;
+}
+.tile-name {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tile-progress {
+    height: 4px;
+    background: var(--base);
+    border-radius: 2px;
+    overflow: hidden;
+}
+.tile-progress span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+.tile-error {
+    font-size: 11px;
+    color: #ff8e8e;
+}
+.tile-add {
+    padding: 3px 6px;
+    font-size: 11px;
+}
+.sample-music-btn {
+    margin-top: 8px;
+    font-size: 12px;
+}
+.idea-card {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.idea-card h3 {
+    margin: 0;
+    font-size: 14px;
+}
+.idea-why {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-dim);
+}
+.idea-meta {
+    font-size: 11px;
+    color: var(--text-dim);
+}
+.idea-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.media-panel.drag-over {
+    border-color: var(--accent);
+    background: #232a36;
+}
