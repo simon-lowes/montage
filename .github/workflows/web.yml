@@ -71,7 +71,7 @@ jobs:
         run: node web/engine-build/engine_tests.js
 
       - name: Run web unit and parity tests
-        run: node --test web/tests/
+        run: node --test web/tests/*.test.mjs
 
       - name: Run report relay tests
         run: node --test server/reports/reports.test.mjs
