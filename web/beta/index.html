@@ -4,16 +4,16 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Montage — Simple mode beta preview</title>
-    <link rel="stylesheet" href="../style.css">
+    <link rel="stylesheet" href="/style.css">
 </head>
 <body>
     <header class="banner" data-testid="preview-banner">
         <div class="banner-main">
             <span class="banner-brand">
                 <span class="brand-mark" aria-hidden="true">
-                    <i style="background:#3d8bff"></i>
-                    <i style="background:#8a5cc9"></i>
-                    <i style="background:#3c9a6e"></i>
+                    <i class="mark-blue"></i>
+                    <i class="mark-purple"></i>
+                    <i class="mark-green"></i>
                 </span>
                 Montage
             </span>
@@ -22,6 +22,7 @@
         </div>
         <nav class="banner-links" aria-label="Preview links">
             <span class="status-bar" data-testid="engine-status" role="status" aria-live="polite">Loading…</span>
+            <button type="button" class="link-btn" data-testid="report-open-btn">Tell us what you found</button>
             <button type="button" class="link-btn" data-testid="forget-prefs-btn">Forget my idea preferences</button>
             <a href="https://github.com/simon-lowes/montage/releases/tag/beta" target="_blank" rel="noopener">Desktop beta</a>
             <a href="https://github.com/simon-lowes/montage/blob/main/docs/getting-started.md" target="_blank" rel="noopener">Getting started</a>
@@ -37,10 +38,34 @@
             <li>Saving your project between visits (closing this tab warns you first).</li>
             <li>The desktop app's export quality settings, codecs and colour management.</li>
         </ul>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <div class="dialog-footer-between">
             <a href="https://github.com/simon-lowes/montage/releases/tag/beta" target="_blank" rel="noopener">Download the desktop beta</a>
             <button type="button" data-testid="whats-missing-close">Close</button>
         </div>
+    </dialog>
+
+    <dialog class="report-dialog" data-testid="report-dialog" aria-labelledby="report-title">
+        <h2 id="report-title">Tell us what you found</h2>
+        <form class="report-form">
+            <label>
+                What happened
+                <textarea data-testid="report-happened" rows="4" required placeholder="Describe what happened"></textarea>
+            </label>
+            <label>
+                What you expected
+                <textarea data-testid="report-expected" rows="2" placeholder="Optional"></textarea>
+            </label>
+            <label>
+                Reply email (optional)
+                <input type="email" data-testid="report-reply" placeholder="you@example.com">
+            </label>
+            <div class="dialog-row">
+                <button type="button" data-testid="report-close-btn">Close</button>
+                <button type="submit" class="primary" data-testid="report-send-btn">Send</button>
+            </div>
+            <p class="report-privacy">Only what you type, your browser and OS version, and counts of the file types you added are sent — never file names, frames, or sound.</p>
+            <p class="empty-hint" data-testid="report-status" role="status" aria-live="polite"></p>
+        </form>
     </dialog>
 
     <section class="unsupported" data-testid="unsupported" hidden>
@@ -86,7 +111,7 @@
         <section class="panel story-panel" aria-label="Story row">
             <div class="panel-head">
                 <span>Story row</span>
-                <div style="display:flex; gap:6px;">
+                <div class="toolbar-group">
                     <button type="button" id="split-btn" aria-label="Split at playhead" disabled>Split</button>
                     <button type="button" id="undo-btn" aria-label="Undo" disabled>Undo</button>
                     <button type="button" id="redo-btn" aria-label="Redo" disabled>Redo</button>
@@ -98,6 +123,6 @@
         </section>
     </main>
 
-    <script type="module" src="../app.js"></script>
+    <script type="module" src="/app.js"></script>
 </body>
 </html>

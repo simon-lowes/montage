@@ -3,6 +3,7 @@ import { exportVideo, triggerDownload } from './export/export.js';
 import { ingestFiles } from './media/analyse.js';
 import { createIdeasView } from './ui/ideas.js';
 import { Player } from './ui/player.js';
+import { initReportForm } from './ui/report.js';
 import { createStoryView } from './ui/story.js';
 import { renderTiles } from './ui/tiles.js';
 
@@ -302,7 +303,7 @@ async function boot() {
             dlg.className = 'export-dialog';
             dlg.innerHTML = `
                 <h2>Export video</h2>
-                <label style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <label class="export-shape-row">
                     Shape
                     <select id="exp-shape">
                         <option value="wide">Widescreen (1920×1080)</option>
@@ -311,7 +312,7 @@ async function boot() {
                     </select>
                 </label>
                 <progress id="exp-prog" max="1" value="0" hidden></progress>
-                <p id="exp-status" class="empty-hint" style="margin:6px 0;"></p>
+                <p id="exp-status" class="empty-hint export-status-text"></p>
                 <div class="dialog-row">
                     <button type="button" id="exp-cancel">Cancel</button>
                     <button type="button" class="primary" id="exp-go">Export</button>
@@ -373,6 +374,7 @@ async function boot() {
             await refreshIdeas();
             status.textContent = 'Idea preferences cleared';
         });
+        initReportForm(() => tiles);
     } catch (err) {
         status.textContent = 'Engine failed to start';
         console.error(err);

@@ -631,6 +631,73 @@ async function main() {
         });
         expPage.close();
 
+        // Dedicated page for Task 14 tester report check on /beta/
+        const repPage = await openPage(browser.cdpPort, { width: 1280, height: 800 });
+        const intercepted = [];
+        await repPage.send('Fetch.enable', {
+            patterns: [{ urlPattern: 'https://reports.montage.simonlowes.cloud/*', requestStage: 'Request' }],
+        });
+        const onFetch = (ev) => {
+            const msg = JSON.parse(ev.data);
+            if (msg.method === 'Fetch.requestPaused') {
+                const req = msg.params.request;
+                intercepted.push({ url: req.url, method: req.method, postData: req.postData || '' });
+                repPage.send('Fetch.fulfillRequest', {
+                    requestId: msg.params.requestId,
+                    responseCode: 200,
+                    responseHeaders: [
+                        { name: 'content-type', value: 'application/json' },
+                        { name: 'access-control-allow-origin', value: '*' },
+                        { name: 'access-control-allow-headers', value: 'Content-Type' },
+                        { name: 'access-control-allow-methods', value: 'POST, OPTIONS' },
+                    ],
+                    body: Buffer.from('{"ok":true}').toString('base64'),
+                }).catch(() => {});
+            }
+        };
+        repPage.ws.addEventListener('message', onFetch);
+        try {
+            await repPage.send('Page.navigate', { url: baseUrl + '/beta/' });
+            await repPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+            const fixturesDirRep = path.join(ROOT, 'web/tests/fixtures');
+            const repDoc = await repPage.send('DOM.getDocument');
+            const repQ = await repPage.send('DOM.querySelector', { nodeId: repDoc.root.nodeId, selector: '#file-input' });
+            await repPage.send('DOM.setFileInputFiles', {
+                nodeId: repQ.nodeId,
+                files: [
+                    path.join(fixturesDirRep, 'sample.mp4'),
+                    path.join(fixturesDirRep, 'sample.jpg'),
+                    path.join(fixturesDirRep, 'song.mp3'),
+                    path.join(fixturesDirRep, 'broken.mp4'),
+                ],
+            });
+            await repPage.waitFor(
+                `document.querySelectorAll('[data-testid="media-tile"]').length === 4 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready' || el.dataset.status === 'error')`,
+                45000
+            );
+            await check('report form sends only counts', async () => {
+                const hasBtn = await repPage.eval(`Boolean(document.querySelector('[data-testid="report-open-btn"]'))`);
+                assert.equal(hasBtn, true, 'beta page must show Tell us what you found button');
+                await repPage.eval(`document.querySelector('[data-testid="report-open-btn"]').click()`);
+                await repPage.eval(`document.querySelector('[data-testid="report-happened"]').value = 'The preview froze once'`);
+                await repPage.eval(`document.querySelector('[data-testid="report-expected"]').value = 'Should keep playing'`);
+                await repPage.eval(`document.querySelector('[data-testid="report-send-btn"]').click()`);
+                await repPage.waitFor(`document.querySelector('[data-testid="report-status"]')?.textContent?.includes('Sent')`, 5000);
+                const post = intercepted.find((r) => r.method === 'POST');
+                assert.ok(post, 'expected POST to reports endpoint');
+                const body = JSON.parse(post.postData);
+                assert.equal(body.kind, 'bug');
+                assert.equal(body.source, 'web');
+                assert.ok(body.details.startsWith('MONTAGE web'), `details must start with MONTAGE web: ${body.details}`);
+                for (const name of ['sample.mp4', 'sample.jpg', 'song.mp3', 'broken.mp4']) {
+                    assert.ok(!post.postData.includes(name), `report body leaked filename ${name}`);
+                }
+            });
+        } finally {
+            repPage.ws.removeEventListener('message', onFetch);
+            repPage.close();
+        }
+
         // 4: narrow viewport
         const narrow = await openPage(browser.cdpPort, { width: 600, height: 800 });
         await narrow.send('Page.navigate', { url: baseUrl + '/' });
