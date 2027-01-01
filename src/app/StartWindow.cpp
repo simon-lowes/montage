@@ -6,9 +6,11 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
 #include <QTextDocument>
 #include <QVBoxLayout>
@@ -16,6 +18,7 @@
 #include "Language.h"
 #include "Settings.h"
 #include "TemplatesDialog.h"
+#include "Theme.h"
 #include "core/Folders.h"
 #include "core/Preferences.h"
 #include "media/ModelFiles.h"
@@ -29,6 +32,45 @@ QString folderFor(const QString& key) {
     if (key == QLatin1String("cache/folder")) return cacheFolder();
     return QString::fromStdString(modelsDirectory());
 }
+
+// Painted Montage mark (video, title and audio clips under a playhead), sharp at any DPI and theme.
+class BrandMarkWidget final : public QWidget {
+public:
+    explicit BrandMarkWidget(QWidget* parent = nullptr) : QWidget(parent) {
+        const int sz = qRound(30 * theme::textScale());
+        setFixedSize(sz, sz);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal s = qreal(std::min(width(), height()));
+        const QRectF plate(1, 1, s - 2, s - 2);
+        p.setPen(QPen(theme::kBorder, 1));
+        p.setBrush(theme::kPanelAlt);
+        p.drawRoundedRect(plate, s * 0.22, s * 0.22);
+
+        const qreal pad = s * 0.20;
+        const qreal barW = s - pad * 2;
+        const qreal barH = s * 0.14;
+        const qreal gap = s * 0.08;
+        const qreal y0 = s * 0.21;
+        p.setPen(Qt::NoPen);
+        p.setBrush(theme::kVideoClip);
+        p.drawRoundedRect(QRectF(pad, y0, barW * 0.56, barH), 2, 2);
+        p.drawRoundedRect(QRectF(pad + barW * 0.62, y0, barW * 0.38, barH), 2, 2);
+        p.setBrush(theme::kGeneratorClip);
+        p.drawRoundedRect(QRectF(pad + barW * 0.18, y0 + barH + gap, barW * 0.64, barH), 2, 2);
+        p.setBrush(theme::kAudioClip);
+        p.drawRoundedRect(QRectF(pad, y0 + (barH + gap) * 2, barW, barH), 2, 2);
+
+        p.setPen(QPen(theme::kPlayhead, std::max(1.5, s * 0.06), Qt::SolidLine, Qt::RoundCap));
+        const qreal px = s * 0.52;
+        p.drawLine(QPointF(px, s * 0.15), QPointF(px, s * 0.85));
+    }
+};
 
 }  // namespace
 
@@ -47,6 +89,22 @@ StartWindow::StartWindow(QWidget* parent) : QDialog(parent) {
     setObjectName(QStringLiteral("startWindow"));
     setWindowTitle(tr("Welcome to Montage"));
     auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(20, 18, 20, 18);
+    v->setSpacing(14);
+
+    auto* header = new QHBoxLayout;
+    header->setSpacing(10);
+    header->addWidget(new BrandMarkWidget(this));
+    auto* brandTitle = new QLabel(tr("Welcome to Montage"), this);
+    brandTitle->setObjectName(QStringLiteral("startTitle"));
+    QFont hero = brandTitle->font();
+    hero.setBold(true);
+    hero.setPointSizeF(hero.pointSizeF() * 1.35);
+    brandTitle->setFont(hero);
+    header->addWidget(brandTitle);
+    header->addStretch(1);
+    v->addLayout(header);
+
     // The place held for how the editor wants to start (filled by a later version; nothing in it yet).
     startChoice_ = new QWidget(this);
     startChoice_->setObjectName(QStringLiteral("startChoice"));
@@ -59,7 +117,9 @@ StartWindow::StartWindow(QWidget* parent) : QDialog(parent) {
         firstRun_ = new QWidget(this);
         firstRun_->setObjectName(QStringLiteral("firstRun"));
         auto* f = new QGridLayout(firstRun_);
-        f->setContentsMargins(0, 0, 0, 0);
+        f->setContentsMargins(14, 12, 14, 12);
+        f->setHorizontalSpacing(12);
+        f->setVerticalSpacing(8);
         auto* title = new QLabel(tr("Before you start"), firstRun_);
         QFont heading = title->font();
         heading.setBold(true);
