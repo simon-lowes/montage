@@ -47,9 +47,11 @@ Dokploy.
   and insists on `TOYS ` setup lines, so it is copied and adapted rather than widened. Same Resend settings.
 - The size budget is set from the first optimised build (Task 13): measured gzip size + 15 %, rounded up to 0.5 MB.
 
-## Spec deviation for the owner to confirm
+## Owner's rulings after the plan (31 Dec 2026)
 
-- **Steady shaky shots is left out of the first version.** Its stabiliser (`analyzeClipStabilization` →
+- **Steady shaky shots is left out of the first version (confirmed).** The page must make clear it is a rudimentary
+  version (Task 8's banner and "What's missing" list).
+- **Steady shaky shots, the reason:** Its stabiliser (`analyzeClipStabilization` →
   `media/Tracking` → `analyzeCameraMotion`) reads every frame at tracking size. Serving that from the browser means
   holding hundreds of MB of frames or pausing WebAssembly for async decoding, so it is removed from the web
   generator's recipe list (the anti-goal rule). The other three footage-reading polish recipes run.
@@ -395,15 +397,18 @@ size_t bytesHeld();
   means nothing persists.
 - Layout and words as the desktop's Simple mode (`src/app/SimpleMode.h`, `docs/getting-started.md`,
   `docs/manual/pictures/simple.jpg`): media tiles with "Add photos, videos and music", player, story row, three Ideas
-  cards, the Export button. Dark theme colours copied from the desktop style sheet. The banner: "A preview of
-  Montage's Simple mode. Your files stay on your computer." linking to the `beta` release and the getting-started
-  guide.
+  cards, the Export button. Dark theme colours copied from the desktop style sheet. The banner, always visible:
+  "A rudimentary preview of Montage's Simple mode. Your files stay on your computer." with a "What's missing" link
+  opening a short list (Full mode; the AI models and the ideas that need them: the story from what is said, themes,
+  vertical shorts, Trim pauses; Steady shaky shots; saving between visits; the desktop's export settings), and links
+  to the `beta` release and the getting-started guide.
 - Under 900 px wide, or without `VideoEncoder`/`VideoDecoder`/`AudioDecoder` or `WebAssembly`, the page shows one
   message saying which browsers work and links to the downloads instead of the editor.
 
 - [ ] **Step 1: Write the failing checks** in `verify-web.mjs` (serves `web/` with a small static server, opens
   headless Chromium): `page loads with no console errors`; `engine answers` (`Engine.start()` then
-  `call("sequence")` has `rows.story` empty); `small window shows the message` (viewport 600 px);
+  `call("sequence")` has `rows.story` empty); `banner says rudimentary` (the banner text contains "rudimentary
+  preview" and the "What's missing" list names "Steady shaky shots"); `small window shows the message` (viewport 600 px);
   `blocked storage still works` (page opened with `localStorage` throwing: no uncaught error).
 - [ ] **Step 2: Run** `node scripts/verify-web.mjs`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Every control is a `<button>` or has a role and an accessible name.

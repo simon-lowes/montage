@@ -169,8 +169,11 @@ it with the item as `StoredAnalysis`:
   preview player: dropping frames is acceptable, drifting out of sync with the sound is not.
 - Keyboard: Space play/pause, Left/Right through the ideas already shown (as on the desktop), Delete, S to split,
   Ctrl/Cmd+Z undo.
-- A short banner says what it is: "A preview of Montage's Simple mode. Your files stay on your computer." It links
-  to the desktop downloads (the `beta` release) and to the getting-started guide.
+- A short banner says what it is, plainly as a rudimentary version: "A rudimentary preview of Montage's Simple
+  mode. Your files stay on your computer." A "What's missing" link beside it lists what the desktop app has and this
+  page does not (Full mode, the AI models and the ideas that need them, Steady shaky shots, saving between visits,
+  the desktop's export settings). It links to the desktop downloads (the `beta` release) and to the getting-started
+  guide.
 - A "Tell us what you found" form, the same way Toys does it: a short form on the page (what happened, what was
   expected, an optional reply address) posts to a small report relay deployed on Dokploy, which emails the owner
   through Resend. The relay reuses the existing `REPORT_TO`, `REPORT_FROM` and `RESEND_API_KEY` settings, accepts
@@ -225,6 +228,8 @@ is named on its tile with a plain reason.
 - Files stay on the tester's computer; hosted like Toys on Dokploy with an unlisted beta page; the page links to the
   desktop download (proposed, not objected to).
 - The desktop builds stay unsigned for now; the web preview does not change that.
+- Steady shaky shots is left out of the first version (it reads every frame); the page says it is a rudimentary
+  preview and lists what is missing (owner's call, 31 Dec 2026).
 - Tester feedback goes through a Toys-style report form and relay that emails the owner (owner's pick, over a GitHub
   issue template or a plain email link).
 
