@@ -17,6 +17,7 @@ add_library(montage_web_core STATIC
   WebMedia.cpp
   Resample.cpp
   WebMediaReader.cpp
+  Session.cpp
 )
 target_include_directories(montage_web_core PUBLIC
   "${MONTAGE_ROOT}/src"
@@ -38,7 +39,7 @@ set(MONTAGE_WEB_QT_LINK_FLAGS
   --bind
 )
 
-add_executable(montage_web Module.cpp)
+add_executable(montage_web Bindings.cpp)
 target_link_libraries(montage_web PRIVATE montage_web_core)
 target_compile_options(montage_web PRIVATE $<$<CONFIG:Release>:-Oz>)
 target_link_options(montage_web PRIVATE

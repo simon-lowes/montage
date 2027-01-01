@@ -553,6 +553,11 @@ Pool& pool() {
 
 void parallelRows(int height, const std::function<void(int, int)>& fn) {
     if (height <= 0) return;
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    clearWideRegisters();
+    fn(0, height);
+    return;
+#endif
     Pool& p = pool();
     // More bands than workers, each taken as a worker comes free: decoders, encoders and other programs hold some of
     // the cores for a while, and a picture is only as quick as its last band.

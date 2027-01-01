@@ -46,4 +46,6 @@ set(MONTAGE_WEB_ENGINE_SOURCES
   core/ProjectState.cpp
   core/StarterPack.cpp
   core/Surround.cpp
+  core/WorkCount.cpp
+  render/Titles.cpp
 )
