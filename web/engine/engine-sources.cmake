@@ -1,0 +1,49 @@
+# Montage source files compiled into the WebAssembly engine (montage_web_core).
+# Relative to ${MONTAGE_ROOT}/src. media/MediaReader.cpp is intentionally excluded
+# (replaced by web/engine/WebMediaReader.cpp in Task 5, temporary stubs in Task 4).
+set(MONTAGE_WEB_ENGINE_SOURCES
+  core/IdeaGenerator.cpp
+  core/Recipe.cpp
+  render/CutRecipes.cpp
+  render/PolishRecipes.cpp
+  core/ProposedEdit.cpp
+  core/StoredAnalysis.cpp
+  render/Highlights.cpp
+  render/Liveliness.cpp
+  render/Shorts.cpp
+  core/Model.cpp
+  core/Transcript.cpp
+  core/VisualIndex.cpp
+  render/ClipAnalysis.cpp
+  render/MusicEdit.cpp
+  render/AutoMix.cpp
+  media/Tracking.cpp
+  core/Captions.cpp
+  media/AutoDuck.cpp
+  core/EditOps.cpp
+  core/TextStats.cpp
+  core/TranscriptEdit.cpp
+  media/Reframe.cpp
+  core/Effects.cpp
+  media/Image.cpp
+  media/LoudnessMeter.cpp
+  media/SceneCuts.cpp
+  render/Expressions.cpp
+  render/FollowFocus.cpp
+  media/MediaPool.cpp
+  render/Compositor.cpp
+  core/ProjectIO.cpp
+  render/ColorSpace.cpp
+  core/CompositeGraph.cpp
+  media/Beats.cpp
+  core/TrackGroups.cpp
+  core/AudioChannels.cpp
+  core/GradeGraph.cpp
+  core/Adr.cpp
+  core/ClipAnimation.cpp
+  core/SimpleStory.cpp
+  core/History.cpp
+  core/ProjectState.cpp
+  core/StarterPack.cpp
+  core/Surround.cpp
+)
