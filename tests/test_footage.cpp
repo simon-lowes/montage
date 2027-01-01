@@ -40,6 +40,7 @@
 #include "core/ProjectMerge.h"
 #include "core/VersionCompare.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
 #include "media/FrameTiming.h"
 #include "media/HwAccel.h"
 #include "media/ImageSequence.h"
@@ -2398,6 +2399,33 @@ private slots:
         const int64_t then = dec.picturesPassedOver();
         for (double t : {1.5, 7.5, 5.5, 3.5}) QVERIFY(dec.frameAt(t));
         QCOMPARE(dec.picturesPassedOver(), then);
+    }
+
+    void readerPicturesMatchDecoder() {
+        Spec s;
+        s.path = path("reader-seam.mp4");
+        s.times = steady(50, {25, 1});
+        s.sound.clear();
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+
+        VideoDecoder dec;
+        QVERIFY2(dec.open(s.path, &err), err.c_str());
+        std::unique_ptr<reading::Pictures> pic = reading::openPictures(s.path, &err);
+        QVERIFY2(pic != nullptr, err.c_str());
+        QCOMPARE(pic->duration(), dec.duration());
+        QCOMPARE(pic->fps(), dec.fps());
+        QCOMPARE(pic->still(), dec.isStill());
+        QCOMPARE(pic->displayWidth(), dec.displayWidth());
+        QCOMPARE(pic->displayHeight(), dec.displayHeight());
+        for (double t : {0.02, 0.5, 1.98}) {
+            const Frame16Ptr a = dec.frameAt(t, 64, 36);
+            const Frame16Ptr b = pic->frameAt(t, 64, 36);
+            QVERIFY(a && b);
+            QCOMPARE(b->width, a->width);
+            QCOMPARE(b->height, a->height);
+            QCOMPARE(b->px, a->px);
+        }
     }
 };
 

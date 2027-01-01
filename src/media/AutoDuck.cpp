@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Decoder.h"
+#include "MediaReader.h"
 #include "core/AudioDescription.h"
 #include "MediaPool.h"
 
@@ -126,7 +127,7 @@ Spans dialogueSpans(const Project& p, const Sequence& s, const std::vector<int>&
                     return {};
                 }
                 std::string err;
-                const AudioBufferPtr buf = decodeAudio(m->path, kRate, &err, cancel, c.channels);
+                const AudioBufferPtr buf = reading::sound(m->path, kRate, &err, cancel, c.channels);
                 if (cancel && cancel->load()) {
                     if (error) *error = "Cancelled";
                     return {};

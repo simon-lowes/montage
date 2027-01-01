@@ -159,6 +159,8 @@ add_library(montage_engine STATIC
   media/MediaPool.h media/MediaPool.cpp
   media/Relink.h media/Relink.cpp
   media/Analysis.h media/Analysis.cpp
+  media/MediaReader.h media/MediaReader.cpp
+  media/SceneCuts.h media/SceneCuts.cpp
   media/Proxy.h media/Proxy.cpp
   media/Inference.h media/Inference.cpp
   media/ModelRest.h media/ModelRest.cpp

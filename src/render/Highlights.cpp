@@ -7,6 +7,7 @@
 #include "core/Transcript.h"
 #include "core/VisualIndex.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
 
 namespace montage {
 
@@ -29,7 +30,7 @@ std::vector<double> highlightSoundScores(const std::string& path, size_t windows
     std::vector<size_t> count(windows, 0);
     size_t at = 0;  // frames so far
     bool any = false;
-    const bool read = decodeAudioStereoBlocks(path, kRate, kRate, [&](const std::vector<float>& s) {
+    const bool read = reading::soundStereoBlocks(path, kRate, kRate, [&](const std::vector<float>& s) {
         any = true;
         const size_t frames = s.size() / 2;
         for (size_t i = 0; i < frames; ++i, ++at) {
@@ -57,16 +58,16 @@ std::vector<double> highlightSoundScores(const std::string& path, size_t windows
 std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel, bool* ok) {
     std::vector<double> out(windows, 0.0);
     if (ok) *ok = false;
-    VideoDecoder dec;
-    if (!dec.open(path)) return out;
+    std::unique_ptr<reading::Pictures> pic = reading::openPictures(path);
+    if (!pic) return out;
     std::vector<float> prev;
     std::vector<double> diff(windows * 2, 0.0);
     size_t pictures = 0;
     for (size_t k = 0; k < windows * 2; ++k) {
         if ((k & 15) == 0 && cancelled(cancel)) return out;
         const double t = (double(k) + 0.5) * kStep / 2;
-        if (t >= dec.duration()) break;
-        Frame16Ptr f = dec.frameAt(t, 64, 36);
+        if (t >= pic->duration()) break;
+        Frame16Ptr f = pic->frameAt(t, 64, 36);
         if (!f) continue;
         ++pictures;
         const Image img = toImage(*f);

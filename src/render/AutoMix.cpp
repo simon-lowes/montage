@@ -9,6 +9,7 @@
 #include "core/EditOps.h"
 #include "media/AutoDuck.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
 #include "media/MediaPool.h"
 #include "media/Loudness.h"
 
@@ -243,7 +244,7 @@ std::vector<ClipMix> planMix(const Project& p, const Sequence& s, const MixOptio
         if (!m || !m->hasAudio || m->path.empty()) continue;
         AudioBufferPtr& buf = decoded[audioKey(m->path, c.channels)];
         std::string err;
-        if (!buf) buf = decodeAudio(m->path, kMixRate, &err, cancel, c.channels);
+        if (!buf) buf = reading::sound(m->path, kMixRate, &err, cancel, c.channels);
         if (!buf) {
             if (error && error->empty()) *error = err;
             continue;

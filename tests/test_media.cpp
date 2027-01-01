@@ -127,6 +127,7 @@
 #endif
 #include "media/Mlv.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
 #include "media/HwAccel.h"
 #include "media/Loudness.h"
 #include "media/StereoAnalysis.h"
@@ -5272,6 +5273,33 @@ private slots:
         const double weights[2] = {1.0, 1.0};
         const LoudnessResult i = measureLoudness(buf.samples.data(), buf.frames(), 2, weights, buf.sampleRate);
         QVERIFY2(i.valid && qAbs(i.integrated - (-20.0)) < 0.1, qPrintable(QString::number(i.integrated)));
+    }
+
+    void readerSoundMatchesDecoder() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string wav = dir.filePath("seam.wav").toStdString();
+        writeWav(wav, 48000, 1.0, 0.5f, -0.25f);
+
+        std::string errA, errB;
+        const AudioBufferPtr a = decodeAudio(wav, 16000, &errA);
+        const AudioBufferPtr b = reading::sound(wav, 16000, &errB);
+        QVERIFY2(a && b, (errA + " / " + errB).c_str());
+        QCOMPARE(b->sampleRate, a->sampleRate);
+        QCOMPARE(b->channels, a->channels);
+        QCOMPARE(b->samples, a->samples);
+
+        std::vector<std::vector<float>> blocksA, blocksB;
+        const bool okA = decodeAudioStereoBlocks(wav, 16000, 16000, [&](const std::vector<float>& s) {
+            blocksA.push_back(s);
+            return true;
+        }, &errA);
+        const bool okB = reading::soundStereoBlocks(wav, 16000, 16000, [&](const std::vector<float>& s) {
+            blocksB.push_back(s);
+            return true;
+        }, &errB);
+        QVERIFY(okA && okB);
+        QCOMPARE(blocksB, blocksA);
     }
 
     void builtInAudioEffects() {

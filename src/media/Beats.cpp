@@ -9,6 +9,7 @@
 #include <numeric>
 
 #include "Decoder.h"
+#include "MediaReader.h"
 
 namespace montage {
 
@@ -380,7 +381,7 @@ Analysis analyseMusic(const std::vector<float>& mono, int rate, const std::atomi
 }  // namespace
 
 bool decodeMono(const std::string& path, int rate, std::vector<float>& out, const std::atomic<bool>* cancel, std::string* error) {
-    AudioBufferPtr buf = decodeAudio(path, rate, error, cancel);
+    AudioBufferPtr buf = reading::sound(path, rate, error, cancel);
     if (!buf) return false;
     out.resize(size_t(buf->frames()));
     for (int64_t i = 0; i < buf->frames(); ++i) out[size_t(i)] = 0.5f * (buf->samples[size_t(i) * 2] + buf->samples[size_t(i) * 2 + 1]);
