@@ -183,6 +183,8 @@ async function openPage(cdpPort, { width = 1280, height = 800, blockStorage = fa
 async function main() {
     const urlFlagIdx = process.argv.indexOf('--url');
     const externalUrl = urlFlagIdx >= 0 ? process.argv[urlFlagIdx + 1] : null;
+    const betaFlagIdx = process.argv.indexOf('--beta-path');
+    const betaPath = (betaFlagIdx >= 0 ? process.argv[betaFlagIdx + 1] : '/beta').replace(/\/+$/, '');
     const srv = externalUrl ? null : await startServer();
     const baseUrl = externalUrl || srv.url;
     const browser = await launchBrowser();
@@ -657,7 +659,7 @@ async function main() {
         };
         repPage.ws.addEventListener('message', onFetch);
         try {
-            await repPage.send('Page.navigate', { url: baseUrl + '/beta/' });
+            await repPage.send('Page.navigate', { url: `${baseUrl}${betaPath}/` });
             await repPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
             const fixturesDirRep = path.join(ROOT, 'web/tests/fixtures');
             const repDoc = await repPage.send('DOM.getDocument');

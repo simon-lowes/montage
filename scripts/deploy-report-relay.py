@@ -10,12 +10,14 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
+from typing import Any
 
 DOKPLOY_BASE_URL = "https://panel.simonlowes.cloud/api"
 SOURCE_RELAY_APP_ID = "70_o4GA9GqineZalEXk8Z"
@@ -26,6 +28,7 @@ RELAY_PORT = 8080
 BUNDLE_FILES = ("Dockerfile", "relay.mjs", "reports.mjs")
 SOURCE_ENV_KEYS = ("REPORT_TO", "RESEND_API_KEY", "REPORT_FROM")
 TARGET_ENV_KEYS = ("PORT", "ALLOWED_ORIGIN", "REPORT_TO", "REPORT_FROM", "RESEND_API_KEY")
+TERMINAL_FAILURE_STATUSES = frozenset({"error", "failed", "cancelled"})
 
 _EMAIL_RE = re.compile(r"^[^\s<>@,;:()\[\]\\\"\x00-\x1f\x7f]+@[^\s<>@,;:()\[\]\\\"\x00-\x1f\x7f]+\.[A-Za-z]{2,}$")
 
@@ -100,10 +103,22 @@ def build_drop_zip(reports_dir: Path) -> bytes:
 
 
 def api_key_from_env() -> str:
-    return (os.environ.get("DOKPLOY_API_KEY") or os.environ.get("DOKPLOY_X_API_KEY") or "").strip()
+    return (
+        os.environ.get("DOKPLOY_X_API_KEY_TOYS")
+        or os.environ.get("DOKPLOY_X_API_KEY")
+        or os.environ.get("DOKPLOY_API_KEY")
+        or ""
+    ).strip()
 
 
-def dokploy_request(method: str, endpoint: str, key: str, params: dict | None = None, body: bytes | None = None, content_type: str = "application/json") -> dict | list:
+def dokploy_request(
+    method: str,
+    endpoint: str,
+    key: str,
+    params: dict[str, Any] | None = None,
+    body: bytes | None = None,
+    content_type: str = "application/json",
+) -> Any:
     url = f"{DOKPLOY_BASE_URL}/{endpoint}"
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -122,12 +137,52 @@ def dokploy_request(method: str, endpoint: str, key: str, params: dict | None = 
 def build_multipart(app_id: str, zip_bytes: bytes) -> tuple[bytes, str]:
     boundary = f"----montage-{uuid.uuid4().hex}"
     parts = [
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"applicationId\"\r\n\r\n{app_id}\r\n".encode(),
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"zip\"; filename=\"montage-reports.zip\"\r\nContent-Type: application/zip\r\n\r\n".encode(),
+        f'--{boundary}\r\nContent-Disposition: form-data; name="applicationId"\r\n\r\n{app_id}\r\n'.encode(),
+        f'--{boundary}\r\nContent-Disposition: form-data; name="zip"; filename="montage-reports.zip"\r\nContent-Type: application/zip\r\n\r\n'.encode(),
         zip_bytes,
         f"\r\n--{boundary}--\r\n".encode(),
     ]
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def ensure_domain(key: str, app_id: str, host: str, path: str, port: int) -> str:
+    app = dokploy_request("GET", "application.one", key, {"applicationId": app_id})
+    for dom in (app or {}).get("domains") or []:
+        if dom.get("host") == host and dom.get("path") == path:
+            return "existing"
+    dokploy_request(
+        "POST",
+        "domain.create",
+        key,
+        body=json.dumps({
+            "applicationId": app_id,
+            "host": host,
+            "path": path,
+            "port": port,
+            "https": True,
+            "certificateType": "letsencrypt",
+            "stripPath": False,
+            "internalPath": "/",
+        }).encode(),
+    )
+    return "created"
+
+
+def wait_for_deployment(key: str, app_id: str, known_ids: set[str], timeout: float = 300.0, interval: float = 3.0) -> str:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        deps = dokploy_request("GET", "deployment.all", key, {"applicationId": app_id})
+        if isinstance(deps, list):
+            fresh = [d for d in deps if isinstance(d, dict) and d.get("deploymentId") not in known_ids]
+            if fresh:
+                latest = sorted(fresh, key=lambda d: str(d.get("createdAt") or ""), reverse=True)[0]
+                status = str(latest.get("status") or "").strip().lower()
+                if status == "done":
+                    return str(latest.get("deploymentId"))
+                if status in TERMINAL_FAILURE_STATUSES:
+                    raise DeployError(f"deployment {latest.get('deploymentId')} ended with status={status}")
+        time.sleep(interval)
+    raise DeployError(f"timed out waiting for deployment of {app_id}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,12 +198,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         sample = extract_relay_env("REPORT_TO=placeholder@example.invalid\nRESEND_API_KEY=placeholder\nREPORT_FROM=Toys reports <noreply@example.com>")
         assert sample["REPORT_FROM"] == "Montage reports <noreply@example.com>"
-        print(f"Dry-run OK: app={RELAY_APP_NAME} host=https://{RELAY_HOST}/v1/report origin={RELAY_ALLOWED_ORIGIN} bundle_bytes={len(zip_bytes)}")
+        print(f"Dry-run OK: app={RELAY_APP_NAME} host=https://{RELAY_HOST}/ origin={RELAY_ALLOWED_ORIGIN} bundle_bytes={len(zip_bytes)}")
         return 0
 
     key = api_key_from_env()
     if not key:
-        raise DeployError("missing DOKPLOY_API_KEY (or DOKPLOY_X_API_KEY)")
+        raise DeployError("missing DOKPLOY_X_API_KEY_TOYS (or DOKPLOY_X_API_KEY / DOKPLOY_API_KEY)")
     if not args.project_id or not args.environment_id:
         raise DeployError("live mode requires --project-id and --environment-id")
 
@@ -170,15 +225,18 @@ def main(argv: list[str] | None = None) -> int:
         raise DeployError("failed to resolve montage-reports applicationId")
 
     dokploy_request("POST", "application.saveEnvironment", key, body=json.dumps({
-        "applicationId": app_id, "env": env_block, "createEnvFile": False,
+        "applicationId": app_id, "env": env_block, "buildArgs": "", "buildSecrets": "", "createEnvFile": False,
     }).encode())
-    dokploy_request("POST", "domain.create", key, body=json.dumps({
-        "applicationId": app_id, "host": RELAY_HOST, "path": "/v1/report", "port": RELAY_PORT,
-        "https": True, "certificateType": "letsencrypt", "stripPath": False, "internalPath": "/",
-    }).encode())
+    dom_state = ensure_domain(key, app_id, RELAY_HOST, "/", RELAY_PORT)
+    known = {
+        str(d.get("deploymentId"))
+        for d in (dokploy_request("GET", "deployment.all", key, {"applicationId": app_id}) or [])
+        if isinstance(d, dict) and d.get("deploymentId")
+    }
     mp_body, mp_type = build_multipart(app_id, zip_bytes)
     dokploy_request("POST", "application.dropDeployment", key, body=mp_body, content_type=mp_type)
-    print(f"Deployed {RELAY_APP_NAME} ({app_id}) -> https://{RELAY_HOST}/v1/report")
+    dep_id = wait_for_deployment(key, app_id, known)
+    print(f"Deployed {RELAY_APP_NAME} ({app_id}, domain={dom_state}, deployment={dep_id}) -> https://{RELAY_HOST}/v1/report")
     return 0
 
 
