@@ -54,6 +54,7 @@ export function renderTiles(container, tiles, { onAddToStory, onAddSampleMusic }
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'tile-add';
+                btn.dataset.testid = 'tile-add';
                 btn.textContent = t.kind === 'audio' ? 'Use music' : 'Add';
                 btn.setAttribute('aria-label', `Add ${t.name} to story`);
                 btn.addEventListener('click', () => onAddToStory(t));

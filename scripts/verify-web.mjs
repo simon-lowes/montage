@@ -253,7 +253,141 @@ async function main() {
             const errText = await page.eval(`document.querySelector('[data-name="broken.mp4"] [data-testid="tile-error"]')?.textContent || ''`);
             assert.match(errText, /can't be read/i);
         });
+
+        await check('not this with a reason brings a new idea and it is remembered after reload', async () => {
+            const firstKey = await page.eval(`document.querySelector('[data-testid="idea-card"]')?.dataset.key || ''`);
+            assert.ok(firstKey.length > 0, 'first idea card should have data-key');
+            const prevKeys = await page.eval(`Array.from(document.querySelectorAll('[data-testid="idea-card"]')).map(el => el.dataset.key)`);
+            await page.eval(`document.querySelector('[data-testid="idea-card"] [data-testid="idea-not-this"]').click()`);
+            await page.eval(`document.querySelector('[data-testid="idea-card"] input[name="reason"][value="1"]').click()`);
+            await page.eval(`document.querySelector('[data-testid="idea-card"] [data-testid="idea-dismiss-confirm"]').click()`);
+            await page.waitFor(`!Array.from(document.querySelectorAll('[data-testid="idea-card"]')).some(el => el.dataset.key === ${JSON.stringify(firstKey)})`, 10000);
+            const savedRaw = await page.eval(`localStorage.getItem('montage.ideas') || ''`);
+            assert.ok(savedRaw.includes(firstKey), `expected dismissed key ${firstKey} in localStorage`);
+            const afterKeys = await page.eval(`Array.from(document.querySelectorAll('[data-testid="idea-card"]')).map(el => el.dataset.key)`);
+            assert.ok(!afterKeys.includes(firstKey), 'dismissed key must be removed from screen');
+            const hadReplacement = afterKeys.some((k) => !prevKeys.includes(k));
+            assert.ok(hadReplacement || afterKeys.length < prevKeys.length, 'expected replacement idea or shorter list');
+
+            // Reload and confirm the dismissed idea stays dismissed.
+            await page.send('Page.navigate', { url: baseUrl + '/' });
+            await page.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+            const fixturesDir = path.join(ROOT, 'web/tests/fixtures');
+            const doc = await page.send('DOM.getDocument');
+            const q = await page.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file-input' });
+            await page.send('DOM.setFileInputFiles', {
+                nodeId: q.nodeId,
+                files: [
+                    path.join(fixturesDir, 'sample.mp4'),
+                    path.join(fixturesDir, 'sample.jpg'),
+                    path.join(fixturesDir, 'song.mp3'),
+                ],
+            });
+            await page.waitFor(
+                `document.querySelectorAll('[data-testid="media-tile"]').length === 3 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready') && document.querySelectorAll('[data-testid="idea-card"]').length >= 1`,
+                45000
+            );
+            const reloadedKeys = await page.eval(`Array.from(document.querySelectorAll('[data-testid="idea-card"]')).map(el => el.dataset.key)`);
+            assert.ok(!reloadedKeys.includes(firstKey), `dismissed key ${firstKey} returned after reload: ${reloadedKeys.join(',')}`);
+        });
+
+        await check('use an idea fills the story row', async () => {
+            await page.eval(`document.querySelector('[data-testid="idea-card"] [data-testid="idea-use"]').click()`);
+            await page.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length >= 1`, 10000);
+            const count = await page.eval(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length`);
+            assert.ok(count >= 1, `expected >= 1 story clip after Use this, got ${count}`);
+        });
+
+        await check('keyboard only', async () => {
+            await page.eval(`document.body.focus()`);
+            const reached = new Set();
+            const missingNames = [];
+            for (let i = 0; i < 60; i++) {
+                await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+                await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+                const info = await page.eval(`(() => {
+                    const el = document.activeElement;
+                    if (!el || el === document.body) return null;
+                    const name = (el.getAttribute('aria-label') || el.textContent || '').trim();
+                    return { testid: el.dataset.testid || '', row: el.dataset.row || '', name };
+                })()`);
+                if (!info) continue;
+                if (['idea-play', 'idea-use', 'idea-not-this', 'idea-adjust'].includes(info.testid)) {
+                    reached.add(info.testid);
+                    if (!info.name) missingNames.push(info.testid);
+                }
+                if (info.testid === 'story-clip' && info.row === 'story') {
+                    reached.add('story-clip');
+                    if (!info.name) missingNames.push('story-clip');
+                }
+            }
+            for (const need of ['idea-play', 'idea-use', 'idea-not-this', 'idea-adjust', 'story-clip']) {
+                assert.ok(reached.has(need), `Tab did not reach ${need}; reached: ${Array.from(reached).join(', ')}`);
+            }
+            assert.deepEqual(missingNames, [], 'controls missing accessible names: ' + missingNames.join(', '));
+        });
+
+        await check('leave warning', async () => {
+            // Give the page user activation via a real mouse click inside the page.
+            await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 20, y: 20, button: 'left', clickCount: 1 });
+            await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 20, y: 20, button: 'left', clickCount: 1 });
+            let sawBeforeUnload = false;
+            const onMsg = (ev) => {
+                const msg = JSON.parse(ev.data);
+                if (msg.method === 'Page.javascriptDialogOpening' && msg.params?.type === 'beforeunload') {
+                    sawBeforeUnload = true;
+                    page.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+                }
+            };
+            page.ws.addEventListener('message', onMsg);
+            try {
+                await page.send('Page.navigate', { url: 'about:blank' });
+                await new Promise((r) => setTimeout(r, 300));
+                assert.equal(sawBeforeUnload, true, 'expected beforeunload dialog when story row has clips');
+            } finally {
+                page.ws.removeEventListener('message', onMsg);
+            }
+        });
         page.close();
+
+        // Dedicated fresh page for deterministic split, reorder, and undo on 1 clip
+        const editPage = await openPage(browser.cdpPort, { width: 1280, height: 800 });
+        await editPage.send('Page.navigate', { url: baseUrl + '/' });
+        await editPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+        await check('split, reorder and undo', async () => {
+            const fixturesDir = path.join(ROOT, 'web/tests/fixtures');
+            const doc = await editPage.send('DOM.getDocument');
+            const q = await editPage.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file-input' });
+            await editPage.send('DOM.setFileInputFiles', { nodeId: q.nodeId, files: [path.join(fixturesDir, 'sample.mp4')] });
+            await editPage.waitFor(`document.querySelector('[data-name="sample.mp4"]')?.dataset.status === 'ready'`, 30000);
+            await editPage.eval(`document.querySelector('[data-name="sample.mp4"] [data-testid="tile-add"]').click()`);
+            await editPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length === 1`, 10000);
+            await editPage.eval(`window.__montageSetPlayhead(1.5)`);
+            await editPage.eval(`document.activeElement?.blur?.()`);
+            await editPage.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', text: 's', windowsVirtualKeyCode: 83 });
+            await editPage.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+            await editPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length === 2`, 10000);
+            const beforeIds = await editPage.eval(`Array.from(document.querySelectorAll('[data-testid="story-clip"][data-row="story"]')).map(el => el.dataset.clipId)`);
+            await editPage.eval(`(() => {
+                const clips = document.querySelectorAll('[data-testid="story-clip"][data-row="story"]');
+                const dt = new DataTransfer();
+                clips[1].dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                clips[0].dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                clips[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                clips[1].dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+            })()`);
+            await editPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]')[0]?.dataset.clipId === ${JSON.stringify(beforeIds[1])}`, 10000);
+            // Undo reorder, then undo split -> back to 1 clip.
+            for (let i = 0; i < 2; i++) {
+                await editPage.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', modifiers: 2, windowsVirtualKeyCode: 90 });
+                await editPage.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'z', code: 'KeyZ', modifiers: 2, windowsVirtualKeyCode: 90 });
+                await new Promise((r) => setTimeout(r, 200));
+            }
+            await editPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length === 1`, 10000);
+            const finalCount = await editPage.eval(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length`);
+            assert.equal(finalCount, 1);
+        });
+        editPage.close();
 
         // 4: narrow viewport
         const narrow = await openPage(browser.cdpPort, { width: 600, height: 800 });

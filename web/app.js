@@ -1,5 +1,7 @@
 import { Engine } from './engine-client.js';
 import { ingestFiles } from './media/analyse.js';
+import { createIdeasView } from './ui/ideas.js';
+import { createStoryView } from './ui/story.js';
 import { renderTiles } from './ui/tiles.js';
 
 const STORAGE_KEY = 'montage.ideas';
@@ -72,30 +74,11 @@ function wireMissingDialog() {
     }
 }
 
-function renderBasicIdeas(container, ideas) {
-    container.innerHTML = '';
-    if (!ideas || ideas.length === 0) {
-        const p = document.createElement('p');
-        p.className = 'empty-hint';
-        p.textContent = 'Add media to see up to three ideas built by Montage\'s own engine.';
-        container.appendChild(p);
-        return;
-    }
-    for (const idea of ideas) {
-        const card = document.createElement('article');
-        card.className = 'idea-card';
-        card.dataset.testid = 'idea-card';
-        const h3 = document.createElement('h3');
-        h3.textContent = idea.title || idea.recipe;
-        const why = document.createElement('p');
-        why.className = 'idea-why';
-        why.textContent = idea.why || '';
-        const meta = document.createElement('div');
-        meta.className = 'idea-meta';
-        meta.textContent = `${Math.round(idea.seconds || 0)} s · ${idea.shape || 'Widescreen'}`;
-        card.append(h3, why, meta);
-        container.appendChild(card);
-    }
+function fmtClock(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    const m = Math.floor(s / 60);
+    const r = Math.floor(s % 60);
+    return `${m}:${String(r).padStart(2, '0')}`;
 }
 
 async function boot() {
@@ -109,20 +92,67 @@ async function boot() {
     const filesByPath = new Map();
     const tilesEl = document.getElementById('media-tiles');
     const ideasEl = document.getElementById('ideas-list');
+    const storyEl = document.getElementById('story-rows');
     const addBtn = document.getElementById('add-media-btn');
     const fileInput = document.getElementById('file-input');
     const mediaPanel = document.querySelector('.media-panel');
+    const scrubBar = document.getElementById('scrub-bar');
+    const timeReadout = document.getElementById('time-readout');
+    const splitBtn = document.getElementById('split-btn');
+    const undoBtn = document.getElementById('undo-btn');
+    const redoBtn = document.getElementById('redo-btn');
     const starterBase = new URL('./starter/', import.meta.url);
 
     let engine = null;
+    let currentSequence = null;
+    let playheadSeconds = 0;
+
+    const updateTimeUi = () => {
+        const dur = currentSequence && currentSequence.fps > 0
+            ? (currentSequence.frames || 0) / currentSequence.fps
+            : 0;
+        if (scrubBar) {
+            scrubBar.max = String(dur);
+            scrubBar.value = String(Math.min(playheadSeconds, dur));
+        }
+        if (timeReadout) {
+            timeReadout.textContent = `${fmtClock(playheadSeconds)} / ${fmtClock(dur)}`;
+        }
+    };
+
+    const setPlayhead = (sec) => {
+        const dur = currentSequence && currentSequence.fps > 0
+            ? (currentSequence.frames || 0) / currentSequence.fps
+            : 0;
+        playheadSeconds = Math.max(0, Math.min(dur > 0 ? dur : Math.max(0, Number(sec) || 0), Number(sec) || 0));
+        updateTimeUi();
+    };
+    window.__montageSetPlayhead = setPlayhead;
+    scrubBar?.addEventListener('input', () => setPlayhead(Number(scrubBar.value)));
+
+    window.addEventListener('beforeunload', (ev) => {
+        if (currentSequence?.rows?.story?.length > 0) {
+            ev.preventDefault();
+            ev.returnValue = '';
+        }
+    });
+
+    let storyView = null;
+    let ideasView = null;
+
+    const onSequenceUpdated = (seq) => {
+        currentSequence = seq;
+        window.__montageSequence = seq;
+        updateTimeUi();
+    };
+
     const paintTiles = () => renderTiles(tilesEl, tiles, {
         onAddToStory: async (tile) => {
-            if (!engine || !tile.id) return;
+            if (!engine || !tile.id || !storyView) return;
             const op = tile.kind === 'audio' ? 'addMusic' : 'add';
-            const seq = await engine.call('edit', JSON.stringify(
+            await storyView.runEdit(
                 op === 'addMusic' ? { op, media: tile.id, at: 0 } : { op, media: tile.id, index: -1 }
-            ));
-            if (seq && seq.ok !== false) window.__montageSequence = seq;
+            );
         },
         onAddSampleMusic: async () => {
             if (!engine) return;
@@ -139,10 +169,9 @@ async function boot() {
     });
 
     const refreshIdeas = async () => {
-        if (!engine) return;
+        if (!engine || !ideasView) return;
         const ideas = await engine.call('ideas', 3);
-        window.__montageIdeas = Array.isArray(ideas) ? ideas : [];
-        renderBasicIdeas(ideasEl, window.__montageIdeas);
+        ideasView.setIdeas(Array.isArray(ideas) ? ideas : []);
     };
 
     const handleFiles = async (fileList) => {
@@ -165,9 +194,30 @@ async function boot() {
         engine = await Engine.start();
         const saved = readSavedPrefs();
         if (saved) await engine.call('setPreferences', saved);
+
+        storyView = createStoryView(storyEl, {
+            engine,
+            getPlayheadSeconds: () => playheadSeconds,
+            onSequence: onSequenceUpdated,
+            onStatus: (msg) => { status.textContent = msg; },
+            splitBtn,
+            undoBtn,
+            redoBtn,
+        });
+        ideasView = createIdeasView(ideasEl, {
+            engine,
+            getAudioItems: () => tiles.filter((t) => t.kind === 'audio' && t.id),
+            onPlay: (_previewSeq, idea) => {
+                status.textContent = `Preview ready: ${idea.title || idea.recipe}`;
+            },
+            onSequence: (seq) => storyView.setSequence(seq),
+            onPrefsChanged: writeSavedPrefs,
+            onStatus: (msg) => { status.textContent = msg; },
+        });
+
         const seq = await engine.call('sequence');
+        storyView.setSequence(seq);
         window.__montageEngine = engine;
-        window.__montageSequence = seq;
         window.__montageTiles = tiles;
         window.__montageIdeas = [];
         window.__montageReady = true;
@@ -193,6 +243,7 @@ async function boot() {
         forgetBtn?.addEventListener('click', async () => {
             await engine.call('forgetPreferences');
             clearSavedPrefs();
+            await refreshIdeas();
             status.textContent = 'Idea preferences cleared';
         });
     } catch (err) {
