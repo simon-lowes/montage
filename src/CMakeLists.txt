@@ -249,6 +249,7 @@ add_library(montage_engine STATIC
   render/FootageWords.h render/FootageWords.cpp
   render/MusicEdit.h render/MusicEdit.cpp
   render/Highlights.h render/Highlights.cpp
+  render/Liveliness.h render/Liveliness.cpp
   render/CutRecipes.h render/CutRecipes.cpp
   render/IdeaTitles.h render/IdeaTitles.cpp
   render/Shorts.h render/Shorts.cpp
