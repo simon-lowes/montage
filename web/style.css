@@ -491,4 +491,32 @@ button:disabled {
     align-items: center;
     gap: 4px;
 }
+.export-dialog {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    width: 380px;
+    max-width: calc(100vw - 32px);
+    padding: 18px 20px;
+}
+.export-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+.export-dialog h2 {
+    margin: 0 0 12px;
+    font-size: 16px;
+}
+.export-dialog progress {
+    width: 100%;
+    height: 10px;
+    accent-color: var(--accent);
+}
+.export-dialog .dialog-row {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+}
+
 

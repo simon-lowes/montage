@@ -70,6 +70,7 @@ EMSCRIPTEN_BINDINGS(montage_web_bindings) {
         .function("redo", &montage::web::Session::redo)
         .function("sequence", &montage::web::Session::sequence)
         .function("titleImage", &sessionTitleImage)
+        .function("reframe", &montage::web::Session::reframe)
         .function("measureLoudness", &sessionMeasureLoudness)
         .function("preferences", &montage::web::Session::preferences)
         .function("setPreferences", &montage::web::Session::setPreferences)

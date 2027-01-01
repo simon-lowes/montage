@@ -206,3 +206,18 @@ test('title image has the text\'s pixels', async () => {
     assert.ok(middleRowOpaque > 20, `expected middle-band pixels, got ${middleRowOpaque}`);
     s.delete();
 });
+
+test('reframe returns smoothed crop path or centred default', async () => {
+    const s = await makeSession();
+    const still = JSON.parse(s.addMedia(JSON.stringify({
+        path: '/media/1/still.jpg', name: 'still.jpg', kind: 'still', duration: 4, width: 1920, height: 1080, fps: 30, hasAudio: false,
+    })));
+    const seq = JSON.parse(s.edit(JSON.stringify({ op: 'add', media: still.id, index: 0 })));
+    const clipId = seq.rows.story[0].id;
+    assert.equal(typeof s.reframe, 'function', 'Session.reframe must be exported');
+    const path = JSON.parse(s.reframe(clipId, 'phone'));
+    assert.ok(Array.isArray(path) && path.length >= 1, JSON.stringify(path));
+    assert.equal(path[0].x, 0.5);
+    assert.equal(path[0].y, 0.5);
+    s.delete();
+});

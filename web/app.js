@@ -1,4 +1,5 @@
 import { Engine } from './engine-client.js';
+import { exportVideo, triggerDownload } from './export/export.js';
 import { ingestFiles } from './media/analyse.js';
 import { createIdeasView } from './ui/ideas.js';
 import { Player } from './ui/player.js';
@@ -281,6 +282,88 @@ async function boot() {
             ev.preventDefault();
             mediaPanel.classList.remove('drag-over');
             handleFiles(ev.dataTransfer?.files);
+        });
+
+        const exportBtn = document.getElementById('export-btn');
+        window.__montageExport = (opts = {}) => exportVideo({
+            sequence: opts.sequence || currentSequence,
+            mediaByPath: opts.mediaByPath || filesByPath,
+            engine,
+            shape: opts.shape || 'wide',
+            onProgress: opts.onProgress,
+            signal: opts.signal,
+        });
+        exportBtn?.addEventListener('click', () => {
+            if (!currentSequence?.rows?.story?.length) {
+                status.textContent = 'Add at least one clip to the story row before exporting';
+                return;
+            }
+            const dlg = document.createElement('dialog');
+            dlg.className = 'export-dialog';
+            dlg.innerHTML = `
+                <h2>Export video</h2>
+                <label style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                    Shape
+                    <select id="exp-shape">
+                        <option value="wide">Widescreen (1920×1080)</option>
+                        <option value="phone">Phone (1080×1920)</option>
+                        <option value="square">Square (1080×1080)</option>
+                    </select>
+                </label>
+                <progress id="exp-prog" max="1" value="0" hidden></progress>
+                <p id="exp-status" class="empty-hint" style="margin:6px 0;"></p>
+                <div class="dialog-row">
+                    <button type="button" id="exp-cancel">Cancel</button>
+                    <button type="button" class="primary" id="exp-go">Export</button>
+                </div>
+            `;
+            document.body.appendChild(dlg);
+            dlg.showModal();
+            let ac = null;
+            const prog = dlg.querySelector('#exp-prog');
+            const st = dlg.querySelector('#exp-status');
+            const go = dlg.querySelector('#exp-go');
+            const cancel = dlg.querySelector('#exp-cancel');
+            const shapeSel = dlg.querySelector('#exp-shape');
+            const cleanup = () => {
+                dlg.close();
+                dlg.remove();
+            };
+            cancel.addEventListener('click', () => {
+                if (ac) ac.abort();
+                else cleanup();
+            });
+            go.addEventListener('click', async () => {
+                ac = new AbortController();
+                go.disabled = true;
+                shapeSel.disabled = true;
+                prog.hidden = false;
+                st.textContent = 'Preparing…';
+                try {
+                    const out = await window.__montageExport({
+                        shape: shapeSel.value,
+                        signal: ac.signal,
+                        onProgress: (f) => {
+                            prog.value = f;
+                            st.textContent = `Exporting… ${Math.round(f * 100)}%`;
+                        },
+                    });
+                    triggerDownload(out.blob, out.filename);
+                    status.textContent = `Exported ${out.filename}`;
+                    cleanup();
+                } catch (err) {
+                    if (err && err.name === 'AbortError') {
+                        status.textContent = 'Export cancelled';
+                        cleanup();
+                    } else {
+                        st.textContent = err?.message || 'Export failed';
+                        go.disabled = false;
+                        shapeSel.disabled = false;
+                    }
+                } finally {
+                    ac = null;
+                }
+            });
         });
 
         const forgetBtn = document.querySelector('[data-testid="forget-prefs-btn"]');

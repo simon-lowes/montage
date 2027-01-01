@@ -35,6 +35,7 @@ public:
     std::string redo();
     std::string sequence() const;
     std::vector<uint8_t> titleImage(double clipId, int w, int h, double frame = 0) const;
+    std::string reframe(double clipId, const std::string& shape = "phone") const;
 
     std::string measureLoudness(const std::vector<float>& stereo48k) const;
     std::string preferences() const;

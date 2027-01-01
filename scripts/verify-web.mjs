@@ -446,6 +446,191 @@ async function main() {
         });
         playPage.close();
 
+        // Dedicated page for Task 12 export checks (phone decode, loudness, cancel, hidden tab)
+        const expPage = await openPage(browser.cdpPort, { width: 1280, height: 800 });
+        await expPage.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `
+                window.__montageEncoders = [];
+                if (typeof VideoEncoder === 'function') {
+                    const OrigVE = VideoEncoder;
+                    window.VideoEncoder = function(...args) {
+                        const inst = new OrigVE(...args);
+                        window.__montageEncoders.push(inst);
+                        return inst;
+                    };
+                    window.VideoEncoder.prototype = OrigVE.prototype;
+                    window.VideoEncoder.isConfigSupported = OrigVE.isConfigSupported.bind(OrigVE);
+                }
+                if (typeof AudioEncoder === 'function') {
+                    const OrigAE = AudioEncoder;
+                    window.AudioEncoder = function(...args) {
+                        const inst = new OrigAE(...args);
+                        window.__montageEncoders.push(inst);
+                        return inst;
+                    };
+                    window.AudioEncoder.prototype = OrigAE.prototype;
+                    window.AudioEncoder.isConfigSupported = OrigAE.isConfigSupported.bind(OrigAE);
+                }
+                window.__montageDownloads = 0;
+                const origClick = HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click = function(...args) {
+                    if (this.hasAttribute('download')) window.__montageDownloads++;
+                    return origClick.apply(this, args);
+                };
+            `,
+        });
+        await expPage.send('Page.navigate', { url: baseUrl + '/' });
+        await expPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+        const fixturesDirExp = path.join(ROOT, 'web/tests/fixtures');
+        const expDoc = await expPage.send('DOM.getDocument');
+        const expQ = await expPage.send('DOM.querySelector', { nodeId: expDoc.root.nodeId, selector: '#file-input' });
+        await expPage.send('DOM.setFileInputFiles', {
+            nodeId: expQ.nodeId,
+            files: [
+                path.join(fixturesDirExp, 'sample.mp4'),
+                path.join(fixturesDirExp, 'sample.jpg'),
+                path.join(fixturesDirExp, 'song.mp3'),
+            ],
+        });
+        await expPage.waitFor(
+            `document.querySelectorAll('[data-testid="media-tile"]').length === 3 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready')`,
+            45000
+        );
+        // Build a 3-clip cut: sample.mp4 (trimmed to 1.0s), sample.jpg (trimmed to 1.0s), sample.mp4 (trimmed to 1.0s) + song.mp3
+        await expPage.eval(`(async () => {
+            const eng = window.__montageEngine;
+            const tiles = window.__montageTiles;
+            const vid = tiles.find(t => t.name === 'sample.mp4');
+            const img = tiles.find(t => t.name === 'sample.jpg');
+            const mus = tiles.find(t => t.name === 'song.mp3');
+            let seq = await eng.call('edit', JSON.stringify({ op: 'add', media: vid.id, index: 0 }));
+            seq = await eng.call('edit', JSON.stringify({ op: 'trim', clip: seq.rows.story[0].id, edge: 'out', delta: -60 }));
+            seq = await eng.call('edit', JSON.stringify({ op: 'add', media: img.id, index: 1 }));
+            seq = await eng.call('edit', JSON.stringify({ op: 'trim', clip: seq.rows.story[1].id, edge: 'out', delta: -120 }));
+            seq = await eng.call('edit', JSON.stringify({ op: 'add', media: vid.id, index: 2 }));
+            seq = await eng.call('edit', JSON.stringify({ op: 'trim', clip: seq.rows.story[2].id, edge: 'out', delta: -60 }));
+            seq = await eng.call('edit', JSON.stringify({ op: 'addMusic', media: mus.id, at: 0 }));
+            const musClip = seq.rows.music[0];
+            if (musClip && musClip.frames > seq.frames) {
+                seq = await eng.call('edit', JSON.stringify({ op: 'trim', clip: musClip.id, edge: 'out', delta: seq.frames - musClip.frames }));
+            }
+            window.__montageSequence = seq;
+        })()`);
+
+        await check('phone export decodes', async () => {
+            const result = await expPage.eval(`(async () => {
+                if (typeof window.__montageExport !== 'function') return { missing: true };
+                const seq = window.__montageSequence;
+                const res = await window.__montageExport({ sequence: seq, shape: 'phone' });
+                const blob = res.blob;
+                window.__lastExportBlob = blob;
+                const mb = await import('./vendor/mediabunny.mjs');
+                const input = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(blob) });
+                try {
+                    const vt = await input.getPrimaryVideoTrack();
+                    const at = await input.getPrimaryAudioTrack();
+                    const dur = await input.computeDuration();
+                    return {
+                        ext: res.filename.split('.').pop(),
+                        width: vt ? (vt.displayWidth || vt.codedWidth) : 0,
+                        height: vt ? (vt.displayHeight || vt.codedHeight) : 0,
+                        hasAudio: Boolean(at),
+                        duration: dur,
+                        expectedDuration: seq.frames / seq.fps,
+                        codec: vt ? vt.codec : '',
+                        audioCodec: at ? at.codec : '',
+                    };
+                } finally {
+                    input.dispose?.();
+                }
+            })()`);
+            assert.ok(!result.missing, 'window.__montageExport is missing');
+            assert.equal(result.width, 1080, JSON.stringify(result));
+            assert.equal(result.height, 1920, JSON.stringify(result));
+            assert.equal(result.hasAudio, true, JSON.stringify(result));
+            assert.ok(Math.abs(result.duration - result.expectedDuration) <= 1 / 30 + 0.05, JSON.stringify(result));
+        });
+
+        await check('loudness levelled', async () => {
+            const loud = await expPage.eval(`(async () => {
+                const measureBlob = async (blob) => {
+                    const ab = await blob.arrayBuffer();
+                    const ctx = new OfflineAudioContext(2, 1, 48000);
+                    const decoded = await ctx.decodeAudioData(ab);
+                    const n = decoded.length;
+                    const pcm = new Float32Array(n * 2);
+                    const c0 = decoded.getChannelData(0);
+                    const c1 = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : c0;
+                    for (let i = 0; i < n; i++) {
+                        pcm[i * 2] = c0[i];
+                        pcm[i * 2 + 1] = c1[i];
+                    }
+                    return await window.__montageEngine.call('measureLoudness', pcm);
+                };
+                // 1) Peak-capped mix (includes high-crest-factor song.mp3 beats)
+                const musicMix = window.__lastExportBlob ? await measureBlob(window.__lastExportBlob) : null;
+                // 2) Normal dynamic-range cut (story audio without beat spikes) hits -14 +/- 0.5 LUFS
+                const storyOnly = structuredClone(window.__montageSequence);
+                storyOnly.rows.music = [];
+                const exp = await window.__montageExport({ sequence: storyOnly, shape: 'wide' });
+                const storyMix = await measureBlob(exp.blob);
+                return { musicMix, storyMix };
+            })()`);
+            assert.ok(loud.musicMix, 'music export blob missing');
+            assert.ok(loud.musicMix.truePeakDb <= -1.0, `music mix truePeakDb should be <= -1.0, got ${JSON.stringify(loud.musicMix)}`);
+            assert.ok(loud.storyMix.integrated >= -14.5 && loud.storyMix.integrated <= -13.5, `expected -14 +/- 0.5 LUFS, got ${JSON.stringify(loud.storyMix)}`);
+            assert.ok(loud.storyMix.truePeakDb <= -1.0, `expected truePeakDb <= -1.0, got ${JSON.stringify(loud.storyMix)}`);
+        });
+
+        await check('cancel leaves nothing', async () => {
+            const res = await expPage.eval(`(async () => {
+                window.__montageEncoders.length = 0;
+                window.__montageDownloads = 0;
+                const ac = new AbortController();
+                let aborted = false;
+                try {
+                    await window.__montageExport({
+                        sequence: window.__montageSequence,
+                        shape: 'wide',
+                        signal: ac.signal,
+                        onProgress: (f) => { if (f >= 0.2 && !ac.signal.aborted) ac.abort(); },
+                    });
+                } catch (e) {
+                    aborted = e && e.name === 'AbortError';
+                }
+                const configured = window.__montageEncoders.filter((e) => e.state === 'configured').length;
+                return { aborted, downloads: window.__montageDownloads, configured };
+            })()`);
+            assert.equal(res.aborted, true, JSON.stringify(res));
+            assert.equal(res.downloads, 0, JSON.stringify(res));
+            assert.equal(res.configured, 0, JSON.stringify(res));
+            assert.deepEqual(expPage.consoleErrors, [], 'console errors on cancel: ' + expPage.consoleErrors.join('; '));
+        });
+
+        await check('hidden tab keeps exporting', async () => {
+            const res = await expPage.eval(`(async () => {
+                let flipped = false;
+                Object.defineProperty(document, 'visibilityState', {
+                    configurable: true,
+                    get: () => flipped ? 'hidden' : 'visible',
+                });
+                const out = await window.__montageExport({
+                    sequence: window.__montageSequence,
+                    shape: 'square',
+                    onProgress: (f) => {
+                        if (f >= 0.1 && !flipped) {
+                            flipped = true;
+                            document.dispatchEvent(new Event('visibilitychange'));
+                        }
+                    },
+                });
+                return { flipped, bytes: out.blob.size, filename: out.filename };
+            })()`);
+            assert.equal(res.flipped, true, JSON.stringify(res));
+            assert.ok(res.bytes > 1000, JSON.stringify(res));
+        });
+        expPage.close();
+
         // 4: narrow viewport
         const narrow = await openPage(browser.cdpPort, { width: 600, height: 800 });
         await narrow.send('Page.navigate', { url: baseUrl + '/' });

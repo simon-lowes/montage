@@ -18,6 +18,7 @@
 #include "media/Beats.h"
 #include "media/Loudness.h"
 #include "media/MediaReader.h"
+#include "media/Reframe.h"
 #include "render/Liveliness.h"
 #include "render/Titles.h"
 
@@ -508,6 +509,39 @@ std::vector<uint8_t> Session::titleImage(double clipIdVal, int w, int h, double 
         out[i * 4 + 3] = static_cast<uint8_t>(std::lround(a * 255.0f));
     }
     return out;
+}
+
+std::string Session::reframe(double clipIdVal, const std::string& shape) const {
+    (void)shape;
+    const Id clipId = Id(clipIdVal);
+    const Sequence* seq = project_.active();
+    double from = 0.0;
+    auto fallback = [&]() {
+        QJsonArray arr;
+        arr.append(QJsonObject{{"t", from}, {"x", 0.5}, {"y", 0.5}, {"weight", 0.0}});
+        return toJsonString(arr);
+    };
+    if (!seq) return fallback();
+    const auto loc = edit::locate(*seq, clipId);
+    if (!loc) return fallback();
+    const Track* tr = trackAt(*seq, loc->track);
+    if (!tr || loc->index >= tr->clips.size()) return fallback();
+    const Clip& c = tr->clips[loc->index];
+    const MediaItem* m = c.mediaId ? project_.findMedia(c.mediaId) : nullptr;
+    const double fps = seq->fps.toDouble() > 0 ? seq->fps.toDouble() : 30.0;
+    from = c.sourceIn / fps;
+    const double to = (c.sourceIn + double(c.duration) * (c.speed > 0 ? c.speed : 1.0)) / fps;
+    if (!m || m->kind != MediaKind::Video || !findPictures(m->path)) return fallback();
+
+    std::string err;
+    const std::vector<SubjectPoint> raw = montage::findSubject(m->path, from, to, 0.5, {}, nullptr, &err);
+    const std::vector<SubjectPoint> pts = montage::smoothSubjectPath(raw, 1.5);
+    if (pts.empty()) return fallback();
+    QJsonArray arr;
+    for (const SubjectPoint& pt : pts) {
+        arr.append(QJsonObject{{"t", pt.t}, {"x", pt.x}, {"y", pt.y}, {"weight", pt.weight}});
+    }
+    return toJsonString(arr);
 }
 
 std::string Session::measureLoudness(const std::vector<float>& stereo48k) const {
