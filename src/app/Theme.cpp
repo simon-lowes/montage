@@ -460,6 +460,24 @@ void apply(QApplication& app) {
         QPushButton#startOpen, QPushButton#startEmpty {
             background: @alt; color: @text; border: 1px solid @border; border-radius: 4px; padding: 6px 12px; }
         QPushButton#startOpen:hover, QPushButton#startEmpty:hover { background: @hover; }
+        QListView#simpleMedia {
+            background: @base; border: 1px solid @border; border-radius: 6px; padding: 6px; outline: none; }
+        QListView#simpleMedia::item { padding: 6px; border-radius: 5px; }
+        QListView#simpleMedia::item:hover { background: @hover; }
+        QListView#simpleMedia::item:selected {
+            background: @checked; color: @text; border: 1px solid @accent; }
+        QLabel#simpleMediaEmpty {
+            background: @panel; color: @dim; border: 1px dashed @border; border-radius: 6px; padding: 14px; }
+        QPushButton#simpleAdd {
+            background: @ctaBg; color: @ctaFg; border: 1px solid @accent; border-radius: 4px;
+            padding: 6px 12px; font-weight: 600; }
+        QPushButton#simpleAdd:hover { background: @checked; }
+        QPushButton#simpleStarter {
+            background: @alt; color: @text; border: 1px solid @border; border-radius: 4px; padding: 6px 12px; }
+        QPushButton#simpleStarter:hover { background: @hover; }
+        QWidget#simpleStoryRow, QWidget#simpleClipSettings {
+            background: @panel; border: 1px solid @border; border-radius: 6px; }
+        QLabel#simpleTime { color: @text; padding: 0 4px; }
     )");
     const QColor ctaBg = gHighContrast ? kAccent : QColor(0x24, 0x52, 0x9b);
     const QColor ctaFg = gHighContrast ? QColor(Qt::black) : QColor(Qt::white);

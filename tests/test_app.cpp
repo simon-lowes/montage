@@ -25755,7 +25755,7 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(music && sounds && titles);
         QCOMPARE(music->actions().size(), 3);
         QCOMPARE(sounds->actions().size(), 2);
-        QCOMPARE(titles->actions().size(), 4);
+        QCOMPARE(titles->actions().size(), 8);
         Id added = 0;
         bool wasMusic = false;
         connect(&menu, &StarterPackMenu::mediaAdded, this, [&](Id id, bool m) { added = id, wasMusic = m; });
