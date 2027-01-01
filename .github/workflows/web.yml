@@ -1,0 +1,77 @@
+name: web
+
+on:
+  pull_request:
+    paths:
+      - 'src/core/**'
+      - 'src/media/**'
+      - 'src/render/**'
+      - 'web/**'
+      - 'server/reports/**'
+      - 'scripts/build-web.sh'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache emsdk 3.1.56
+        id: cache-emsdk
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.deps/emsdk
+          key: emsdk-3.1.56-${{ runner.os }}
+
+      - name: Install emsdk 3.1.56
+        if: steps.cache-emsdk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${{ github.workspace }}/.deps"
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "${{ github.workspace }}/.deps/emsdk"
+          "${{ github.workspace }}/.deps/emsdk/emsdk" install 3.1.56
+          "${{ github.workspace }}/.deps/emsdk/emsdk" activate 3.1.56
+
+      - name: Cache Qt 6.8.3 wasm + host
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.deps/Qt
+          key: qt-6.8.3-wasm-singlethread-host-${{ runner.os }}
+
+      - name: Install Qt 6.8.3 wasm + host
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        run: |
+          pip install aqtinstall
+          mkdir -p "${{ github.workspace }}/.deps/Qt"
+          aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O "${{ github.workspace }}/.deps/Qt"
+          aqt install-qt linux desktop 6.8.3 wasm_singlethread -O "${{ github.workspace }}/.deps/Qt"
+
+      - name: Build WASM engine and check size budget
+        env:
+          EMSDK_ENV: ${{ github.workspace }}/.deps/emsdk/emsdk_env.sh
+          QT_WASM: ${{ github.workspace }}/.deps/Qt/6.8.3/wasm_singlethread
+          QT_HOST: ${{ github.workspace }}/.deps/Qt/6.8.3/gcc_64
+        run: bash scripts/build-web.sh
+
+      - name: Run engine tests
+        run: node web/engine-build/engine_tests.js
+
+      - name: Run web unit and parity tests
+        run: node --test web/tests/
+
+      - name: Run report relay tests
+        run: node --test server/reports/
+
+      - name: Run browser verification
+        run: node scripts/verify-web.mjs

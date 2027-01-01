@@ -2,13 +2,18 @@
 'use strict';
 
 importScripts('./engine-build/montage_web.js');
+try {
+    importScripts('./engine-build/asset-names.js');
+} catch {
+    // Dev builds without asset-names.js fall back to montage_web.wasm.
+}
 
 let sessionPromise = null;
 
 function ensureSession() {
     if (!sessionPromise) {
         sessionPromise = MontageEngine({
-            locateFile: (file) => './engine-build/' + file,
+            locateFile: (file) => './engine-build/' + (file === 'montage_web.wasm' && self.MONTAGE_WASM_FILE ? self.MONTAGE_WASM_FILE : file),
         }).then((mod) => new mod.Session());
     }
     return sessionPromise;

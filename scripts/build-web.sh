@@ -40,6 +40,11 @@ mkdir -p "$OUT_DIR"
 cmake --build "$BUILD_DIR" --target montage_web engine_tests ideas_dump
 
 cp "$BUILD_DIR/montage_web.js" "$BUILD_DIR/montage_web.wasm" "$OUT_DIR/"
+rm -f "$OUT_DIR"/montage_web.*.wasm
+WASM_HASH="$(sha256sum "$OUT_DIR/montage_web.wasm" | cut -c1-10)"
+cp "$OUT_DIR/montage_web.wasm" "$OUT_DIR/montage_web.${WASM_HASH}.wasm"
+printf "self.MONTAGE_WASM_FILE = 'montage_web.%s.wasm';\n" "$WASM_HASH" > "$OUT_DIR/asset-names.js"
+
 for t in engine_tests ideas_dump; do
     if [[ -f "$BUILD_DIR/$t.js" ]]; then
         cp "$BUILD_DIR/$t.js" "$BUILD_DIR/$t.wasm" "$OUT_DIR/"
@@ -47,4 +52,14 @@ for t in engine_tests ideas_dump; do
 done
 rm -rf "$ROOT/web/starter"
 cp -r "$ROOT/src/resources/starter" "$ROOT/web/starter"
-echo "built montage_web into $OUT_DIR"
+
+WASM_GZ="$(gzip -c "$OUT_DIR/montage_web.wasm" | wc -c)"
+JS_GZ="$(gzip -c "$OUT_DIR/montage_web.js" | wc -c)"
+TOTAL_GZ="$((WASM_GZ + JS_GZ))"
+BUDGET_GZ="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["gzipBytes"])' "$ROOT/web/size-budget.json")"
+echo "size gzip: montage_web.wasm=${WASM_GZ} B, montage_web.js=${JS_GZ} B, total=${TOTAL_GZ} B (budget=${BUDGET_GZ} B)"
+if (( TOTAL_GZ > BUDGET_GZ )); then
+    echo "ERROR: web engine gzip size ${TOTAL_GZ} B exceeds budget ${BUDGET_GZ} B" >&2
+    exit 1
+fi
+echo "built montage_web into $OUT_DIR (montage_web.${WASM_HASH}.wasm)"
