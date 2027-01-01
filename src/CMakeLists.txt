@@ -163,7 +163,7 @@ add_library(montage_engine STATIC
   media/Inference.h media/Inference.cpp
   media/ModelRest.h media/ModelRest.cpp
   render/ColorChart.h render/ColorChart.cpp
-  media/Loudness.h media/Loudness.cpp
+  media/Loudness.h media/Loudness.cpp media/LoudnessMeter.cpp
   media/StereoAnalysis.h media/StereoAnalysis.cpp
   media/TakeChoice.h media/TakeChoice.cpp
   media/AudioSync.h media/AudioSync.cpp

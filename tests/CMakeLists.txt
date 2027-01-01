@@ -59,7 +59,8 @@ endif()
 # few minutes more).
 set_tests_properties(test_media PROPERTIES TIMEOUT 2100)
 target_compile_definitions(test_media PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
-                           MONTAGE_TEST_TOOLS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tools")
+                           MONTAGE_TEST_TOOLS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tools"
+                           MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 if(TARGET montage-python)
   add_dependencies(test_media montage-python)  # (scripts run in Montage's own Python)
   target_compile_definitions(test_media PRIVATE MONTAGE_TEST_EMBEDDED_PYTHON="$<TARGET_FILE:montage-python>")
