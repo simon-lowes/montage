@@ -435,3 +435,16 @@ if(MONTAGE_SANITIZE)
     endif()
   endforeach()
 endif()
+
+add_executable(ideas_dump ${CMAKE_SOURCE_DIR}/web/engine/parity/ideas_dump.cpp)
+target_include_directories(ideas_dump PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ideas_dump PRIVATE montage_engine Qt6::Core)
+target_compile_definitions(ideas_dump PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+montage_copy_runtime(ideas_dump)
+add_test(NAME ideas_parity_native
+  COMMAND ${CMAKE_COMMAND}
+    -DDUMP=$<TARGET_FILE:ideas_dump>
+    -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/data/ideas/expected-ideas.json
+    -DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/data/ideas
+    -P ${CMAKE_SOURCE_DIR}/web/engine/parity/compare_ideas.cmake)
+set_tests_properties(ideas_parity_native PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

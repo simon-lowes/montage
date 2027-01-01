@@ -37,10 +37,12 @@ mkdir -p "$OUT_DIR"
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DQT_HOST_PATH="$QT_HOST"
 
-cmake --build "$BUILD_DIR" --target montage_web engine_tests
+cmake --build "$BUILD_DIR" --target montage_web engine_tests ideas_dump
 
 cp "$BUILD_DIR/montage_web.js" "$BUILD_DIR/montage_web.wasm" "$OUT_DIR/"
-if [[ -f "$BUILD_DIR/engine_tests.js" ]]; then
-    cp "$BUILD_DIR/engine_tests.js" "$BUILD_DIR/engine_tests.wasm" "$OUT_DIR/"
-fi
+for t in engine_tests ideas_dump; do
+    if [[ -f "$BUILD_DIR/$t.js" ]]; then
+        cp "$BUILD_DIR/$t.js" "$BUILD_DIR/$t.wasm" "$OUT_DIR/"
+    fi
+done
 echo "built montage_web into $OUT_DIR"

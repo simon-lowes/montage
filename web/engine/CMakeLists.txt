@@ -59,3 +59,15 @@ target_link_options(engine_tests PRIVATE
   -sENVIRONMENT=node
   -sEXIT_RUNTIME=1
 )
+
+add_executable(ideas_dump parity/ideas_dump.cpp)
+target_include_directories(ideas_dump PRIVATE "${MONTAGE_ROOT}/tests")
+target_compile_definitions(ideas_dump PRIVATE MONTAGE_TEST_DATA_DIR="/data")
+target_link_libraries(ideas_dump PRIVATE montage_web_core)
+target_link_options(ideas_dump PRIVATE
+  ${MONTAGE_WEB_QT_LINK_FLAGS}
+  "--embed-file=${MONTAGE_ROOT}/tests/data/ideas@/data/ideas"
+  -sMODULARIZE=0
+  -sENVIRONMENT=node
+  -sEXIT_RUNTIME=1
+)
