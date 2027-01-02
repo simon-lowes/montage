@@ -50,6 +50,15 @@ val sessionTitleImage(const montage::web::Session& self, double clipId, int w, i
     return out;
 }
 
+val sessionTitleImageAt(const montage::web::Session& self, double clipId, int w, int h, double frame) {
+    const std::vector<uint8_t> rgba = self.titleImage(clipId, w, h, frame);
+    val out = val::global("Uint8Array").new_(rgba.size());
+    if (!rgba.empty()) {
+        out.call<void>("set", val(emscripten::typed_memory_view(rgba.size(), rgba.data())));
+    }
+    return out;
+}
+
 }  // namespace
 
 EMSCRIPTEN_BINDINGS(montage_web_bindings) {
@@ -72,6 +81,7 @@ EMSCRIPTEN_BINDINGS(montage_web_bindings) {
         .function("looks", &montage::web::Session::looks)
         .function("exportProject", &montage::web::Session::exportProject)
         .function("titleImage", &sessionTitleImage)
+        .function("titleImageAt", &sessionTitleImageAt)
         .function("reframe", &montage::web::Session::reframe)
         .function("measureLoudness", &sessionMeasureLoudness)
         .function("preferences", &montage::web::Session::preferences)

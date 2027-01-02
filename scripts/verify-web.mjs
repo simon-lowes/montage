@@ -732,43 +732,129 @@ async function main() {
         await polishPage.send('Page.navigate', { url: baseUrl + '/' });
         await polishPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
         try {
-            await check('sample kit loads tiles and filmstrip idea cards', async () => {
+            await check('sample kit loads fast with real frames, ideas, and auto-cut', async () => {
                 const btnExists = await polishPage.eval(`Boolean(document.querySelector('[data-testid="load-sample-kit-btn"]'))`);
                 assert.equal(btnExists, true, 'missing load-sample-kit-btn in empty dropzone');
+                const t0 = Date.now();
                 await polishPage.eval(`document.querySelector('[data-testid="load-sample-kit-btn"]').click()`);
                 await polishPage.waitFor(
-                    `document.querySelectorAll('[data-testid="media-tile"]').length === 4 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready') && document.querySelectorAll('[data-testid="idea-card"]').length >= 1`,
-                    60000
+                    `document.querySelectorAll('[data-testid="media-tile"]').length === 4 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready') && document.querySelectorAll('[data-testid="idea-card"]').length >= 2 && document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length >= 1`,
+                    25000
                 );
-                const thumbs = await polishPage.eval(`document.querySelectorAll('[data-testid="idea-card"] [data-testid="idea-strip"] img').length`);
-                assert.ok(thumbs >= 1, `expected >= 1 filmstrip thumbnail on idea card, got ${thumbs}`);
+                const elapsedMs = Date.now() - t0;
+                assert.ok(elapsedMs < 10000, `expected sample kit load < 10000ms, took ${elapsedMs}ms`);
+                await polishPage.waitFor(`(() => {
+                    const c = document.getElementById('preview-canvas');
+                    const ctx = c.getContext('2d');
+                    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                    let nonBlack = 0;
+                    for (let i = 0; i < d.length; i += 16) {
+                        if (d[i] > 12 || d[i + 1] > 12 || d[i + 2] > 12) nonBlack++;
+                    }
+                    return nonBlack > 500;
+                })()`, 4000);
+                const state = await polishPage.eval(`(() => {
+                    const titles = Array.from(document.querySelectorAll('[data-testid="idea-card"] h3')).map(h => h.textContent);
+                    const hasHistoryNav = Boolean(document.querySelector('.ideas-history-nav'));
+                    const thumbs = document.querySelectorAll('[data-testid="idea-card"] [data-testid="idea-strip"] img').length;
+                    const c = document.getElementById('preview-canvas');
+                    const ctx = c.getContext('2d');
+                    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                    let nonBlack = 0;
+                    for (let i = 0; i < d.length; i += 16) {
+                        if (d[i] > 12 || d[i + 1] > 12 || d[i + 2] > 12) nonBlack++;
+                    }
+                    const draggables = Array.from(document.querySelectorAll('[data-testid="media-tile"]')).map(el => el.draggable);
+                    return { titles, hasHistoryNav, thumbs, nonBlack, draggables };
+                })()`);
+                assert.ok(state.titles.length >= 2, `expected >= 2 ideas, got ${JSON.stringify(state.titles)}`);
+                assert.ok(state.titles.some((t) => /cut to the music/i.test(t)), `expected Cut to the music idea, got ${JSON.stringify(state.titles)}`);
+                assert.equal(state.hasHistoryNav, false, 'ideas history nav should not appear before user edits ideas');
+                assert.ok(state.thumbs >= 1, `expected >= 1 filmstrip thumbnail on idea card, got ${state.thumbs}`);
+                assert.ok(state.nonBlack > 500, `expected non-black photographic canvas pixels while paused, got ${state.nonBlack}`);
+                assert.ok(state.draggables.every(Boolean), `expected all ready media tiles draggable, got ${JSON.stringify(state.draggables)}`);
                 assert.deepEqual(polishPage.pageErrors, [], 'page errors: ' + polishPage.pageErrors.join('; '));
                 assert.deepEqual(polishPage.consoleErrors, [], 'console errors: ' + polishPage.consoleErrors.join('; '));
             });
 
-            await check('starter pack adds a styled title', async () => {
+            await check('starter pack preserves multi-line titles and caches kinetic frames', async () => {
                 await polishPage.eval(`document.querySelector('[data-testid="starter-pack-btn"]').click()`);
                 await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="starter-title-starter_title_lower_third"]'))`, 10000);
                 await polishPage.eval(`document.querySelector('[data-testid="starter-title-starter_title_lower_third"]').click()`);
                 await polishPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="titles"]').length >= 1`, 10000);
-                await polishPage.eval(`window.__montageSetPlayhead(1.5)`);
-                await new Promise((r) => setTimeout(r, 400));
-                const cacheSize = await polishPage.eval(`window.__montagePlayer?.titleCache?.size || 0`);
-                assert.ok(cacheSize >= 1, `expected starter title cached in Player, got ${cacheSize}`);
+                await polishPage.eval(`document.querySelector('[data-testid="story-clip"][data-row="titles"]').click()`);
+                await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="title-text-input"]'))`, 10000);
+                const origVal = await polishPage.eval(`document.querySelector('[data-testid="title-text-input"]').value`);
+                assert.ok(origVal.includes('\n'), `expected lower third textarea to preserve newline, got ${JSON.stringify(origVal)}`);
+                await polishPage.eval(`(() => {
+                    const ta = document.querySelector('[data-testid="title-text-input"]');
+                    ta.value = 'Coastal trip\\n' + ta.value.split('\\n')[1];
+                    ta.dispatchEvent(new Event('change', { bubbles: true }));
+                })()`);
+                await polishPage.waitFor(`window.__montageSequence?.rows?.titles?.[0]?.text?.includes('Coastal trip\\n')`, 10000);
+
+                // Kinetic Word by word title caches multiple animated frames
+                await polishPage.eval(`window.__montageSetPlayhead(6.0)`);
+                await polishPage.eval(`document.querySelector('[data-testid="starter-pack-btn"]').click()`);
+                await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="starter-title-starter_title_kinetic"]'))`, 10000);
+                await polishPage.eval(`document.querySelector('[data-testid="starter-title-starter_title_kinetic"]').click()`);
+                await polishPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="titles"]').length >= 2`, 10000);
+                await polishPage.waitFor(`(window.__montagePlayer?.titleCache?.size || 0) >= 3`, 10000);
                 assert.deepEqual(polishPage.consoleErrors, [], 'console errors: ' + polishPage.consoleErrors.join('; '));
             });
 
-            await check('clip look, playhead and save project file', async () => {
+            await check('idea play then use pauses, clip click seeks, media drag adds, SFX routes to voice, and save .montage', async () => {
+                // Play idea then Use this -> paused at 0
+                await polishPage.eval(`document.querySelector('[data-testid="idea-card"] [data-testid="idea-play"]').click()`);
+                await new Promise((r) => setTimeout(r, 350));
                 await polishPage.eval(`document.querySelector('[data-testid="idea-card"] [data-testid="idea-use"]').click()`);
-                await polishPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length >= 1`, 10000);
-                await polishPage.eval(`document.querySelector('[data-testid="story-clip"][data-row="story"]').click()`);
+                await new Promise((r) => setTimeout(r, 300));
+                const afterUse = await polishPage.eval(`({ playing: window.__montagePlayer?.playing, time: window.__montagePlayer?.currentTime, btn: document.getElementById('play-btn')?.textContent?.trim() })`);
+                assert.equal(afterUse.playing, false, `expected player paused after Use this, got ${JSON.stringify(afterUse)}`);
+                assert.ok(afterUse.time <= 0.05, `expected playhead reset to 0 after Use this, got ${JSON.stringify(afterUse)}`);
+                assert.equal(afterUse.btn, 'Play', `expected Play button after Use this, got ${JSON.stringify(afterUse)}`);
+
+                // Click 2nd story clip -> moves paused playhead inside 2nd clip's range
+                const storyClips = await polishPage.eval(`window.__montageSequence?.rows?.story || []`);
+                const fps = await polishPage.eval(`window.__montageSequence?.fps || 30`);
+                assert.ok(storyClips.length >= 2, `expected >= 2 story clips, got ${storyClips.length}`);
+                await polishPage.eval(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]')[1].click()`);
                 await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="clip-look-select"]'))`, 10000);
+                const c2 = storyClips[1];
+                const phAfterClick = await polishPage.eval(`window.__montagePlayer?.currentTime ?? -1`);
+                const c2Start = c2.start / fps;
+                const c2End = (c2.start + c2.frames) / fps;
+                assert.ok(phAfterClick >= c2Start && phAfterClick < c2End, `expected playhead ${phAfterClick} inside clip 2 [${c2Start}, ${c2End})`);
+
+                // Change Look on selected clip 2
                 await polishPage.eval(`(() => {
                     const sel = document.querySelector('[data-testid="clip-look-select"]');
                     sel.value = 'warm';
                     sel.dispatchEvent(new Event('change', { bubbles: true }));
                 })()`);
-                await polishPage.waitFor(`window.__montageSequence?.rows?.story?.[0]?.look === 'warm'`, 10000);
+                await polishPage.waitFor(`window.__montageSequence?.rows?.story?.[1]?.look === 'warm'`, 10000);
+
+                // Drag first media tile onto story track
+                const countBeforeDrag = storyClips.length;
+                await polishPage.eval(`(() => {
+                    const tile = document.querySelector('[data-testid="media-tile"]');
+                    const track = document.querySelector('.story-row-track.track-story');
+                    const dt = new DataTransfer();
+                    tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                    track.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                    track.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                    tile.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+                })()`);
+                await polishPage.waitFor(`(window.__montageSequence?.rows?.story?.length || 0) === ${countBeforeDrag + 1}`, 10000);
+
+                // Starter pack sound effect (Applause) -> Add sound label & Voice row
+                await polishPage.eval(`document.querySelector('[data-testid="starter-pack-btn"]').click()`);
+                await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="starter-media-applause"]'))`, 10000);
+                await polishPage.eval(`document.querySelector('[data-testid="starter-media-applause"]').click()`);
+                await polishPage.waitFor(`Boolean(document.querySelector('[data-name="applause.ogg"][data-status="ready"]')) && (window.__montageSequence?.rows?.voice?.length || 0) >= 1`, 15000);
+                const sfxLabel = await polishPage.eval(`document.querySelector('[data-name="applause.ogg"] [data-testid="tile-add"]')?.textContent?.trim() || ''`);
+                assert.equal(sfxLabel, 'Add sound', `expected Add sound button on applause.ogg, got ${JSON.stringify(sfxLabel)}`);
+
                 const hasPlayhead = await polishPage.eval(`Boolean(document.querySelector('[data-testid="story-playhead"]'))`);
                 assert.equal(hasPlayhead, true, 'expected full-height playhead line');
                 const projCheck = await polishPage.eval(`(async () => {

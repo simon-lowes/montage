@@ -205,6 +205,17 @@ export function createIdeasView(container, {
                         playingKey = null;
                         onSequence?.(seq);
                         await persistPrefs();
+                        try {
+                            const followUp = await engine.call('ideas', 3);
+                            if (Array.isArray(followUp) && followUp.length > 0) {
+                                current = followUp.map((c) => ({ ...c }));
+                                openDismissKey = null;
+                                openAdjustKey = null;
+                                pushHistory(current);
+                            }
+                        } catch {
+                            // Keep existing cards if follow-up refresh fails.
+                        }
                         onStatus?.(`Using: ${h3.textContent}`);
                         render();
                     } else {
@@ -423,11 +434,24 @@ export function createIdeasView(container, {
     });
 
     return {
-        setIdeas(list) {
+        setIdeas(list, { push = false } = {}) {
             current = Array.isArray(list) ? list.map((c) => ({ ...c })) : [];
             openDismissKey = null;
             openAdjustKey = null;
-            if (current.length > 0) pushHistory(current);
+            if (current.length === 0) {
+                snapshots = [];
+                historyIndex = -1;
+            } else if (push) {
+                pushHistory(current);
+            } else {
+                const copy = current.map((c) => ({ ...c }));
+                if (snapshots.length === 0) {
+                    snapshots = [copy];
+                    historyIndex = 0;
+                } else {
+                    snapshots[historyIndex] = copy;
+                }
+            }
             render();
         },
         clearPlaying() {

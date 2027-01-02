@@ -90,7 +90,14 @@ export class Player {
         const redrawPaused = () => {
             if (!this._playing) this._drawAt(this._time);
         };
+        el.addEventListener('loadedmetadata', () => {
+            if (!this._playing) {
+                this._syncMedia(this._time, true);
+                this._drawAt(this._time);
+            }
+        });
         el.addEventListener('loadeddata', redrawPaused);
+        el.addEventListener('canplay', redrawPaused);
         el.addEventListener('seeked', redrawPaused);
         el.load();
         this.videoPool.set(p, el);
@@ -121,14 +128,32 @@ export class Player {
         return null;
     }
 
-    _ensureTitle(clip) {
-        const w = this.canvas.width;
-        const h = this.canvas.height;
-        const key = `${clip.id}:${w}x${h}:${clip.text || ''}`;
+    _cacheTitleCanvas(key, canvas) {
+        if (this.titleCache.size >= 96 && !this.titleCache.has(key)) {
+            const oldest = this.titleCache.keys().next().value;
+            if (oldest !== undefined) this.titleCache.delete(oldest);
+        }
+        this.titleCache.set(key, canvas);
+    }
+
+    _isTitleAnimatedAt(clip, localSec) {
+        if (!clip || localSec === null || localSec === undefined) return false;
+        const fps = this.seq?.fps || 30;
+        const durSec = fps > 0 ? (clip.frames || 0) / fps : 0;
+        if (clip.kinetic) return true;
+        if ((clip.animInSec || 0) > 0 && localSec < clip.animInSec) return true;
+        if ((clip.animOutSec || 0) > 0 && durSec > 0 && localSec > durSec - clip.animOutSec) return true;
+        return false;
+    }
+
+    _requestTitleFrame(clip, key, w, h, frame = -1) {
         if (this.titleCache.has(key)) return this.titleCache.get(key);
         if (!this.engine || this.titleInFlight.has(key)) return null;
         this.titleInFlight.add(key);
-        this.engine.call('titleImage', clip.id, w, h).then((rgba) => {
+        const call = frame < 0
+            ? this.engine.call('titleImage', clip.id, w, h)
+            : this.engine.call('titleImageAt', clip.id, w, h, frame);
+        call.then((rgba) => {
             this.titleInFlight.delete(key);
             if (!rgba || rgba.length !== w * h * 4) return;
             const c = document.createElement('canvas');
@@ -137,12 +162,55 @@ export class Player {
             const ctx = c.getContext('2d');
             const imgData = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h);
             ctx.putImageData(imgData, 0, 0);
-            this.titleCache.set(key, c);
+            this._cacheTitleCanvas(key, c);
             if (!this._playing) this._drawAt(this._time);
         }).catch(() => {
             this.titleInFlight.delete(key);
         });
         return null;
+    }
+
+    _ensureTitle(clip, localSec = null) {
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const fps = this.seq?.fps || 30;
+        const holdKey = `${clip.id}:${w}x${h}:${clip.text || ''}:hold`;
+        if (this._isTitleAnimatedAt(clip, localSec)) {
+            const qFrame = Math.max(0, Math.min(Math.max(0, (clip.frames || 1) - 1), Math.round((Math.floor(Math.max(0, localSec) * 12) / 12) * fps)));
+            const animKey = `${clip.id}:${w}x${h}:${clip.text || ''}:f${qFrame}`;
+            const hit = this._requestTitleFrame(clip, animKey, w, h, qFrame);
+            if (hit) return { canvas: hit, animated: true };
+            const hold = this._requestTitleFrame(clip, holdKey, w, h, -1);
+            return hold ? { canvas: hold, animated: false } : null;
+        }
+        const hold = this._requestTitleFrame(clip, holdKey, w, h, -1);
+        return hold ? { canvas: hold, animated: false } : null;
+    }
+
+    _prewarmTitle(clip) {
+        if (!this.engine || !clip) return;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const fps = this.seq?.fps || 30;
+        const durSec = fps > 0 ? (clip.frames || 0) / fps : 0;
+        this._requestTitleFrame(clip, `${clip.id}:${w}x${h}:${clip.text || ''}:hold`, w, h, -1);
+        if (!clip.kinetic && !(clip.animInSec > 0) && !(clip.animOutSec > 0)) return;
+        const steps = new Set();
+        if (clip.kinetic || (clip.animInSec || 0) > 0) {
+            const inEnd = clip.kinetic ? Math.min(durSec, Math.max(clip.animInSec || 1.2, 1.2)) : Math.min(durSec, clip.animInSec);
+            for (let t = 0; t <= inEnd; t += 1 / 12) {
+                steps.add(Math.max(0, Math.min(Math.max(0, (clip.frames || 1) - 1), Math.round((Math.floor(t * 12) / 12) * fps))));
+            }
+        }
+        if ((clip.animOutSec || 0) > 0 && durSec > 0) {
+            const outStart = Math.max(0, durSec - clip.animOutSec);
+            for (let t = outStart; t <= durSec; t += 1 / 12) {
+                steps.add(Math.max(0, Math.min(Math.max(0, (clip.frames || 1) - 1), Math.round((Math.floor(t * 12) / 12) * fps))));
+            }
+        }
+        for (const f of Array.from(steps).slice(0, 28)) {
+            this._requestTitleFrame(clip, `${clip.id}:${w}x${h}:${clip.text || ''}:f${f}`, w, h, f);
+        }
     }
 
     load(sequence, mediaByPath) {
@@ -176,7 +244,7 @@ export class Player {
                 if (c.path) this._ensureAudio(c.path);
             }
             for (const c of sequence.rows.titles || []) {
-                this._ensureTitle(c);
+                this._prewarmTitle(c);
             }
         }
 
@@ -356,19 +424,24 @@ export class Player {
             const start = tc.start / fps;
             const end = (tc.start + tc.frames) / fps;
             if (t < start || t >= end) continue;
-            const titleCanvas = this._ensureTitle(tc);
-            if (!titleCanvas) continue;
+            const localSec = Math.max(0, t - start);
+            const entry = this._ensureTitle(tc, localSec);
+            if (!entry?.canvas) continue;
+            if (entry.animated) {
+                ctx.drawImage(entry.canvas, 0, 0, w, h);
+                continue;
+            }
             let titleAlpha = 1;
             const ramp = 0.3;
-            if (tc.animIn && t - start < ramp) titleAlpha *= Math.max(0, (t - start) / ramp);
+            if (tc.animIn && localSec < ramp) titleAlpha *= Math.max(0, localSec / ramp);
             if (tc.animOut && end - t < ramp) titleAlpha *= Math.max(0, (end - t) / ramp);
             if (titleAlpha < 1) {
                 ctx.save();
                 ctx.globalAlpha = titleAlpha;
-                ctx.drawImage(titleCanvas, 0, 0, w, h);
+                ctx.drawImage(entry.canvas, 0, 0, w, h);
                 ctx.restore();
             } else {
-                ctx.drawImage(titleCanvas, 0, 0, w, h);
+                ctx.drawImage(entry.canvas, 0, 0, w, h);
             }
         }
     }

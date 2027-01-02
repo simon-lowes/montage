@@ -485,8 +485,17 @@ std::string Session::sequenceOf(const Project& p, const Sequence& s) const {
             o.insert("fadeOut", simple::fadeOf(s, rc.clip, edit::Edge::Out));
             o.insert("dissolveAfter", simple::dissolveAfter(s, rc.clip));
             o.insert("text", QString::fromStdString(clipText(c)));
-            o.insert("animIn", c.isGenerator() && (c.generator.p("anim_in", 0, 0) > 0 || c.generator.p("text_anim", 0, 0) > 0));
-            o.insert("animOut", c.isGenerator() && (c.generator.p("anim_out", 0, 0) > 0 || c.generator.p("text_anim_out", 0, 0) > 0));
+            const bool hasAnimIn = c.isGenerator() && c.generator.p("anim_in", 0, 0) > 0;
+            const bool hasAnimOut = c.isGenerator() && c.generator.p("anim_out", 0, 0) > 0;
+            const bool hasTextAnim = c.isGenerator() && c.generator.p("text_anim", 0, 0) > 0;
+            const bool hasTextAnimOut = c.isGenerator() && c.generator.p("text_anim_out", 0, 0) > 0;
+            o.insert("animIn", hasAnimIn || hasTextAnim);
+            o.insert("animOut", hasAnimOut || hasTextAnimOut);
+            o.insert("kinetic", hasTextAnim);
+            o.insert("animInSec", std::max(hasAnimIn ? c.generator.p("anim_in_dur", 0, 0.5) : 0.0,
+                                           hasTextAnim ? c.generator.p("text_anim_dur", 0, 1.0) : 0.0));
+            o.insert("animOutSec", std::max(hasAnimOut ? c.generator.p("anim_out_dur", 0, 0.5) : 0.0,
+                                            hasTextAnimOut ? c.generator.p("text_anim_out_dur", 0, 0.6) : 0.0));
             o.insert("fullModeWork", rc.fullModeWork);
             arr.append(o);
         }
