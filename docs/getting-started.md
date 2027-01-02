@@ -5,6 +5,9 @@ quickly; Full is the whole editor. Switch between them at any time with the Simp
 in the View menu. Nothing is converted and nothing is lost: both work on the same project file, with the same undo
 history, and export with the same renderer.
 
+**[Try Simple mode in your browser](https://montage.simonlowes.cloud)** — a rudimentary preview that runs locally in
+your browser with nothing to install or upload (Steady shaky shots stays in the desktop app).
+
 - [Make a video in four steps](#make-a-video-in-four-steps)
 - [The story row](#the-story-row)
 - [Ideas](#ideas)

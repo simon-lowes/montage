@@ -191,6 +191,14 @@ def make_payloads(environment_id: str, beta_path: str) -> dict[str, dict[str, An
             "internalPath": "/",
         },
         "create_reports": {"name": REPORTS_APP_NAME, "environmentId": environment_id},
+        "build_reports": {
+            "buildType": "dockerfile",
+            "dockerfile": "Dockerfile",
+            "dockerContextPath": "",
+            "dockerBuildStage": "",
+            "herokuVersion": "",
+            "railpackVersion": "",
+        },
         "domain_reports": {
             "host": REPORTS_HOST,
             "path": "/",
@@ -342,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
         rep_id = str(created.get("applicationId") or "")
     if not rep_id:
         raise DeployError("failed to resolve montage-reports applicationId")
+    http_json(f"{DOKPLOY_BASE_URL}/application.saveBuildType", dk_headers, "POST", {"applicationId": rep_id, **payloads["build_reports"]})
     http_json(
         f"{DOKPLOY_BASE_URL}/application.saveEnvironment",
         dk_headers,
