@@ -41,4 +41,8 @@ COPY --from=build /app/web/starter/ /usr/share/nginx/html/starter/
 COPY --from=build /out/montage_web.js /out/montage_web.wasm /out/asset-names.js /usr/share/nginx/html/engine-build/
 COPY --from=build /out/montage_web.*.wasm /usr/share/nginx/html/engine-build/
 
+RUN BUNDLE_HASH="$(find /usr/share/nginx/html -type f -exec sha256sum {} + | sort | sha256sum | cut -c1-10)" \
+    && sed -i -E "s#(href|src)=\"\./(style\.css|app\.js)\"#\1=\"/v/${BUNDLE_HASH}/\2\"#g" /usr/share/nginx/html/index.html \
+    && sed -i -E "s#(href|src)=\"/(style\.css|app\.js)\"#\1=\"/v/${BUNDLE_HASH}/\2\"#g" /usr/share/nginx/html/_beta/index.html
+
 EXPOSE 80

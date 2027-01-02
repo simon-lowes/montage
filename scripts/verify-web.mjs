@@ -35,6 +35,8 @@ function startServer() {
         const server = http.createServer((req, res) => {
             const rawPath = (req.url || '/').split('?')[0];
             let rel = decodeURIComponent(rawPath);
+            rel = rel.replace(/^\/v\/[0-9a-f]+\/(_beta(?:\/.*)?)$/, '/_beta/');
+            rel = rel.replace(/^\/v\/[0-9a-f]+\/(.+)$/, '/$1');
             if (rel.endsWith('/')) rel += 'index.html';
             const full = path.resolve(WEB_DIR, '.' + rel);
             if (!full.startsWith(WEB_DIR + path.sep) && full !== WEB_DIR) {
@@ -50,7 +52,7 @@ function startServer() {
             const ext = path.extname(full).toLowerCase();
             res.writeHead(200, {
                 'content-type': MIME[ext] || 'application/octet-stream',
-                'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+                'cache-control': /montage_web\.[0-9a-f]+\.(?:wasm|js)$/.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache',
                 'content-security-policy': "default-src 'self'; connect-src 'self' https://reports.montage.simonlowes.cloud; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src 'self' blob:",
             });
             fs.createReadStream(full).pipe(res);
@@ -527,7 +529,8 @@ async function main() {
                 const res = await window.__montageExport({ sequence: seq, shape: 'phone' });
                 const blob = res.blob;
                 window.__lastExportBlob = blob;
-                const mb = await import('./vendor/mediabunny.mjs');
+                const appSrc = document.querySelector('script[type="module"][src*="app.js"]')?.src || location.href;
+                const mb = await import(new URL('./vendor/mediabunny.mjs', appSrc).href);
                 const input = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(blob) });
                 try {
                     const vt = await input.getPrimaryVideoTrack();
@@ -782,6 +785,15 @@ async function main() {
         } finally {
             polishPage.close();
         }
+
+        await check('unhashed scripts send no-cache', async () => {
+            for (const p of ['/app.js', '/worker.js', '/engine-build/asset-names.js']) {
+                const resp = await fetch(`${baseUrl}${p}`);
+                assert.equal(resp.status, 200, `expected 200 for ${p}, got ${resp.status}`);
+                const cc = resp.headers.get('cache-control') || '';
+                assert.match(cc, /no-cache/i, `expected Cache-Control to include no-cache for ${p}, got "${cc}"`);
+            }
+        });
 
         console.log(`\n${passed} checks passed`);
     } finally {

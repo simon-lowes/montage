@@ -10,11 +10,26 @@ try {
 
 let sessionPromise = null;
 
+function loadModule(wasmFile) {
+    return MontageEngine({
+        locateFile: (file) => './engine-build/' + (file === 'montage_web.wasm' && wasmFile ? wasmFile : file),
+    }).then((mod) => new mod.Session());
+}
+
 function ensureSession() {
     if (!sessionPromise) {
-        sessionPromise = MontageEngine({
-            locateFile: (file) => './engine-build/' + (file === 'montage_web.wasm' && self.MONTAGE_WASM_FILE ? self.MONTAGE_WASM_FILE : file),
-        }).then((mod) => new mod.Session());
+        const hashed = self.MONTAGE_WASM_FILE || '';
+        sessionPromise = loadModule(hashed)
+            .catch((err) => {
+                if (hashed && hashed !== 'montage_web.wasm') {
+                    return loadModule('montage_web.wasm');
+                }
+                throw err;
+            })
+            .catch((err) => {
+                sessionPromise = null;
+                throw err;
+            });
     }
     return sessionPromise;
 }
