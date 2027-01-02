@@ -65,6 +65,7 @@ export function renderTiles(container, tiles, { onAddToStory, onAddSampleMusic, 
             const img = document.createElement('img');
             img.src = t.thumbUrl;
             img.alt = '';
+            img.draggable = false;
             mediaBox.appendChild(img);
         } else if (t.kind === 'audio') {
             const wave = document.createElement('div');
@@ -73,7 +74,7 @@ export function renderTiles(container, tiles, { onAddToStory, onAddSampleMusic, 
             const bars = document.createElement('span');
             bars.className = 'tile-waveform';
             for (let i = 0; i < 11; i++) bars.appendChild(document.createElement('i'));
-            wave.append(iconEl('music'), bars);
+            wave.append(iconEl(t.role === 'sound' ? 'sound' : 'music'), bars);
             mediaBox.appendChild(wave);
         } else {
             const ph = document.createElement('div');
@@ -98,19 +99,42 @@ export function renderTiles(container, tiles, { onAddToStory, onAddSampleMusic, 
             mediaBox.appendChild(bar);
         }
 
-        if (t.status === 'ready' && t.id && onAddToStory) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'tile-add';
-            btn.dataset.testid = 'tile-add';
-            btn.append(iconEl('plus'), document.createTextNode(t.kind === 'audio' ? 'Use music' : 'Add'));
-            btn.setAttribute('aria-label', `Add ${t.name} to story`);
-            btn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                onAddToStory(t);
+        if (t.status === 'ready' && t.id) {
+            const role = t.role || (t.kind === 'audio' ? 'music' : 'story');
+            card.draggable = true;
+            card.addEventListener('dragstart', (ev) => {
+                if (ev.dataTransfer) {
+                    ev.dataTransfer.effectAllowed = 'copy';
+                    ev.dataTransfer.setData('application/x-montage-media', JSON.stringify({
+                        id: t.id,
+                        kind: t.kind,
+                        role,
+                        name: t.name,
+                    }));
+                }
+                card.classList.add('is-dragging');
             });
-            mediaBox.appendChild(btn);
-            card.addEventListener('dblclick', () => onAddToStory(t));
+            card.addEventListener('dragend', () => {
+                card.classList.remove('is-dragging');
+                document.querySelectorAll('.story-row-track.is-drop-target').forEach((el) => {
+                    el.classList.remove('is-drop-target');
+                });
+            });
+            if (onAddToStory) {
+                card.addEventListener('dblclick', () => onAddToStory(t));
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'tile-add';
+                btn.dataset.testid = 'tile-add';
+                const label = role === 'sound' ? 'Add sound' : (t.kind === 'audio' ? 'Use music' : 'Add');
+                btn.append(iconEl('plus'), document.createTextNode(label));
+                btn.setAttribute('aria-label', `Add ${t.name} to story`);
+                btn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    onAddToStory(t);
+                });
+                mediaBox.appendChild(btn);
+            }
         }
 
         card.appendChild(mediaBox);

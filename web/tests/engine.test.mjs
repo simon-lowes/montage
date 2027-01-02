@@ -292,3 +292,50 @@ test('looks, setLook, addStarterTitle, exportProject, and idea mediaPaths', asyn
     s.delete();
 });
 
+test('45s stereo audio beat analysis is fast with LUT resampler', async () => {
+    const s = await makeSession();
+    const song = JSON.parse(s.addMedia(JSON.stringify({
+        path: '/media/1/long-beat.ogg',
+        name: 'long-beat.ogg',
+        kind: 'audio',
+        duration: 45.0,
+        width: 0,
+        height: 0,
+        fps: 0,
+        hasAudio: true,
+    })));
+    s.setSound('/media/1/long-beat.ogg', makeBeatSound(45, 118, 48000));
+    const t0 = performance.now();
+    const res = JSON.parse(s.analyse(song.id));
+    const elapsedMs = performance.now() - t0;
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.ok(Array.isArray(res.done) && res.done.includes('beats'), `expected beats detected, got ${JSON.stringify(res)}`);
+    assert.ok(elapsedMs < 8000, `expected 45s beat analysis < 8000ms, took ${elapsedMs.toFixed(1)}ms`);
+    s.delete();
+});
+
+test('titleImageAt renders progressive kinetic word-by-word frames', async () => {
+    const s = await makeSession();
+    const seq = JSON.parse(s.edit(JSON.stringify({
+        op: 'addStarterTitle',
+        at: 0,
+        id: 'starter_title_kinetic',
+        name: 'Word by word',
+        params: { size: 96, bold: 1, shadow: 4, shadow_opacity: 50, text_anim: 1, text_anim_by: 1, text_anim_dur: 1.0, text_anim_out: 1 },
+        strings: { text: 'Every frame tells a story' },
+    })));
+    assert.equal(seq.ok, true, JSON.stringify(seq));
+    const tc = seq.rows.titles[0];
+    assert.equal(tc.kinetic, true, `expected kinetic metadata, got ${JSON.stringify(tc)}`);
+    assert.equal(typeof s.titleImageAt, 'function', 'Session.titleImageAt must be exported');
+
+    const countOpaque = (rgba) => {
+        let n = 0;
+        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] > 16) n++;
+        return n;
+    };
+    const earlyOpaque = countOpaque(s.titleImageAt(tc.id, 320, 180, 2));
+    const midOpaque = countOpaque(s.titleImageAt(tc.id, 320, 180, 45));
+    assert.ok(midOpaque > earlyOpaque * 1.5, `expected mid frame (${midOpaque}) to reveal more pixels than early frame (${earlyOpaque})`);
+    s.delete();
+});

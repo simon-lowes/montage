@@ -4,7 +4,12 @@ import { frames, probe, sound, thumbnail } from './decode.js';
 let mediaCounter = 1;
 
 export async function ingestFiles(files, { engine, onTileUpdate, onEngineItem, onIdeasRefresh }) {
-    for (const file of files) {
+    const list = Array.from(files || []);
+    let refreshedEarly = false;
+    let ingestedAny = false;
+
+    for (let idx = 0; idx < list.length; idx++) {
+        const file = list[idx];
         const key = mediaCounter++;
         const enginePath = `/media/${key}/${file.name}`;
         const tile = {
@@ -12,6 +17,7 @@ export async function ingestFiles(files, { engine, onTileUpdate, onEngineItem, o
             name: file.name,
             path: enginePath,
             file,
+            role: file.__montageRole || null,
             status: 'reading',
             progress: 0.05,
             error: null,
@@ -33,6 +39,7 @@ export async function ingestFiles(files, { engine, onTileUpdate, onEngineItem, o
         }
 
         tile.kind = info.kind;
+        tile.role = tile.role || (info.kind === 'audio' ? 'music' : 'story');
         tile.duration = info.duration;
         tile.codec = info.codec || '';
         tile.width = info.width;
@@ -60,10 +67,14 @@ export async function ingestFiles(files, { engine, onTileUpdate, onEngineItem, o
             continue;
         }
         tile.id = added.id;
+        ingestedAny = true;
         onEngineItem(tile);
 
-        // Offer ideas that need no analysis right away.
-        await onIdeasRefresh?.();
+        // Offer ideas that need no analysis right away once for the first picture item in a batch.
+        if (!refreshedEarly && list.length === 1 && (info.kind === 'video' || info.kind === 'still')) {
+            refreshedEarly = true;
+            await onIdeasRefresh?.();
+        }
 
         try {
             if (info.kind === 'video' || info.kind === 'still') {
@@ -98,12 +109,15 @@ export async function ingestFiles(files, { engine, onTileUpdate, onEngineItem, o
                 tile.error = Object.values(result.failed)[0];
             }
             onTileUpdate(tile);
-            await onIdeasRefresh?.();
         } catch {
             tile.status = 'error';
             tile.error = "This file can't be read";
             tile.progress = 0;
             onTileUpdate(tile);
         }
+    }
+
+    if (ingestedAny) {
+        await onIdeasRefresh?.();
     }
 }

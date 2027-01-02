@@ -116,6 +116,10 @@ async function boot() {
     const addBtn = document.getElementById('add-media-btn');
     const welcomeChooseBtn = document.getElementById('welcome-choose-btn');
     const overlaySampleBtn = document.querySelector('[data-testid="load-sample-kit-overlay-btn"]');
+    const welcomeHeading = document.getElementById('welcome-heading');
+    const welcomeCopy = document.getElementById('welcome-copy');
+    const welcomeStatus = document.getElementById('welcome-status');
+    const welcomeStatusText = document.getElementById('welcome-status-text');
     const starterBtn = document.getElementById('starter-pack-btn');
     const starterPopover = document.getElementById('starter-popover');
     const fileInput = document.getElementById('file-input');
@@ -160,6 +164,8 @@ async function boot() {
     let lastPlaying = false;
     let previewingIdea = false;
     let loadingSamples = false;
+    let ingestingCount = 0;
+    let ingestLabel = '';
     let storyView = null;
     let ideasView = null;
 
@@ -167,8 +173,33 @@ async function boot() {
         if (!emptyOverlay) return;
         const hasClips = (currentSequence?.rows?.story?.length || 0) > 0
             || (currentSequence?.rows?.titles?.length || 0) > 0
-            || (currentSequence?.rows?.music?.length || 0) > 0;
-        emptyOverlay.hidden = tiles.length > 0 || hasClips || previewingIdea;
+            || (currentSequence?.rows?.music?.length || 0) > 0
+            || (currentSequence?.rows?.voice?.length || 0) > 0;
+        emptyOverlay.hidden = hasClips || previewingIdea;
+        const busy = loadingSamples || ingestingCount > 0;
+        const sampleBtns = document.querySelectorAll('[data-testid="load-sample-kit-btn"], [data-testid="load-sample-kit-overlay-btn"]');
+        sampleBtns.forEach((b) => {
+            b.disabled = busy;
+            if (b === overlaySampleBtn) {
+                b.hidden = !busy && tiles.length > 0;
+            }
+            setButtonLabel(b, 'sample', busy ? 'Loading…' : 'Try sample clips');
+        });
+        if (!emptyOverlay.hidden) {
+            if (welcomeStatus) welcomeStatus.hidden = !busy;
+            if (busy && welcomeStatusText) {
+                welcomeStatusText.textContent = ingestLabel || 'Loading sample clips…';
+            }
+            if (welcomeHeading && welcomeCopy) {
+                if (!busy && tiles.length > 0) {
+                    welcomeHeading.textContent = 'Your media is ready';
+                    welcomeCopy.textContent = 'Play or apply an Idea on the right, or drag clips into the Story row below.';
+                } else {
+                    welcomeHeading.textContent = 'Add photos, videos and music';
+                    welcomeCopy.textContent = 'Montage builds up to three edit ideas right in your browser using the same C++ engine as the desktop app. Nothing leaves your computer.';
+                }
+            }
+        }
     };
 
     const updateTimeUi = () => {
@@ -281,19 +312,55 @@ async function boot() {
     const loadSampleKit = async () => {
         if (!engine || loadingSamples) return;
         loadingSamples = true;
-        const buttons = document.querySelectorAll('[data-testid="load-sample-kit-btn"], [data-testid="load-sample-kit-overlay-btn"]');
-        buttons.forEach((b) => { b.disabled = true; });
+        ingestLabel = 'Loading sample clips…';
+        syncEmptyOverlay();
         try {
             const files = await buildSampleKit(starterBase, (msg) => {
+                ingestLabel = msg;
                 status.textContent = msg;
+                syncEmptyOverlay();
             });
+            ingestLabel = 'Analysing clips and music beat…';
+            syncEmptyOverlay();
             await handleFiles(files);
-            status.textContent = 'Sample kit ready — try an idea or edit the story row';
+            if (!(currentSequence?.rows?.story?.length > 0)) {
+                const ideas = ideasView?.getIdeas?.() || [];
+                const top = ideas.find((i) => i.recipe === 'music-cut') || ideas[0];
+                if (top) {
+                    const seq = await engine.call('useIdea', top.key);
+                    if (seq && seq.ok !== false) {
+                        if (player) player.pause();
+                        playheadSeconds = 0;
+                        storyView.setSequence(seq);
+                        if (player) player.seek(0);
+                        updateTimeUi();
+                        status.textContent = 'Sample cut ready — press Play, try another Idea, or edit below';
+                    }
+                } else {
+                    status.textContent = 'Sample kit ready — try an idea or edit the story row';
+                }
+            } else {
+                status.textContent = 'Sample kit ready — try an idea or edit the story row';
+            }
         } catch (err) {
             status.textContent = err?.message || 'Could not create sample clips';
         } finally {
             loadingSamples = false;
-            buttons.forEach((b) => { b.disabled = false; });
+            ingestLabel = '';
+            syncEmptyOverlay();
+        }
+    };
+
+    const addTileToStory = async (tile) => {
+        if (!engine || !tile?.id || !storyView) return;
+        const fps = currentSequence?.fps || 30;
+        const atFrame = Math.max(0, Math.round(playheadSeconds * fps));
+        if (tile.kind === 'audio' && tile.role === 'sound') {
+            await storyView.runEdit({ op: 'addVoice', media: tile.id, at: atFrame });
+        } else if (tile.kind === 'audio') {
+            await storyView.runEdit({ op: 'addMusic', media: tile.id, at: 0 });
+        } else {
+            await storyView.runEdit({ op: 'add', media: tile.id, index: -1 });
         }
     };
 
@@ -301,35 +368,48 @@ async function boot() {
         renderTiles(tilesEl, tiles, {
             onOpenPicker: openPicker,
             onLoadSampleKit: loadSampleKit,
-            onAddToStory: async (tile) => {
-                if (!engine || !tile.id || !storyView) return;
-                const op = tile.kind === 'audio' ? 'addMusic' : 'add';
-                await storyView.runEdit(
-                    op === 'addMusic' ? { op, media: tile.id, at: 0 } : { op, media: tile.id, index: -1 }
-                );
-            },
+            onAddToStory: addTileToStory,
             onAddSampleMusic: loadSampleMusic,
         });
         syncEmptyOverlay();
     };
 
-    const refreshIdeas = async () => {
+    const refreshIdeas = async ({ push = false } = {}) => {
         if (!engine || !ideasView) return;
         const ideas = await engine.call('ideas', 3);
-        ideasView.setIdeas(Array.isArray(ideas) ? ideas : []);
+        ideasView.setIdeas(Array.isArray(ideas) ? ideas : [], { push });
     };
 
     const handleFiles = async (fileList) => {
-        if (!engine || !fileList || fileList.length === 0) return;
-        await ingestFiles(Array.from(fileList), {
-            engine,
-            onTileUpdate: (tile) => {
-                if (!tiles.includes(tile)) tiles.push(tile);
-                paintTiles();
-            },
-            onEngineItem: (tile) => filesByPath.set(tile.path, tile.file),
-            onIdeasRefresh: refreshIdeas,
-        });
+        if (!engine || !fileList || fileList.length === 0) return [];
+        const added = [];
+        ingestingCount++;
+        if (!ingestLabel) ingestLabel = 'Reading media…';
+        syncEmptyOverlay();
+        try {
+            await ingestFiles(Array.from(fileList), {
+                engine,
+                onTileUpdate: (tile) => {
+                    if (!tiles.includes(tile)) tiles.push(tile);
+                    if (tile.status === 'analysing') {
+                        ingestLabel = `Analysing ${tile.name}…`;
+                    } else if (tile.status === 'reading') {
+                        ingestLabel = `Reading ${tile.name}…`;
+                    }
+                    paintTiles();
+                },
+                onEngineItem: (tile) => {
+                    filesByPath.set(tile.path, tile.file);
+                    added.push(tile);
+                },
+                onIdeasRefresh: () => refreshIdeas({ push: false }),
+            });
+        } finally {
+            ingestingCount = Math.max(0, ingestingCount - 1);
+            if (ingestingCount === 0 && !loadingSamples) ingestLabel = '';
+            syncEmptyOverlay();
+        }
+        return added;
     };
 
     paintTiles();
@@ -371,7 +451,7 @@ async function boot() {
         });
         ideasView = createIdeasView(ideasEl, {
             engine,
-            getAudioItems: () => tiles.filter((t) => t.kind === 'audio' && t.id),
+            getAudioItems: () => tiles.filter((t) => t.kind === 'audio' && t.role !== 'sound' && t.id),
             getThumbForPath,
             getFallbackThumbs,
             onPlay: (previewSeq, idea) => {
@@ -385,7 +465,13 @@ async function boot() {
                 updateTimeUi();
                 status.textContent = `Previewing: ${idea.title || idea.recipe}`;
             },
-            onSequence: (seq) => storyView.setSequence(seq),
+            onSequence: (seq) => {
+                if (player) player.pause();
+                playheadSeconds = 0;
+                storyView.setSequence(seq);
+                if (player) player.seek(0);
+                updateTimeUi();
+            },
             onPrefsChanged: writeSavedPrefs,
             onStatus: (msg) => { status.textContent = msg; },
         });
@@ -401,8 +487,16 @@ async function boot() {
                     if (!resp.ok) throw new Error(`Could not load ${m.name}`);
                     const blob = await resp.blob();
                     const file = new File([blob], baseName(m.file), { type: blob.type || 'audio/ogg' });
-                    await handleFiles([file]);
-                    status.textContent = `Added ${m.name}`;
+                    file.__montageRole = m.kind === 'sound' ? 'sound' : 'music';
+                    const added = await handleFiles([file]);
+                    const addedTile = added[0];
+                    if (m.kind === 'sound' && addedTile?.id && (currentSequence?.rows?.story?.length || 0) > 0) {
+                        const fps = currentSequence?.fps || 30;
+                        await storyView.runEdit({ op: 'addVoice', media: addedTile.id, at: Math.max(0, Math.round(playheadSeconds * fps)) });
+                        status.textContent = `Added ${m.name} at playhead`;
+                    } else {
+                        status.textContent = `Added ${m.name}`;
+                    }
                 } catch (err) {
                     status.textContent = err?.message || `Could not load ${m.name}`;
                 }

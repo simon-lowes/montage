@@ -274,9 +274,9 @@ function paintCamp(ctx, t, dur) {
 }
 
 const SCENES = [
-    { name: 'Dawn over the hills', duration: 2.8, paint: paintDawn },
-    { name: 'Harbour quay', duration: 3.0, paint: paintHarbour },
-    { name: 'Camp under the stars', duration: 2.8, paint: paintCamp },
+    { name: 'Dawn over the hills', duration: 6.0, paint: paintDawn },
+    { name: 'Harbour quay', duration: 6.0, paint: paintHarbour },
+    { name: 'Camp under the stars', duration: 6.0, paint: paintCamp },
 ];
 
 async function pickSampleCodec() {
@@ -359,7 +359,40 @@ async function encodeScenePng(scene) {
     return new File([blob], `${scene.name}.png`, { type: 'image/png' });
 }
 
+const PREBUNDLED_CLIPS = [
+    { file: 'aerial-sea.mp4', name: 'Aerial sea.mp4' },
+    { file: 'summer-meadow.mp4', name: 'Summer meadow.mp4' },
+    { file: 'golden-sunset.mp4', name: 'Golden sunset.mp4' },
+];
+
 export async function buildSampleKit(starterBaseUrl, onProgress = null) {
+    onProgress?.('Loading sample clips…');
+    try {
+        const clipBase = new URL('../sample-clips/', import.meta.url);
+        const clipPromises = PREBUNDLED_CLIPS.map(async (entry) => {
+            const resp = await fetch(new URL(entry.file, clipBase));
+            if (!resp.ok) throw new Error(`Sample clip missing: ${entry.file}`);
+            const blob = await resp.blob();
+            return new File([blob], entry.name, { type: 'video/mp4' });
+        });
+        const musicPromise = fetch(new URL('media/chill-lofi.ogg', starterBaseUrl))
+            .then(async (resp) => {
+                if (!resp.ok) return null;
+                const blob = await resp.blob();
+                const file = new File([blob], 'Chill lofi.ogg', { type: 'audio/ogg' });
+                file.__montageRole = 'music';
+                return file;
+            })
+            .catch(() => null);
+
+        const [clips, music] = await Promise.all([Promise.all(clipPromises), musicPromise]);
+        const out = [...clips];
+        if (music) out.push(music);
+        return out;
+    } catch {
+        // Offline/dev fallback: synthesize 6 s painted clips locally.
+    }
+
     const files = [];
     const codec = await pickSampleCodec();
     for (let i = 0; i < SCENES.length; i++) {
@@ -380,7 +413,9 @@ export async function buildSampleKit(starterBaseUrl, onProgress = null) {
         const resp = await fetch(new URL('media/chill-lofi.ogg', starterBaseUrl));
         if (resp.ok) {
             const blob = await resp.blob();
-            files.push(new File([blob], 'Chill lofi.ogg', { type: 'audio/ogg' }));
+            const file = new File([blob], 'Chill lofi.ogg', { type: 'audio/ogg' });
+            file.__montageRole = 'music';
+            files.push(file);
         }
     } catch {
         // Music stays optional if offline.

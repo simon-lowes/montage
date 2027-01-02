@@ -102,17 +102,18 @@ AudioBufferPtr sound(const std::string& path, int sampleRate, std::string* error
         if (error) *error = "Its sound is not ready";
         return nullptr;
     }
-    std::vector<float> stereo = web::resample(*raw, 2, web::kSoundRate, sampleRate);
     auto buf = std::make_shared<AudioBuffer>();
     buf->sampleRate = sampleRate;
     if (channels.size() == 1) {
-        const size_t frames = stereo.size() / 2;
+        const size_t inFrames = raw->size() / 2;
+        std::vector<float> mono(inFrames);
+        const float* src = raw->data();
+        for (size_t i = 0; i < inFrames; ++i) mono[i] = 0.5f * (src[i * 2] + src[i * 2 + 1]);
         buf->channels = 1;
-        buf->samples.resize(frames);
-        for (size_t i = 0; i < frames; ++i) buf->samples[i] = 0.5f * (stereo[i * 2] + stereo[i * 2 + 1]);
+        buf->samples = web::resample(mono, 1, web::kSoundRate, sampleRate);
     } else {
         buf->channels = 2;
-        buf->samples = std::move(stereo);
+        buf->samples = web::resample(*raw, 2, web::kSoundRate, sampleRate);
     }
     return buf;
 }

@@ -76,8 +76,12 @@
                             <i class="mark-purple"></i>
                             <i class="mark-green"></i>
                         </span>
-                        <h1>Add photos, videos and music</h1>
-                        <p>Montage builds up to three edit ideas right in your browser using the same C++ engine as the desktop app. Nothing leaves your computer.</p>
+                        <h1 id="welcome-heading">Add photos, videos and music</h1>
+                        <p id="welcome-copy">Montage builds up to three edit ideas right in your browser using the same C++ engine as the desktop app. Nothing leaves your computer.</p>
+                        <div class="welcome-status" id="welcome-status" data-testid="welcome-status" hidden role="status" aria-live="polite">
+                            <span class="welcome-spinner" aria-hidden="true"></span>
+                            <span id="welcome-status-text">Loading sample clips…</span>
+                        </div>
                         <div class="welcome-actions">
                             <button type="button" class="primary" id="welcome-choose-btn">Choose files</button>
                             <button type="button" data-testid="load-sample-kit-overlay-btn">Try sample clips</button>

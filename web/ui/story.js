@@ -134,7 +134,8 @@ export function createStoryView(container, {
         head.className = 'inspector-head';
         const title = document.createElement('span');
         title.className = 'inspector-title';
-        title.textContent = row === 'titles' ? (clip.text || 'Title') : (clip.name || baseName(clip.path) || 'Clip');
+        const fmtTitleLine = (s) => (s || 'Title').replace(/\s*\n+\s*/g, ' · ');
+        title.textContent = row === 'titles' ? fmtTitleLine(clip.text) : (clip.name || baseName(clip.path) || 'Clip');
         const dur = document.createElement('span');
         dur.className = 'inspector-dur';
         dur.textContent = fmtSec(clip.frames, seq.fps);
@@ -143,14 +144,23 @@ export function createStoryView(container, {
 
         if (row === 'titles') {
             const label = document.createElement('label');
-            label.className = 'inspector-field';
+            label.className = 'inspector-field inspector-textarea-field';
             const span = document.createElement('span');
             span.textContent = 'Text';
-            const input = document.createElement('input');
-            input.type = 'text';
+            const input = document.createElement('textarea');
+            input.rows = 2;
+            input.className = 'inspector-textarea';
+            input.dataset.testid = 'title-text-input';
             input.value = clip.text || '';
             input.setAttribute('aria-label', 'Title text');
-            input.addEventListener('change', () => runEdit({ op: 'setText', clip: clip.id, text: input.value }));
+            const commit = () => runEdit({ op: 'setText', clip: clip.id, text: input.value });
+            input.addEventListener('change', commit);
+            input.addEventListener('keydown', (ev) => {
+                if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+                    ev.preventDefault();
+                    commit();
+                }
+            });
             label.append(span, input);
             bar.appendChild(label);
         }
@@ -353,6 +363,38 @@ export function createStoryView(container, {
         rulerRow.append(rulerCorner, rulerTrack);
         inner.appendChild(rulerRow);
 
+        const hasMediaPayload = (ev) => Array.from(ev.dataTransfer?.types || []).includes('application/x-montage-media');
+        const readMediaPayload = (ev) => {
+            try {
+                const raw = ev.dataTransfer?.getData('application/x-montage-media');
+                return raw ? JSON.parse(raw) : null;
+            } catch {
+                return null;
+            }
+        };
+        const selectClipAndReveal = (clip, rowKey) => {
+            selectedId = clip.id;
+            if (seq?.fps > 0 && (rowKey === 'story' || rowKey === 'titles')) {
+                const cur = getPlayheadSeconds?.() || 0;
+                const startSec = (clip.start || 0) / seq.fps;
+                const durSec = (clip.frames || 0) / seq.fps;
+                const endSec = startSec + durSec;
+                if (cur < startSec || cur >= endSec - 0.001) {
+                    const offset = rowKey === 'titles'
+                        ? Math.min(durSec * 0.5, Math.max(0.35, clip.animInSec || 0.5))
+                        : (clip.fadeIn ? Math.min(durSec * 0.5, 0.5) : 0.001);
+                    playheadSec = startSec + offset;
+                    onSeek?.(playheadSec);
+                }
+            }
+            render();
+        };
+        const clearDropHighlights = () => {
+            inner.querySelectorAll('.story-row-track.is-drop-target').forEach((el) => {
+                el.classList.remove('is-drop-target');
+            });
+        };
+
         const anyClips = ROW_DEFS.some((r) => (seq.rows[r.key] || []).length > 0);
         for (const r of ROW_DEFS) {
             const clips = seq.rows[r.key] || [];
@@ -371,10 +413,47 @@ export function createStoryView(container, {
             track.setAttribute('role', 'list');
             track.setAttribute('aria-label', `${r.label} row`);
 
+            track.addEventListener('dragover', (ev) => {
+                if (dragClip || !hasMediaPayload(ev)) return;
+                ev.preventDefault();
+                if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+                track.classList.add('is-drop-target');
+            });
+            track.addEventListener('dragleave', (ev) => {
+                if (!track.contains(ev.relatedTarget)) track.classList.remove('is-drop-target');
+            });
+            track.addEventListener('drop', (ev) => {
+                if (dragClip || !hasMediaPayload(ev)) return;
+                ev.preventDefault();
+                clearDropHighlights();
+                const payload = readMediaPayload(ev);
+                if (!payload?.id) return;
+                const rect = track.getBoundingClientRect();
+                const dropFrame = Math.max(0, Math.round((ev.clientX - rect.left) / pxPerFrame));
+                if (payload.kind === 'audio') {
+                    if (r.key === 'voice' || (r.key === 'story' && payload.role === 'sound')) {
+                        runEdit({ op: 'addVoice', media: payload.id, at: dropFrame });
+                    } else {
+                        runEdit({ op: 'addMusic', media: payload.id, at: payload.role === 'sound' ? dropFrame : 0 });
+                    }
+                    return;
+                }
+                const storyClips = seq.rows.story || [];
+                let index = -1;
+                for (let i = 0; i < storyClips.length; i++) {
+                    const mid = (storyClips[i].start || 0) + (storyClips[i].frames || 0) / 2;
+                    if (dropFrame < mid) {
+                        index = i;
+                        break;
+                    }
+                }
+                runEdit({ op: 'add', media: payload.id, index });
+            });
+
             if (r.key === 'story' && !anyClips) {
                 const hint = document.createElement('span');
                 hint.className = 'track-empty-hint';
-                hint.textContent = 'Add media or choose Use this on an idea card';
+                hint.textContent = 'Drag media here or choose Use this on an idea card';
                 track.appendChild(hint);
             }
 
@@ -389,7 +468,9 @@ export function createStoryView(container, {
                 el.tabIndex = 0;
                 el.draggable = true;
 
-                const clipName = r.key === 'titles' ? (clip.text || 'Title') : (clip.name || baseName(clip.path) || 'Clip');
+                const clipName = r.key === 'titles'
+                    ? (clip.text || 'Title').replace(/\s*\n+\s*/g, ' · ')
+                    : (clip.name || baseName(clip.path) || 'Clip');
                 el.setAttribute('aria-label', `${r.label} clip: ${clipName}, ${fmtSec(clip.frames, fps)}`);
 
                 const clipLeft = Math.round((clip.start || 0) * pxPerFrame);
@@ -487,15 +568,11 @@ export function createStoryView(container, {
                 el.append(inHandle, caption, outHandle);
                 if (badges.childElementCount > 0) el.appendChild(badges);
 
-                el.addEventListener('click', () => {
-                    selectedId = clip.id;
-                    render();
-                });
+                el.addEventListener('click', () => selectClipAndReveal(clip, r.key));
                 el.addEventListener('keydown', (ev) => {
                     if (ev.key === 'Enter' || ev.key === ' ') {
                         ev.preventDefault();
-                        selectedId = clip.id;
-                        render();
+                        selectClipAndReveal(clip, r.key);
                     }
                 });
 
@@ -512,6 +589,7 @@ export function createStoryView(container, {
                     if (dragClip && dragClip.row === r.key) ev.preventDefault();
                 });
                 el.addEventListener('drop', (ev) => {
+                    if (!dragClip && hasMediaPayload(ev)) return; // bubble up to track drop handler
                     ev.preventDefault();
                     if (!dragClip || dragClip.row !== r.key || dragClip.id === clip.id) return;
                     const src = dragClip;

@@ -148,8 +148,10 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
     const inputs = [];
     const sinks = new Map();
     const stills = new Map();
-    const titleCanvases = new Map();
+    const titleHoldCanvases = new Map();
+    const titleAnimCanvases = new Map();
     const reframePaths = new Map();
+    const seqFps = sequence?.fps > 0 ? sequence.fps : fps;
     let muxError = null;
     let finalized = false;
 
@@ -190,17 +192,49 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
             }
         }
 
-        for (const tc of sequence?.rows?.titles || []) {
-            checkAborted(signal);
-            if (!engine) continue;
-            const rgba = await engine.call('titleImage', tc.id, w, h);
-            if (rgba && rgba.length === w * h * 4) {
-                const oc = new OffscreenCanvas(w, h);
-                const octx = oc.getContext('2d');
-                octx.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h), 0, 0);
-                titleCanvases.set(tc.id, oc);
+        const titleHoldCanvases = new Map();
+        const titleAnimCanvases = new Map();
+        const isTitleAnimatedAt = (tc, localSec) => {
+            const durSec = seqFps > 0 ? (tc.frames || 0) / seqFps : 0;
+            if (tc.kinetic) return true;
+            if ((tc.animInSec || 0) > 0 && localSec < tc.animInSec) return true;
+            if ((tc.animOutSec || 0) > 0 && durSec > 0 && localSec > durSec - tc.animOutSec) return true;
+            return false;
+        };
+        const getTitleFrameCanvas = async (tc, localSec) => {
+            if (!engine) return null;
+            const animated = isTitleAnimatedAt(tc, localSec);
+            if (!animated) {
+                if (!titleHoldCanvases.has(tc.id)) {
+                    const rgba = await engine.call('titleImage', tc.id, w, h);
+                    if (rgba && rgba.length === w * h * 4) {
+                        const oc = new OffscreenCanvas(w, h);
+                        const octx = oc.getContext('2d');
+                        octx.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h), 0, 0);
+                        titleHoldCanvases.set(tc.id, oc);
+                    } else {
+                        titleHoldCanvases.set(tc.id, null);
+                    }
+                }
+                const img = titleHoldCanvases.get(tc.id);
+                return img ? { canvas: img, animated: false } : null;
             }
-        }
+            const qFrame = Math.max(0, Math.min(Math.max(0, (tc.frames || 1) - 1), Math.round((Math.floor(Math.max(0, localSec) * 15) / 15) * seqFps)));
+            const key = `${tc.id}:f${qFrame}`;
+            if (!titleAnimCanvases.has(key)) {
+                const rgba = await engine.call('titleImageAt', tc.id, w, h, qFrame);
+                if (rgba && rgba.length === w * h * 4) {
+                    const oc = new OffscreenCanvas(w, h);
+                    const octx = oc.getContext('2d');
+                    octx.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h), 0, 0);
+                    titleAnimCanvases.set(key, oc);
+                } else {
+                    titleAnimCanvases.set(key, null);
+                }
+            }
+            const img = titleAnimCanvases.get(key);
+            return img ? { canvas: img, animated: true } : null;
+        };
 
         // Mix and level audio once before encoding.
         onProgress?.(0.05);
@@ -264,7 +298,6 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
         // Render and encode each video frame sequentially with setTimeout(0) yield.
         const canvas = new OffscreenCanvas(w, h);
         const ctx = canvas.getContext('2d');
-        const seqFps = sequence?.fps > 0 ? sequence.fps : fps;
 
         const drawClipFrame = async (clip, tSec, alpha) => {
             if (!clip.path) return;
@@ -312,19 +345,24 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
                 const start = tc.start / seqFps;
                 const end = (tc.start + tc.frames) / seqFps;
                 if (tSec < start || tSec >= end) continue;
-                const img = titleCanvases.get(tc.id);
-                if (!img) continue;
+                const localSec = Math.max(0, tSec - start);
+                const entry = await getTitleFrameCanvas(tc, localSec);
+                if (!entry?.canvas) continue;
+                if (entry.animated) {
+                    ctx.drawImage(entry.canvas, 0, 0, w, h);
+                    continue;
+                }
                 let titleAlpha = 1;
                 const ramp = 0.3;
-                if (tc.animIn && tSec - start < ramp) titleAlpha *= Math.max(0, (tSec - start) / ramp);
+                if (tc.animIn && localSec < ramp) titleAlpha *= Math.max(0, localSec / ramp);
                 if (tc.animOut && end - tSec < ramp) titleAlpha *= Math.max(0, (end - tSec) / ramp);
                 if (titleAlpha < 1) {
                     ctx.save();
                     ctx.globalAlpha = titleAlpha;
-                    ctx.drawImage(img, 0, 0, w, h);
+                    ctx.drawImage(entry.canvas, 0, 0, w, h);
                     ctx.restore();
                 } else {
-                    ctx.drawImage(img, 0, 0, w, h);
+                    ctx.drawImage(entry.canvas, 0, 0, w, h);
                 }
             }
 

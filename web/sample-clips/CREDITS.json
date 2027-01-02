@@ -1,0 +1,41 @@
+{
+  "montage-sample-clips": 1,
+  "clips": [
+    {
+      "file": "aerial-sea.mp4",
+      "name": "Aerial sea",
+      "author": "bellergy",
+      "source": "https://commons.wikimedia.org/wiki/File:Aerial_Shot_Of_Sea_With_Speedboat.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/c/cf/Aerial_Shot_Of_Sea_With_Speedboat.webm",
+      "originalSha1": "c696ff910e3b1f0812b418f39902f472d5be1b8b",
+      "changes": "6.0 s segment (2-8 s) scaled to 640x360 H.264 30 fps with subtle synthetic stereo surf ambience",
+      "licence": "CC0-1.0",
+      "bytes": 477634,
+      "sha256": "7fd6b1c533b79ea7765ddce3f6ff869522c07a5ad961b56032f8009a77ace2c7"
+    },
+    {
+      "file": "summer-meadow.mp4",
+      "name": "Summer meadow",
+      "author": "J. M. Pearson",
+      "source": "https://commons.wikimedia.org/wiki/File:Bees_on_flowers.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/2/26/Bees_on_flowers.webm",
+      "originalSha1": "e925682e02f08178e3435ff0bd23479b5c270bc9",
+      "changes": "6.0 s segment (10-16 s) scaled to 640x360 H.264 30 fps with bandpass-filtered, loudness-normalized audio",
+      "licence": "CC0-1.0",
+      "bytes": 509895,
+      "sha256": "85d467fa092af0fc1999d7a800d72ae611baeffcd2de178c0a6b2d24270c9da0"
+    },
+    {
+      "file": "golden-sunset.mp4",
+      "name": "Golden sunset",
+      "author": "Vicky Ponce",
+      "source": "https://commons.wikimedia.org/wiki/File:Golden_sunset_filmed_in_January.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/2/27/Golden_sunset_filmed_in_January.webm",
+      "originalSha1": "e20973754c8b802e7654c945626bd28b4b8a29cd",
+      "changes": "6.0 s segment (16-22 s) scaled to 640x360 H.264 30 fps with bandpass-filtered, loudness-normalized audio",
+      "licence": "CC0-1.0",
+      "bytes": 311720,
+      "sha256": "151c567b123b7bf3970e98a0036bd07ccc205a9c15b40ca737b84c766883f66c"
+    }
+  ]
+}
