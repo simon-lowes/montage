@@ -445,11 +445,46 @@ void apply(QApplication& app) {
         QSlider::handle:horizontal { width: 10px; margin: -5px 0; background: @text; border-radius: 5px; }
         QMenu { background: @panel; border: 1px solid @border; }
         QMenu::item:selected { background: @checked; }
+        QWidget#firstRun { background: @panel; border: 1px solid @border; border-radius: 6px; }
+        QListWidget#startRecent, QListWidget#startTemplates {
+            background: @base; border: 1px solid @border; border-radius: 6px; padding: 4px; outline: none; }
+        QListWidget#startRecent::item, QListWidget#startTemplates::item {
+            padding: 6px 8px; border-radius: 4px; }
+        QListWidget#startRecent::item:hover, QListWidget#startTemplates::item:hover { background: @hover; }
+        QListWidget#startRecent::item:selected, QListWidget#startTemplates::item:selected {
+            background: @checked; color: @text; border: 1px solid @accent; }
+        QPushButton#startSample {
+            background: @ctaBg; color: @ctaFg; border: 1px solid @accent; border-radius: 4px;
+            padding: 6px 14px; font-weight: 600; }
+        QPushButton#startSample:hover { background: @checked; }
+        QPushButton#startOpen, QPushButton#startEmpty {
+            background: @alt; color: @text; border: 1px solid @border; border-radius: 4px; padding: 6px 12px; }
+        QPushButton#startOpen:hover, QPushButton#startEmpty:hover { background: @hover; }
+        QListView#simpleMedia {
+            background: @base; border: 1px solid @border; border-radius: 6px; padding: 6px; outline: none; }
+        QListView#simpleMedia::item { padding: 6px; border-radius: 5px; }
+        QListView#simpleMedia::item:hover { background: @hover; }
+        QListView#simpleMedia::item:selected {
+            background: @checked; color: @text; border: 1px solid @accent; }
+        QLabel#simpleMediaEmpty {
+            background: @panel; color: @dim; border: 1px dashed @border; border-radius: 6px; padding: 14px; }
+        QPushButton#simpleAdd {
+            background: @ctaBg; color: @ctaFg; border: 1px solid @accent; border-radius: 4px;
+            padding: 6px 12px; font-weight: 600; }
+        QPushButton#simpleAdd:hover { background: @checked; }
+        QPushButton#simpleStarter {
+            background: @alt; color: @text; border: 1px solid @border; border-radius: 4px; padding: 6px 12px; }
+        QPushButton#simpleStarter:hover { background: @hover; }
+        QWidget#simpleStoryRow, QWidget#simpleClipSettings {
+            background: @panel; border: 1px solid @border; border-radius: 6px; }
+        QLabel#simpleTime { color: @text; padding: 0 4px; }
     )");
+    const QColor ctaBg = gHighContrast ? kAccent : QColor(0x24, 0x52, 0x9b);
+    const QColor ctaFg = gHighContrast ? QColor(Qt::black) : QColor(Qt::white);
     const std::pair<const char*, QColor> names[] = {{"@sep", c.separator}, {"@text", kText},   {"@dim", kTextDim},
                                                     {"@panel", kPanel},    {"@alt", kPanelAlt}, {"@accent", kAccent},
                                                     {"@hover", c.hover},   {"@checked", c.checked}, {"@border", kBorder},
-                                                    {"@base", c.base}};
+                                                    {"@base", c.base},     {"@ctaBg", ctaBg},  {"@ctaFg", ctaFg}};
     for (const auto& [name, colour] : names) sheet.replace(QLatin1String(name), colour.name());
     sheet.replace(QLatin1String("@focus"), focusWidth);
     app.setStyleSheet(sheet);

@@ -89,6 +89,30 @@
       "name": "The end",
       "params": {"size": 120, "bold": 0, "italic": 1, "color.r": 1, "color.g": 0.93, "color.b": 0.8, "shadow": 3, "anim_in": 1, "anim_in_dur": 1.0, "anim_out": 1, "anim_out_dur": 1.0},
       "strings": {"text": "The end"}
+    },
+    {
+      "id": "starter_title_lower_third",
+      "name": "Lower third — accent bar",
+      "params": {"size": 56, "align": 0, "anchor": 1, "sub_style": 1, "sub_scale": 60, "bar": 1, "bar_color.r": 0.24, "bar_color.g": 0.55, "bar_color.b": 1.0, "bar_width": 8, "shadow": 3, "shadow_opacity": 55, "anim_in": 5, "anim_in_dur": 0.45, "anim_out": 1, "anim_out_dur": 0.35},
+      "strings": {"text": "Name Surname\nRole or location"}
+    },
+    {
+      "id": "starter_title_chapter",
+      "name": "Chapter card",
+      "params": {"size": 98, "bold": 1, "sub_style": 1, "sub_scale": 46, "bar": 2, "bar_color.r": 0.96, "bar_color.g": 0.78, "bar_color.b": 0.24, "bar_width": 6, "shadow": 4, "shadow_opacity": 45, "anim_in": 2, "anim_in_dur": 0.55, "anim_out": 1, "anim_out_dur": 0.45},
+      "strings": {"text": "Part One\nWhere the story begins"}
+    },
+    {
+      "id": "starter_title_callout",
+      "name": "Highlight badge",
+      "params": {"size": 60, "bold": 1, "color.r": 0.08, "color.g": 0.09, "color.b": 0.11, "box_opacity": 96, "box_color.r": 0.98, "box_color.g": 0.82, "box_color.b": 0.20, "box_padding": 20, "shadow": 0, "anchor": 5, "anim_in": 6, "anim_in_dur": 0.35, "anim_out": 1, "anim_out_dur": 0.3},
+      "strings": {"text": "Key moment"}
+    },
+    {
+      "id": "starter_title_kinetic",
+      "name": "Word by word",
+      "params": {"size": 96, "bold": 1, "shadow": 4, "shadow_opacity": 50, "text_anim": 1, "text_anim_by": 1, "text_anim_dur": 1.0, "text_anim_out": 1},
+      "strings": {"text": "Every frame tells a story"}
     }
   ],
   "transitions": [
@@ -96,6 +120,9 @@
     {"id": "starter_fade_black", "name": "Fade through black", "type": "dip_to_black", "seconds": 1.0, "params": {}},
     {"id": "starter_fade_white", "name": "Fade through white", "type": "dip_to_white", "seconds": 0.6, "params": {}},
     {"id": "starter_slide", "name": "Slide across", "type": "push", "seconds": 0.5, "params": {"direction": 0}},
-    {"id": "starter_soft_wipe", "name": "Soft wipe", "type": "wipe", "seconds": 0.8, "params": {"angle": 0, "softness": 0.3}}
+    {"id": "starter_soft_wipe", "name": "Soft wipe", "type": "wipe", "seconds": 0.8, "params": {"angle": 0, "softness": 0.3}},
+    {"id": "starter_whip_pan", "name": "Whip pan", "type": "whip_pan", "seconds": 0.35, "params": {"direction": 0, "strength": 1.1}},
+    {"id": "starter_light_leak", "name": "Warm light leak", "type": "light_leak", "seconds": 0.6, "params": {"color.r": 1.0, "color.g": 0.58, "color.b": 0.22, "strength": 1.3}},
+    {"id": "starter_zoom_blur", "name": "Zoom blur", "type": "zoom_blur", "seconds": 0.4, "params": {"strength": 1.2}}
   ]
 }
