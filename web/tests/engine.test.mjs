@@ -221,3 +221,74 @@ test('reframe returns smoothed crop path or centred default', async () => {
     assert.equal(path[0].y, 0.5);
     s.delete();
 });
+
+test('looks, setLook, addStarterTitle, exportProject, and idea mediaPaths', async () => {
+    const s = await makeSession();
+    const looks = JSON.parse(s.looks());
+    assert.ok(Array.isArray(looks) && looks.length >= 5, JSON.stringify(looks));
+    const lookIds = new Set(looks.map((l) => l.id));
+    for (const id of ['warm', 'cool', 'vivid', 'faded', 'black_white']) {
+        assert.ok(lookIds.has(id), `missing look ${id}`);
+    }
+
+    const still = JSON.parse(s.addMedia(JSON.stringify({
+        path: '/media/1/harbour.jpg',
+        name: 'harbour.jpg',
+        kind: 'still',
+        duration: 5.0,
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        hasAudio: false,
+    })));
+    s.addFrames('/media/1/harbour.jpg', new Float64Array([0]), makeSolidFrames(1, 80, 120, 170));
+    const song = JSON.parse(s.addMedia(JSON.stringify({
+        path: '/media/2/beat.wav',
+        name: 'beat.wav',
+        kind: 'audio',
+        duration: 30.0,
+        width: 0,
+        height: 0,
+        fps: 0,
+        hasAudio: true,
+    })));
+    s.setSound('/media/2/beat.wav', makeBeatSound(30, 120));
+    JSON.parse(s.analyse(still.id));
+    JSON.parse(s.analyse(song.id));
+
+    const ideas = JSON.parse(s.ideas(3));
+    assert.ok(ideas.length >= 1, JSON.stringify(ideas));
+    assert.ok(Array.isArray(ideas[0].mediaPaths) && ideas[0].mediaPaths.length >= 1, JSON.stringify(ideas[0]));
+
+    let seq = JSON.parse(s.edit(JSON.stringify({ op: 'add', media: still.id, index: 0 })));
+    const clipId = seq.rows.story[0].id;
+    seq = JSON.parse(s.edit(JSON.stringify({ op: 'setLook', clip: clipId, look: 'warm' })));
+    assert.equal(seq.ok, true);
+    assert.equal(seq.rows.story[0].look, 'warm');
+
+    seq = JSON.parse(s.edit(JSON.stringify({
+        op: 'addStarterTitle',
+        at: 0,
+        id: 'starter_title_lower_third',
+        name: 'Lower third',
+        params: { 'lower_third.name': 'Harbour walk', 'lower_third.role': 'Morning' },
+        strings: {},
+    })));
+    assert.equal(seq.ok, true, JSON.stringify(seq));
+    assert.equal(seq.rows.titles.length, 1);
+    const titleId = seq.rows.titles[0].id;
+    const rgba = s.titleImage(titleId, 320, 180);
+    let opaque = 0;
+    for (let i = 3; i < rgba.length; i += 4) {
+        if (rgba[i] > 0) opaque++;
+    }
+    assert.ok(opaque > 20, `expected opaque starter title pixels at mid-clip, got ${opaque}`);
+
+    const exportedRaw = s.exportProject();
+    const exported = JSON.parse(exportedRaw);
+    assert.ok(Array.isArray(exported.sequences) && exported.sequences.length >= 1, 'exportProject must include sequences');
+    assert.ok(!exportedRaw.includes('/media/1/harbour.jpg'), 'exportProject should rewrite /media/<k>/<name> paths to bare filenames');
+    assert.ok(exportedRaw.includes('harbour.jpg'), 'exportProject should preserve bare filename');
+    s.delete();
+});
+

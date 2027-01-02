@@ -13,6 +13,7 @@ import {
     Output,
     WebMOutputFormat,
 } from '../vendor/mediabunny.mjs';
+import { withLookFilter } from '../ui/looks.js';
 import { mixSequence } from './mix.js';
 
 const SHAPES = {
@@ -273,7 +274,7 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
             const useFill = Boolean(clip.fill) || shape === 'phone';
             if (isImage(clip.path, mediaByPath)) {
                 const bmp = stills.get(clip.path);
-                if (bmp) drawReframed(ctx, bmp, bmp.width, bmp.height, w, h, useFill, alpha, center);
+                if (bmp) withLookFilter(ctx, clip.look, () => drawReframed(ctx, bmp, bmp.width, bmp.height, w, h, useFill, alpha, center));
                 return;
             }
             const sink = sinks.get(clip.path);
@@ -281,7 +282,7 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
             const srcT = Math.max(0, (clip.in / seqFps) + (tSec - clip.start / seqFps) * (clip.speed || 1));
             const wrapped = await sink.getCanvas(srcT);
             if (wrapped?.canvas) {
-                drawReframed(ctx, wrapped.canvas, wrapped.canvas.width, wrapped.canvas.height, w, h, useFill, alpha, center);
+                withLookFilter(ctx, clip.look, () => drawReframed(ctx, wrapped.canvas, wrapped.canvas.width, wrapped.canvas.height, w, h, useFill, alpha, center));
             }
         };
 
@@ -312,7 +313,19 @@ export async function exportVideo({ sequence, mediaByPath, engine, shape = 'wide
                 const end = (tc.start + tc.frames) / seqFps;
                 if (tSec < start || tSec >= end) continue;
                 const img = titleCanvases.get(tc.id);
-                if (img) ctx.drawImage(img, 0, 0, w, h);
+                if (!img) continue;
+                let titleAlpha = 1;
+                const ramp = 0.3;
+                if (tc.animIn && tSec - start < ramp) titleAlpha *= Math.max(0, (tSec - start) / ramp);
+                if (tc.animOut && end - tSec < ramp) titleAlpha *= Math.max(0, (end - tSec) / ramp);
+                if (titleAlpha < 1) {
+                    ctx.save();
+                    ctx.globalAlpha = titleAlpha;
+                    ctx.drawImage(img, 0, 0, w, h);
+                    ctx.restore();
+                } else {
+                    ctx.drawImage(img, 0, 0, w, h);
+                }
             }
 
             checkAborted(signal);

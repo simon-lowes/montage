@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Try Montage's Simple mode in your browser — drop clips and music, explore Ideas from Montage's WebAssembly engine, edit the story row, and export locally.">
     <title>Montage — Simple mode beta preview</title>
     <link rel="stylesheet" href="/style.css">
 </head>
@@ -17,7 +18,7 @@
                 </span>
                 Montage
             </span>
-            <span>A rudimentary preview of Montage's Simple mode. Your files stay on your computer.</span>
+            <span class="banner-note">A rudimentary preview of Montage's Simple mode. Your files stay on your computer.</span>
             <button type="button" class="link-btn" data-testid="whats-missing-btn">What's missing</button>
         </div>
         <nav class="banner-links" aria-label="Preview links">
@@ -35,7 +36,7 @@
             <li>Full mode (multi-track timeline, colour node graph, scopes, audio mixer, plugins, CLI).</li>
             <li>The optional AI models and the ideas that need them: the story from what is said, themes, vertical shorts, and Trim pauses.</li>
             <li>Steady shaky shots (its stabiliser reads every full frame).</li>
-            <li>Saving your project between visits (closing this tab warns you first).</li>
+            <li>Autosaving between visits (use Save .montage to keep your edit; closing this tab warns you first).</li>
             <li>The desktop app's export quality settings, codecs and colour management.</li>
         </ul>
         <div class="dialog-footer-between">
@@ -75,11 +76,15 @@
     </section>
 
     <main class="editor" data-testid="editor">
-        <section class="panel media-panel" aria-label="Media">
+        <section class="panel media-panel" aria-label="Your media">
             <div class="panel-head">
-                <span>Media</span>
-                <button type="button" id="add-media-btn" aria-label="Add photos, videos and music">Add photos, videos and music</button>
-                <input type="file" id="file-input" multiple hidden accept="video/*,audio/*,image/*,.mov,.mp4,.webm,.mp3,.wav,.m4a,.ogg,.jpg,.jpeg,.png,.webp">
+                <span class="panel-title">Your media</span>
+                <div class="panel-head-actions">
+                    <button type="button" class="toolbar-btn" id="add-media-btn" aria-label="Add photos, videos and music">Add</button>
+                    <button type="button" class="toolbar-btn" id="starter-pack-btn" data-testid="starter-pack-btn" popovertarget="starter-popover" aria-haspopup="menu" aria-expanded="false" aria-controls="starter-popover">Starter pack</button>
+                    <div id="starter-popover" class="starter-popover" popover="auto"></div>
+                    <input type="file" id="file-input" multiple hidden accept="video/*,audio/*,image/*,.mov,.mp4,.webm,.mp3,.wav,.m4a,.ogg,.jpg,.jpeg,.png,.webp">
+                </div>
             </div>
             <div class="panel-body" id="media-tiles">
                 <p class="empty-hint">Drop photos, videos and music here. Nothing is uploaded.</p>
@@ -89,19 +94,40 @@
         <section class="panel player-panel" aria-label="Player">
             <div class="player-stage">
                 <canvas id="preview-canvas" width="1280" height="720" aria-label="Video preview"></canvas>
+                <div class="player-empty-overlay" id="player-empty-overlay">
+                    <div class="player-welcome-card">
+                        <span class="brand-mark brand-mark-lg" aria-hidden="true">
+                            <i class="mark-blue"></i>
+                            <i class="mark-purple"></i>
+                            <i class="mark-green"></i>
+                        </span>
+                        <h1>Add photos, videos and music</h1>
+                        <p>Montage builds up to three edit ideas right in your browser using the same C++ engine as the desktop app. Nothing leaves your computer.</p>
+                        <div class="welcome-actions">
+                            <button type="button" class="primary" id="welcome-choose-btn">Choose files</button>
+                            <button type="button" data-testid="load-sample-kit-overlay-btn">Try sample clips</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="idea-preview-pill" id="idea-preview-pill" hidden role="status" aria-live="polite">
+                    <span class="pill-dot" aria-hidden="true"></span>
+                    <span id="idea-preview-label">Previewing idea</span>
+                    <button type="button" class="pill-btn" id="exit-preview-btn">Back to my cut</button>
+                </div>
             </div>
             <div class="player-controls">
-                <button type="button" id="play-btn" aria-label="Play">Play</button>
-                <input type="range" id="scrub-bar" min="0" max="0" step="0.01" value="0" aria-label="Playback position">
+                <button type="button" class="transport-btn" id="play-btn" aria-label="Play">Play</button>
+                <input type="range" id="scrub-bar" class="studio-range" min="0" max="0" step="0.01" value="0" aria-label="Playback position">
                 <span class="time-readout" id="time-readout">0:00 / 0:00</span>
-                <button type="button" id="fullscreen-btn" aria-label="Full screen">Full screen</button>
-                <button type="button" class="primary" id="export-btn" aria-label="Export">Export</button>
+                <button type="button" class="toolbar-btn" id="fullscreen-btn" aria-label="Full screen">Full screen</button>
+                <button type="button" class="primary toolbar-btn" id="export-btn" aria-label="Export">Export</button>
             </div>
         </section>
 
         <section class="panel ideas-panel" aria-label="Ideas">
             <div class="panel-head">
-                <span>Ideas</span>
+                <span class="panel-title">Ideas</span>
+                <span class="panel-sub-tag">Local engine</span>
             </div>
             <div class="panel-body" id="ideas-list">
                 <p class="empty-hint">Add media to see up to three ideas built by Montage's own engine.</p>
@@ -110,14 +136,20 @@
 
         <section class="panel story-panel" aria-label="Story row">
             <div class="panel-head">
-                <span>Story row</span>
+                <span class="panel-title">Story row</span>
                 <div class="toolbar-group">
-                    <button type="button" id="split-btn" aria-label="Split at playhead" disabled>Split</button>
-                    <button type="button" id="undo-btn" aria-label="Undo" disabled>Undo</button>
-                    <button type="button" id="redo-btn" aria-label="Redo" disabled>Redo</button>
+                    <button type="button" class="toolbar-btn" id="add-title-btn" data-testid="add-title-btn" aria-label="Add title at playhead">Title</button>
+                    <button type="button" class="toolbar-btn" id="split-btn" aria-label="Split at playhead" disabled>Split</button>
+                    <button type="button" class="toolbar-btn" id="undo-btn" aria-label="Undo" disabled>Undo</button>
+                    <button type="button" class="toolbar-btn" id="redo-btn" aria-label="Redo" disabled>Redo</button>
+                    <label class="zoom-control" aria-label="Timeline zoom">
+                        <span class="zoom-label">Zoom</span>
+                        <input type="range" id="story-zoom" class="studio-range" min="0.5" max="4" step="0.1" value="1" aria-label="Timeline zoom">
+                    </label>
+                    <button type="button" class="toolbar-btn" id="save-project-btn" data-testid="save-project-btn" aria-label="Save Montage project file">Save .montage</button>
                 </div>
             </div>
-            <div class="panel-body" id="story-rows">
+            <div class="panel-body story-panel-body" id="story-rows">
                 <p class="empty-hint">Drag media here or choose Use this on an idea card.</p>
             </div>
         </section>

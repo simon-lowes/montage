@@ -2,6 +2,8 @@
 
 #include <QAbstractEventDispatcherV2>
 #include <QByteArray>
+#include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QGuiApplication>
 #include <QImage>
@@ -50,8 +52,17 @@ public:
         const QByteArray fontBytes = QByteArray::fromRawData(
             reinterpret_cast<const char*>(kLiberationSansTtf),
             static_cast<qsizetype>(kLiberationSansTtfSize));
-        const QStringList families = QFreeTypeFontDatabase::addTTFile(
-            fontBytes, QByteArrayLiteral("LiberationSans-Regular.ttf"));
+        const QByteArray fontPath = QByteArrayLiteral("/tmp/LiberationSans-Regular.ttf");
+        const QString fontPathStr = QString::fromLatin1(fontPath);
+        if (!QFile::exists(fontPathStr)) {
+            QDir().mkpath(QStringLiteral("/tmp"));
+            QFile out(fontPathStr);
+            if (out.open(QIODevice::WriteOnly)) {
+                out.write(fontBytes);
+                out.close();
+            }
+        }
+        const QStringList families = QFreeTypeFontDatabase::addTTFile(fontBytes, fontPath);
         primaryFamily_ = families.isEmpty() ? QStringLiteral("Liberation Sans") : families.first();
         registerAliasToFontFamily(primaryFamily_, QStringLiteral("Sans Serif"));
         registerAliasToFontFamily(primaryFamily_, QStringLiteral("sans-serif"));
