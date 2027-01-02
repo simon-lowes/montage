@@ -555,6 +555,7 @@ async function boot() {
         initReportForm(() => tiles);
     } catch (err) {
         status.textContent = 'Engine failed to start';
+        status.title = err?.message || String(err);
         console.error(err);
     }
 }
