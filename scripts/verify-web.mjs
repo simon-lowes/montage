@@ -51,6 +51,7 @@ function startServer() {
             res.writeHead(200, {
                 'content-type': MIME[ext] || 'application/octet-stream',
                 'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+                'content-security-policy': "default-src 'self'; connect-src 'self' https://reports.montage.simonlowes.cloud; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src 'self' blob:",
             });
             fs.createReadStream(full).pipe(res);
         });
@@ -722,6 +723,65 @@ async function main() {
             assert.equal(seq.ok, true);
         });
         noStore.close();
+
+        // Studio polish checks: sample kit, starter pack styled title, look, playhead, and .montage export
+        const polishPage = await openPage(browser.cdpPort, { width: 1280, height: 800 });
+        await polishPage.send('Page.navigate', { url: baseUrl + '/' });
+        await polishPage.waitFor(`document.readyState === 'complete' && window.__montageReady === true`, 25000);
+        try {
+            await check('sample kit loads tiles and filmstrip idea cards', async () => {
+                const btnExists = await polishPage.eval(`Boolean(document.querySelector('[data-testid="load-sample-kit-btn"]'))`);
+                assert.equal(btnExists, true, 'missing load-sample-kit-btn in empty dropzone');
+                await polishPage.eval(`document.querySelector('[data-testid="load-sample-kit-btn"]').click()`);
+                await polishPage.waitFor(
+                    `document.querySelectorAll('[data-testid="media-tile"]').length === 4 && Array.from(document.querySelectorAll('[data-testid="media-tile"]')).every(el => el.dataset.status === 'ready') && document.querySelectorAll('[data-testid="idea-card"]').length >= 1`,
+                    60000
+                );
+                const thumbs = await polishPage.eval(`document.querySelectorAll('[data-testid="idea-card"] [data-testid="idea-strip"] img').length`);
+                assert.ok(thumbs >= 1, `expected >= 1 filmstrip thumbnail on idea card, got ${thumbs}`);
+                assert.deepEqual(polishPage.pageErrors, [], 'page errors: ' + polishPage.pageErrors.join('; '));
+                assert.deepEqual(polishPage.consoleErrors, [], 'console errors: ' + polishPage.consoleErrors.join('; '));
+            });
+
+            await check('starter pack adds a styled title', async () => {
+                await polishPage.eval(`document.querySelector('[data-testid="starter-pack-btn"]').click()`);
+                await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="starter-title-starter_title_lower_third"]'))`, 10000);
+                await polishPage.eval(`document.querySelector('[data-testid="starter-title-starter_title_lower_third"]').click()`);
+                await polishPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="titles"]').length >= 1`, 10000);
+                await polishPage.eval(`window.__montageSetPlayhead(1.5)`);
+                await new Promise((r) => setTimeout(r, 400));
+                const cacheSize = await polishPage.eval(`window.__montagePlayer?.titleCache?.size || 0`);
+                assert.ok(cacheSize >= 1, `expected starter title cached in Player, got ${cacheSize}`);
+                assert.deepEqual(polishPage.consoleErrors, [], 'console errors: ' + polishPage.consoleErrors.join('; '));
+            });
+
+            await check('clip look, playhead and save project file', async () => {
+                await polishPage.eval(`document.querySelector('[data-testid="idea-card"] [data-testid="idea-use"]').click()`);
+                await polishPage.waitFor(`document.querySelectorAll('[data-testid="story-clip"][data-row="story"]').length >= 1`, 10000);
+                await polishPage.eval(`document.querySelector('[data-testid="story-clip"][data-row="story"]').click()`);
+                await polishPage.waitFor(`Boolean(document.querySelector('[data-testid="clip-look-select"]'))`, 10000);
+                await polishPage.eval(`(() => {
+                    const sel = document.querySelector('[data-testid="clip-look-select"]');
+                    sel.value = 'warm';
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                })()`);
+                await polishPage.waitFor(`window.__montageSequence?.rows?.story?.[0]?.look === 'warm'`, 10000);
+                const hasPlayhead = await polishPage.eval(`Boolean(document.querySelector('[data-testid="story-playhead"]'))`);
+                assert.equal(hasPlayhead, true, 'expected full-height playhead line');
+                const projCheck = await polishPage.eval(`(async () => {
+                    const raw = await window.__montageEngine.call('exportProject');
+                    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                    const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+                    return { hasSeqs: Array.isArray(obj.sequences) && obj.sequences.length >= 1, hasMediaPrefix: text.includes('"/media/') };
+                })()`);
+                assert.equal(projCheck.hasSeqs, true, 'exportProject must return sequences');
+                assert.equal(projCheck.hasMediaPrefix, false, 'exportProject must rewrite /media/<k>/ paths');
+                assert.deepEqual(polishPage.pageErrors, [], 'page errors: ' + polishPage.pageErrors.join('; '));
+                assert.deepEqual(polishPage.consoleErrors, [], 'console errors: ' + polishPage.consoleErrors.join('; '));
+            });
+        } finally {
+            polishPage.close();
+        }
 
         console.log(`\n${passed} checks passed`);
     } finally {

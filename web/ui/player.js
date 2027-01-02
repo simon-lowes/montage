@@ -1,4 +1,5 @@
-// Simple mode canvas player: pooled <video>/<audio> elements, fit/fill, speed, fades, dissolves, and engine titles.
+// Simple mode canvas player: pooled <video>/<audio> elements, fit/fill, looks, speed, fades, dissolves, and engine titles.
+import { withLookFilter } from './looks.js';
 
 const FADE_SEC = 1.0;
 
@@ -86,6 +87,11 @@ export class Player {
         el.preload = 'auto';
         el.playsInline = true;
         el.crossOrigin = 'anonymous';
+        const redrawPaused = () => {
+            if (!this._playing) this._drawAt(this._time);
+        };
+        el.addEventListener('loadeddata', redrawPaused);
+        el.addEventListener('seeked', redrawPaused);
         el.load();
         this.videoPool.set(p, el);
         return el;
@@ -174,6 +180,7 @@ export class Player {
             }
         }
 
+        this._syncMedia(this._time, true);
         this._drawAt(this._time);
         this.onTime?.(this._time);
     }
@@ -308,15 +315,17 @@ export class Player {
             if (c.fadeOut && hit.end - t < FADE_SEC) alpha *= Math.max(0, (hit.end - t) / FADE_SEC);
 
             if (c.path) {
-                if (this._isImage(c.path)) {
-                    const bmp = this._ensureStill(c.path);
-                    if (bmp) drawFitted(ctx, bmp, bmp.width, bmp.height, w, h, Boolean(c.fill), alpha);
-                } else {
-                    const el = this._ensureVideo(c.path);
-                    if (el && el.readyState >= 2) {
-                        drawFitted(ctx, el, el.videoWidth, el.videoHeight, w, h, Boolean(c.fill), alpha);
+                withLookFilter(ctx, c.look, () => {
+                    if (this._isImage(c.path)) {
+                        const bmp = this._ensureStill(c.path);
+                        if (bmp) drawFitted(ctx, bmp, bmp.width, bmp.height, w, h, Boolean(c.fill), alpha);
+                    } else {
+                        const el = this._ensureVideo(c.path);
+                        if (el && el.readyState >= 2) {
+                            drawFitted(ctx, el, el.videoWidth, el.videoHeight, w, h, Boolean(c.fill), alpha);
+                        }
                     }
-                }
+                });
             }
 
             // Cross-dissolve into the next clip over the final 1 s.
@@ -326,15 +335,17 @@ export class Player {
                     const next = story[hit.index + 1];
                     const mix = 1 - remain / FADE_SEC;
                     if (next.path) {
-                        if (this._isImage(next.path)) {
-                            const bmp = this._ensureStill(next.path);
-                            if (bmp) drawFitted(ctx, bmp, bmp.width, bmp.height, w, h, Boolean(next.fill), mix);
-                        } else {
-                            const el2 = this._ensureVideo(next.path);
-                            if (el2 && el2.readyState >= 2) {
-                                drawFitted(ctx, el2, el2.videoWidth, el2.videoHeight, w, h, Boolean(next.fill), mix);
+                        withLookFilter(ctx, next.look, () => {
+                            if (this._isImage(next.path)) {
+                                const bmp = this._ensureStill(next.path);
+                                if (bmp) drawFitted(ctx, bmp, bmp.width, bmp.height, w, h, Boolean(next.fill), mix);
+                            } else {
+                                const el2 = this._ensureVideo(next.path);
+                                if (el2 && el2.readyState >= 2) {
+                                    drawFitted(ctx, el2, el2.videoWidth, el2.videoHeight, w, h, Boolean(next.fill), mix);
+                                }
                             }
-                        }
+                        });
                     }
                 }
             }
@@ -346,7 +357,19 @@ export class Player {
             const end = (tc.start + tc.frames) / fps;
             if (t < start || t >= end) continue;
             const titleCanvas = this._ensureTitle(tc);
-            if (titleCanvas) ctx.drawImage(titleCanvas, 0, 0, w, h);
+            if (!titleCanvas) continue;
+            let titleAlpha = 1;
+            const ramp = 0.3;
+            if (tc.animIn && t - start < ramp) titleAlpha *= Math.max(0, (t - start) / ramp);
+            if (tc.animOut && end - t < ramp) titleAlpha *= Math.max(0, (end - t) / ramp);
+            if (titleAlpha < 1) {
+                ctx.save();
+                ctx.globalAlpha = titleAlpha;
+                ctx.drawImage(titleCanvas, 0, 0, w, h);
+                ctx.restore();
+            } else {
+                ctx.drawImage(titleCanvas, 0, 0, w, h);
+            }
         }
     }
 

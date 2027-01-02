@@ -11,9 +11,11 @@
 #include "HeadlessGui.h"
 #include "WebMedia.h"
 #include "core/EditOps.h"
+#include "core/ProjectIO.h"
 #include "core/ProposedEdit.h"
 #include "core/Recipe.h"
 #include "core/SimpleStory.h"
+#include "core/StarterPack.h"
 #include "core/StoredAnalysis.h"
 #include "media/Beats.h"
 #include "media/Loudness.h"
@@ -260,6 +262,23 @@ std::string Session::rememberIdea(const ideas::Idea& idea) {
     o.insert("pace", QString::fromStdString(ideas::paceName(idea.settings.pace)));
     o.insert("order", QString::fromStdString(ideas::orderName(idea.settings.order)));
     o.insert("music", double(idea.settings.music));
+
+    const auto moments = !idea.plan.moments.empty()
+        ? idea.plan.moments
+        : (idea.plan.polished
+               ? proposal::momentsOf(project_, idea.plan.polished->cut)
+               : (project_.active() ? proposal::momentsOf(project_, *project_.active()) : std::vector<proposal::Moment>{}));
+    QJsonArray mediaPaths;
+    for (const auto& mom : moments) {
+        if (mediaPaths.size() >= 6) break;
+        const MediaItem* m = project_.findMedia(mom.media);
+        if (!m || (m->kind != MediaKind::Video && m->kind != MediaKind::Image)) continue;
+        mediaPaths.append(QString::fromStdString(m->path));
+    }
+    o.insert("mediaPaths", mediaPaths);
+    o.insert("momentCount", int(moments.size()));
+    o.insert("hasMusic", idea.plan.polish.music != 0 || idea.settings.music != 0);
+    o.insert("hasTitle", !idea.plan.polish.title.empty() || idea.recipe == "add-title");
     return toJsonString(o);
 }
 
@@ -399,6 +418,26 @@ std::string Session::edit(const std::string& actionJson) {
                             o.value("on").toBool(false));
     } else if (op == QLatin1String("setDissolveAfter")) {
         r = simple::setDissolveAfter(project_, *seq, Id(o.value("clip").toDouble()), o.value("on").toBool(false));
+    } else if (op == QLatin1String("setLook")) {
+        r = simple::setLook(project_, *seq, Id(o.value("clip").toDouble()), o.value("look").toString().toStdString());
+    } else if (op == QLatin1String("addStarterTitle")) {
+        r = simple::addTitle(project_, *seq, FrameTime(o.value("at").toDouble(0)), {});
+        if (r.ok && !r.created.empty()) {
+            if (Clip* c = edit::clipById(*seq, r.created.front())) {
+                starter::TitleStyle style;
+                style.id = o.value("id").toString();
+                style.name = o.value("name").toString();
+                const QJsonObject pObj = o.value("params").toObject();
+                for (auto it = pObj.begin(); it != pObj.end(); ++it) {
+                    style.params[it.key().toStdString()] = it.value().toDouble();
+                }
+                const QJsonObject sObj = o.value("strings").toObject();
+                for (auto it = sObj.begin(); it != sObj.end(); ++it) {
+                    style.strings[it.key().toStdString()] = it.value().toString().toStdString();
+                }
+                c->generator = starter::titleEffect(style, c->generator.id);
+            }
+        }
     }
 
     if (!r.ok) return errJson(r.error.empty() ? "Edit refused" : r.error);
@@ -431,6 +470,7 @@ std::string Session::sequenceOf(const Project& p, const Sequence& s) const {
             o.insert("id", double(c.id));
             o.insert("soundId", double(rc.sound));
             o.insert("mediaId", double(c.mediaId));
+            o.insert("name", QString::fromStdString(m ? m->name : std::string{}));
             o.insert("path", QString::fromStdString(m ? m->path : std::string{}));
             o.insert("start", double(rc.start));
             o.insert("frames", double(rc.duration));
@@ -438,10 +478,15 @@ std::string Session::sequenceOf(const Project& p, const Sequence& s) const {
             o.insert("speed", c.speed);
             o.insert("volumeDb", simple::volumeOf(s, rc.clip));
             o.insert("fill", simple::fillOf(s, rc.clip));
+            o.insert("look", QString::fromStdString(simple::lookOf(s, rc.clip)));
+            o.insert("openIn", simple::openEdge(s, rc.clip, edit::Edge::In));
+            o.insert("openOut", simple::openEdge(s, rc.clip, edit::Edge::Out));
             o.insert("fadeIn", simple::fadeOf(s, rc.clip, edit::Edge::In));
             o.insert("fadeOut", simple::fadeOf(s, rc.clip, edit::Edge::Out));
             o.insert("dissolveAfter", simple::dissolveAfter(s, rc.clip));
             o.insert("text", QString::fromStdString(clipText(c)));
+            o.insert("animIn", c.isGenerator() && (c.generator.p("anim_in", 0, 0) > 0 || c.generator.p("text_anim", 0, 0) > 0));
+            o.insert("animOut", c.isGenerator() && (c.generator.p("anim_out", 0, 0) > 0 || c.generator.p("text_anim_out", 0, 0) > 0));
             o.insert("fullModeWork", rc.fullModeWork);
             arr.append(o);
         }
@@ -471,6 +516,26 @@ std::string Session::sequence() const {
     return sequenceOf(project_, *s);
 }
 
+std::string Session::looks() const {
+    QJsonArray arr;
+    for (const simple::Look& l : simple::looks()) {
+        arr.append(QJsonObject{{"id", QString::fromStdString(l.id)}, {"name", QString::fromStdString(l.name)}});
+    }
+    return toJsonString(arr);
+}
+
+std::string Session::exportProject() const {
+    Project copy = project_;
+    for (MediaItem& m : copy.media) {
+        if (m.path.empty()) continue;
+        const size_t slash = m.path.rfind('/');
+        if (slash != std::string::npos && slash + 1 < m.path.size()) {
+            m.path = m.path.substr(slash + 1);
+        }
+    }
+    return montage::projectToJson(copy);
+}
+
 std::vector<uint8_t> Session::titleImage(double clipIdVal, int w, int h, double frame) const {
     if (w <= 0 || h <= 0) return {};
     const Id clipId = Id(clipIdVal);
@@ -492,8 +557,9 @@ std::vector<uint8_t> Session::titleImage(double clipIdVal, int w, int h, double 
 
     ensureHeadlessGui();
     const double scale = double(h) / double(std::max(1, seq->height));
+    const FrameTime atFrame = frame < 0 ? std::max<FrameTime>(0, c->duration / 2) : FrameTime(std::llround(frame));
     const Image img = montage::renderTitle(
-        c->generator, FrameTime(std::llround(frame)), w, h, scale, c->duration, seq->fps.toDouble());
+        c->generator, atFrame, w, h, scale, c->duration, seq->fps.toDouble());
     std::vector<uint8_t> out(size_t(w) * size_t(h) * 4, 0);
     if (img.width != w || img.height != h) return out;
     for (size_t i = 0; i < size_t(w) * size_t(h); ++i) {

@@ -46,10 +46,19 @@ class DeployError(RuntimeError):
     pass
 
 
+_BETA_PATH_RE = re.compile(r"^/b/[a-z0-9]{5}$")
+
+
 def generate_beta_path() -> str:
     alphabet = string.ascii_lowercase + string.digits
     code = "".join(secrets.choice(alphabet) for _ in range(5))
     return f"/b/{code}"
+
+
+def extract_existing_beta_path(env_text: str) -> str:
+    candidate = parse_env_lines(env_text).get("BETA_PATH", "").strip().rstrip("/")
+    return candidate if _BETA_PATH_RE.fullmatch(candidate) else ""
+
 
 
 def dokploy_key() -> str:
@@ -299,14 +308,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project-id", default="", help="Optional existing Dokploy project ID.")
     parser.add_argument("--environment-id", default="", help="Optional existing Dokploy environment ID.")
     parser.add_argument("--origin-ip", default=DEFAULT_ORIGIN_IP, help="VPS IPv4 address for Cloudflare A records.")
-    parser.add_argument("--beta-path", default="", help="Optional unlisted beta path (default: random /b/<5chars>).")
+    parser.add_argument("--beta-path", default="", help="Optional unlisted beta path (default: reuse existing or random /b/<5chars>).")
+    parser.add_argument("--rotate-beta-path", action="store_true", help="Generate a fresh random /b/<5chars> path even if montage-web already exists.")
     parser.add_argument("--reports-dir", type=Path, default=default_reports)
     parser.add_argument("--no-wait", action="store_true", help="Trigger deployments without polling to completion.")
     args = parser.parse_args(argv)
 
-    beta_path = args.beta_path or generate_beta_path()
     zip_bytes = build_drop_zip(args.reports_dir)
     if args.dry_run:
+        beta_path = args.beta_path or generate_beta_path()
         payloads = make_payloads("dry_run_env", beta_path)
         assert beta_path.startswith("/b/") and len(beta_path) == 8
         sample = extract_relay_env("REPORT_TO=placeholder@example.invalid\nRESEND_API_KEY=placeholder\nREPORT_FROM=Toys reports <noreply@example.com>")
@@ -333,13 +343,20 @@ def main(argv: list[str] | None = None) -> int:
     dns_rep = ensure_dns_record(cf, zone_id, REPORTS_HOST, args.origin_ip, proxied=False)
 
     project_id, env_id = ensure_project_and_env(dk_headers, args.project_id, args.environment_id)
-    payloads = make_payloads(env_id, beta_path)
     proj = http_json(f"{DOKPLOY_BASE_URL}/project.one?{urllib.parse.urlencode({'projectId': project_id})}", dk_headers)
     existing: dict[str, str] = {}
     for env_obj in (proj or {}).get("environments") or []:
         if env_obj.get("environmentId") == env_id:
             for app in env_obj.get("applications") or []:
                 existing[str(app.get("name"))] = str(app.get("applicationId"))
+
+    beta_path = args.beta_path.strip().rstrip("/")
+    if not beta_path and not args.rotate_beta_path and existing.get(WEB_APP_NAME):
+        web_app = http_json(f"{DOKPLOY_BASE_URL}/application.one?{urllib.parse.urlencode({'applicationId': existing[WEB_APP_NAME]})}", dk_headers)
+        beta_path = extract_existing_beta_path((web_app or {}).get("env", "") if isinstance(web_app, dict) else "")
+    if not beta_path:
+        beta_path = generate_beta_path()
+    payloads = make_payloads(env_id, beta_path)
 
     # 1) montage-reports (drop zip + env copied in memory from existing relay app)
     src_app = http_json(f"{DOKPLOY_BASE_URL}/application.one?{urllib.parse.urlencode({'applicationId': SOURCE_RELAY_APP_ID})}", dk_headers)

@@ -1,14 +1,31 @@
 import { Engine } from './engine-client.js';
 import { exportVideo, triggerDownload } from './export/export.js';
 import { ingestFiles } from './media/analyse.js';
+import { buildSampleKit } from './media/samples.js';
+import { iconEl } from './ui/icons.js';
 import { createIdeasView } from './ui/ideas.js';
 import { Player } from './ui/player.js';
 import { initReportForm } from './ui/report.js';
-import { createStoryView } from './ui/story.js';
+import { initStarterPack } from './ui/starter.js';
+import { createStoryView, syncSliderVars } from './ui/story.js';
 import { renderTiles } from './ui/tiles.js';
 
 const STORAGE_KEY = 'montage.ideas';
 const MIN_WIDTH = 900;
+
+function baseName(p) {
+    if (!p) return 'audio.ogg';
+    const idx = p.lastIndexOf('/');
+    return idx >= 0 ? p.slice(idx + 1) : p;
+}
+
+function setButtonLabel(btn, iconName, label, trailingIcon = null) {
+    if (!btn) return;
+    btn.replaceChildren();
+    if (iconName) btn.appendChild(iconEl(iconName));
+    if (label) btn.appendChild(document.createTextNode(label));
+    if (trailingIcon) btn.appendChild(iconEl(trailingIcon));
+}
 
 function readSavedPrefs() {
     try {
@@ -97,22 +114,62 @@ async function boot() {
     const ideasEl = document.getElementById('ideas-list');
     const storyEl = document.getElementById('story-rows');
     const addBtn = document.getElementById('add-media-btn');
+    const welcomeChooseBtn = document.getElementById('welcome-choose-btn');
+    const overlaySampleBtn = document.querySelector('[data-testid="load-sample-kit-overlay-btn"]');
+    const starterBtn = document.getElementById('starter-pack-btn');
+    const starterPopover = document.getElementById('starter-popover');
     const fileInput = document.getElementById('file-input');
     const mediaPanel = document.querySelector('.media-panel');
     const previewCanvas = document.getElementById('preview-canvas');
+    const emptyOverlay = document.getElementById('player-empty-overlay');
+    const previewPill = document.getElementById('idea-preview-pill');
+    const previewLabel = document.getElementById('idea-preview-label');
+    const exitPreviewBtn = document.getElementById('exit-preview-btn');
     const playBtn = document.getElementById('play-btn');
     const fullscreenBtn = document.getElementById('fullscreen-btn');
+    const exportBtn = document.getElementById('export-btn');
     const scrubBar = document.getElementById('scrub-bar');
     const timeReadout = document.getElementById('time-readout');
+    const addTitleBtn = document.getElementById('add-title-btn');
     const splitBtn = document.getElementById('split-btn');
     const undoBtn = document.getElementById('undo-btn');
     const redoBtn = document.getElementById('redo-btn');
+    const zoomSlider = document.getElementById('story-zoom');
+    const saveProjectBtn = document.getElementById('save-project-btn');
     const starterBase = new URL('./starter/', import.meta.url);
+
+    // Apply crisp inline SVG icons to static toolbar controls.
+    setButtonLabel(addBtn, 'plus', 'Add');
+    setButtonLabel(starterBtn, 'starter', 'Starter pack', 'chevronDown');
+    setButtonLabel(playBtn, 'play', 'Play');
+    setButtonLabel(fullscreenBtn, 'fullscreen', 'Full screen');
+    setButtonLabel(exportBtn, 'export', 'Export');
+    setButtonLabel(addTitleBtn, 'title', 'Title');
+    setButtonLabel(splitBtn, 'split', 'Split');
+    setButtonLabel(undoBtn, 'undo', 'Undo');
+    setButtonLabel(redoBtn, 'redo', 'Redo');
+    setButtonLabel(saveProjectBtn, 'project', 'Save .montage');
+    setButtonLabel(welcomeChooseBtn, 'plus', 'Choose files');
+    setButtonLabel(overlaySampleBtn, 'sample', 'Try sample clips');
 
     let engine = null;
     let player = null;
     let currentSequence = null;
+    let looksList = [];
     let playheadSeconds = 0;
+    let lastPlaying = false;
+    let previewingIdea = false;
+    let loadingSamples = false;
+    let storyView = null;
+    let ideasView = null;
+
+    const syncEmptyOverlay = () => {
+        if (!emptyOverlay) return;
+        const hasClips = (currentSequence?.rows?.story?.length || 0) > 0
+            || (currentSequence?.rows?.titles?.length || 0) > 0
+            || (currentSequence?.rows?.music?.length || 0) > 0;
+        emptyOverlay.hidden = tiles.length > 0 || hasClips || previewingIdea;
+    };
 
     const updateTimeUi = () => {
         const dur = player && player.seq
@@ -121,25 +178,29 @@ async function boot() {
         if (scrubBar) {
             scrubBar.max = String(dur);
             scrubBar.value = String(Math.min(playheadSeconds, dur));
+            syncSliderVars(scrubBar);
         }
         if (timeReadout) {
             timeReadout.textContent = `${fmtClock(playheadSeconds)} / ${fmtClock(dur)}`;
         }
-        if (playBtn && player) {
-            playBtn.textContent = player.playing ? 'Pause' : 'Play';
-            playBtn.setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+        if (playBtn && player && player.playing !== lastPlaying) {
+            lastPlaying = player.playing;
+            setButtonLabel(playBtn, lastPlaying ? 'pause' : 'play', lastPlaying ? 'Pause' : 'Play');
+            playBtn.setAttribute('aria-label', lastPlaying ? 'Pause' : 'Play');
         }
+        storyView?.setPlayheadSeconds(playheadSeconds);
     };
 
     const setPlayhead = (sec) => {
-        const dur = currentSequence && currentSequence.fps > 0
-            ? (currentSequence.frames || 0) / currentSequence.fps
-            : 0;
+        const dur = player && player.seq
+            ? player.duration()
+            : (currentSequence && currentSequence.fps > 0 ? (currentSequence.frames || 0) / currentSequence.fps : 0);
         playheadSeconds = Math.max(0, Math.min(dur > 0 ? dur : Math.max(0, Number(sec) || 0), Number(sec) || 0));
         if (player) player.seek(playheadSeconds);
         updateTimeUi();
     };
     window.__montageSetPlayhead = setPlayhead;
+    syncSliderVars(scrubBar);
     scrubBar?.addEventListener('input', () => setPlayhead(Number(scrubBar.value)));
 
     const togglePlay = () => {
@@ -169,37 +230,88 @@ async function boot() {
         }
     });
 
-    let storyView = null;
-    let ideasView = null;
+    const clearPreviewPill = () => {
+        previewingIdea = false;
+        if (previewPill) previewPill.hidden = true;
+        ideasView?.clearPlaying();
+        syncEmptyOverlay();
+    };
+
+    exitPreviewBtn?.addEventListener('click', () => {
+        clearPreviewPill();
+        if (player && currentSequence) {
+            player.pause();
+            player.load(currentSequence, filesByPath);
+            playheadSeconds = 0;
+            player.seek(0);
+            updateTimeUi();
+        }
+        status.textContent = 'Back to your cut';
+    });
 
     const onSequenceUpdated = (seq) => {
         currentSequence = seq;
         window.__montageSequence = seq;
+        if (previewingIdea) clearPreviewPill();
         if (player) player.load(seq, filesByPath);
+        syncEmptyOverlay();
         updateTimeUi();
     };
 
-    const paintTiles = () => renderTiles(tilesEl, tiles, {
-        onAddToStory: async (tile) => {
-            if (!engine || !tile.id || !storyView) return;
-            const op = tile.kind === 'audio' ? 'addMusic' : 'add';
-            await storyView.runEdit(
-                op === 'addMusic' ? { op, media: tile.id, at: 0 } : { op, media: tile.id, index: -1 }
-            );
-        },
-        onAddSampleMusic: async () => {
-            if (!engine) return;
-            try {
-                const resp = await fetch(new URL('media/chill-lofi.ogg', starterBase));
-                if (!resp.ok) throw new Error('Sample music unavailable');
-                const blob = await resp.blob();
-                const file = new File([blob], 'chill-lofi.ogg', { type: 'audio/ogg' });
-                await handleFiles([file]);
-            } catch (err) {
-                status.textContent = err.message || 'Could not load sample music';
-            }
-        },
-    });
+    const getThumbForPath = (p) => tiles.find((t) => t.path === p)?.thumbUrl || '';
+    const getFallbackThumbs = () => tiles.filter((t) => t.thumbUrl).map((t) => t.thumbUrl);
+
+    const openPicker = () => fileInput?.click();
+
+    const loadSampleMusic = async () => {
+        if (!engine) return;
+        try {
+            status.textContent = 'Loading sample music…';
+            const resp = await fetch(new URL('media/chill-lofi.ogg', starterBase));
+            if (!resp.ok) throw new Error('Sample music unavailable');
+            const blob = await resp.blob();
+            const file = new File([blob], 'chill-lofi.ogg', { type: 'audio/ogg' });
+            await handleFiles([file]);
+            status.textContent = 'Added sample music';
+        } catch (err) {
+            status.textContent = err.message || 'Could not load sample music';
+        }
+    };
+
+    const loadSampleKit = async () => {
+        if (!engine || loadingSamples) return;
+        loadingSamples = true;
+        const buttons = document.querySelectorAll('[data-testid="load-sample-kit-btn"], [data-testid="load-sample-kit-overlay-btn"]');
+        buttons.forEach((b) => { b.disabled = true; });
+        try {
+            const files = await buildSampleKit(starterBase, (msg) => {
+                status.textContent = msg;
+            });
+            await handleFiles(files);
+            status.textContent = 'Sample kit ready — try an idea or edit the story row';
+        } catch (err) {
+            status.textContent = err?.message || 'Could not create sample clips';
+        } finally {
+            loadingSamples = false;
+            buttons.forEach((b) => { b.disabled = false; });
+        }
+    };
+
+    const paintTiles = () => {
+        renderTiles(tilesEl, tiles, {
+            onOpenPicker: openPicker,
+            onLoadSampleKit: loadSampleKit,
+            onAddToStory: async (tile) => {
+                if (!engine || !tile.id || !storyView) return;
+                const op = tile.kind === 'audio' ? 'addMusic' : 'add';
+                await storyView.runEdit(
+                    op === 'addMusic' ? { op, media: tile.id, at: 0 } : { op, media: tile.id, index: -1 }
+                );
+            },
+            onAddSampleMusic: loadSampleMusic,
+        });
+        syncEmptyOverlay();
+    };
 
     const refreshIdeas = async () => {
         if (!engine || !ideasView) return;
@@ -227,6 +339,12 @@ async function boot() {
         engine = await Engine.start();
         const saved = readSavedPrefs();
         if (saved) await engine.call('setPreferences', saved);
+        try {
+            const loadedLooks = await engine.call('looks');
+            if (Array.isArray(loadedLooks)) looksList = loadedLooks;
+        } catch {
+            looksList = [];
+        }
 
         player = new Player(previewCanvas, {
             engine,
@@ -240,16 +358,27 @@ async function boot() {
         storyView = createStoryView(storyEl, {
             engine,
             getPlayheadSeconds: () => playheadSeconds,
+            onSeek: setPlayhead,
+            getThumbForPath,
+            getLooks: () => looksList,
             onSequence: onSequenceUpdated,
             onStatus: (msg) => { status.textContent = msg; },
+            addTitleBtn,
             splitBtn,
             undoBtn,
             redoBtn,
+            zoomSlider,
         });
         ideasView = createIdeasView(ideasEl, {
             engine,
             getAudioItems: () => tiles.filter((t) => t.kind === 'audio' && t.id),
+            getThumbForPath,
+            getFallbackThumbs,
             onPlay: (previewSeq, idea) => {
+                previewingIdea = true;
+                if (previewLabel) previewLabel.textContent = `Previewing: ${idea.title || idea.recipe}`;
+                if (previewPill) previewPill.hidden = false;
+                syncEmptyOverlay();
                 player.load(previewSeq, filesByPath);
                 player.seek(0);
                 player.play();
@@ -261,15 +390,52 @@ async function boot() {
             onStatus: (msg) => { status.textContent = msg; },
         });
 
+        initStarterPack({
+            button: starterBtn,
+            popover: starterPopover,
+            starterBase,
+            onPickMedia: async (m) => {
+                try {
+                    status.textContent = `Loading ${m.name}…`;
+                    const resp = await fetch(new URL(m.file, starterBase));
+                    if (!resp.ok) throw new Error(`Could not load ${m.name}`);
+                    const blob = await resp.blob();
+                    const file = new File([blob], baseName(m.file), { type: blob.type || 'audio/ogg' });
+                    await handleFiles([file]);
+                    status.textContent = `Added ${m.name}`;
+                } catch (err) {
+                    status.textContent = err?.message || `Could not load ${m.name}`;
+                }
+            },
+            onPickTitle: async (t) => {
+                if (!storyView) return;
+                const fps = currentSequence?.fps || 30;
+                const at = Math.round(playheadSeconds * fps);
+                await storyView.runEdit({
+                    op: 'addStarterTitle',
+                    at,
+                    id: t.id,
+                    name: t.name,
+                    params: t.params || {},
+                    strings: t.strings || {},
+                });
+                status.textContent = `Added title: ${t.name}`;
+            },
+            onStatus: (msg) => { status.textContent = msg; },
+        });
+
         const seq = await engine.call('sequence');
         storyView.setSequence(seq);
+        ideasView.setIdeas([]);
         window.__montageEngine = engine;
         window.__montageTiles = tiles;
         window.__montageIdeas = [];
         window.__montageReady = true;
         status.textContent = 'Ready';
 
-        addBtn?.addEventListener('click', () => fileInput?.click());
+        addBtn?.addEventListener('click', openPicker);
+        welcomeChooseBtn?.addEventListener('click', openPicker);
+        overlaySampleBtn?.addEventListener('click', loadSampleKit);
         fileInput?.addEventListener('change', () => {
             handleFiles(fileInput.files);
             fileInput.value = '';
@@ -285,7 +451,19 @@ async function boot() {
             handleFiles(ev.dataTransfer?.files);
         });
 
-        const exportBtn = document.getElementById('export-btn');
+        saveProjectBtn?.addEventListener('click', async () => {
+            if (!engine) return;
+            try {
+                const raw = await engine.call('exportProject');
+                const json = typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
+                const blob = new Blob([json], { type: 'application/json' });
+                triggerDownload(blob, 'Montage project.montage');
+                status.textContent = 'Saved Montage project.montage';
+            } catch (err) {
+                status.textContent = err?.message || 'Could not save project file';
+            }
+        });
+
         window.__montageExport = (opts = {}) => exportVideo({
             sequence: opts.sequence || currentSequence,
             mediaByPath: opts.mediaByPath || filesByPath,

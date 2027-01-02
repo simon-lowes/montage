@@ -1,4 +1,5 @@
-// Simple mode idea cards: Play, Use this, Not this (reason flags), Adjust, and history navigation.
+// Simple mode idea cards: thumbnail filmstrips, metadata chips, Play, Use this, Not this, Adjust, and history nav.
+import { iconEl } from './icons.js';
 
 const REASONS = [
     { value: 1, label: 'Too long' },
@@ -37,6 +38,8 @@ const ORDER_TO_KEY = {
 export function createIdeasView(container, {
     engine,
     getAudioItems,
+    getThumbForPath,
+    getFallbackThumbs,
     onPlay,
     onSequence,
     onPrefsChanged,
@@ -47,6 +50,7 @@ export function createIdeasView(container, {
     let current = [];
     let openDismissKey = null;
     let openAdjustKey = null;
+    let playingKey = null;
 
     const persistPrefs = async () => {
         const prefs = await engine.call('preferences');
@@ -63,6 +67,13 @@ export function createIdeasView(container, {
         historyIndex = snapshots.length - 1;
     };
 
+    const makeChip = (text, extraClass = '') => {
+        const chip = document.createElement('span');
+        chip.className = 'idea-chip' + (extraClass ? ` ${extraClass}` : '');
+        chip.textContent = text;
+        return chip;
+    };
+
     const render = () => {
         container.innerHTML = '';
         window.__montageIdeas = current;
@@ -72,42 +83,90 @@ export function createIdeasView(container, {
             nav.className = 'ideas-history-nav';
             const prev = document.createElement('button');
             prev.type = 'button';
-            prev.textContent = 'Previous';
+            prev.append(iconEl('prev'), document.createTextNode('Prev'));
             prev.setAttribute('aria-label', 'Previous ideas');
             prev.disabled = historyIndex <= 0;
             prev.addEventListener('click', () => stepHistory(-1));
+
+            const counter = document.createElement('span');
+            counter.className = 'ideas-history-count';
+            counter.textContent = `${historyIndex + 1} of ${snapshots.length}`;
+
             const next = document.createElement('button');
             next.type = 'button';
-            next.textContent = 'Next';
+            next.append(document.createTextNode('Next'), iconEl('next'));
             next.setAttribute('aria-label', 'Next ideas');
             next.disabled = historyIndex >= snapshots.length - 1;
             next.addEventListener('click', () => stepHistory(1));
-            nav.append(prev, next);
+
+            nav.append(prev, counter, next);
             container.appendChild(nav);
         }
 
         if (!current || current.length === 0) {
-            const p = document.createElement('p');
-            p.className = 'empty-hint';
-            p.textContent = 'Add media to see up to three ideas built by Montage\'s own engine.';
-            container.appendChild(p);
+            const empty = document.createElement('div');
+            empty.className = 'ideas-empty';
+            const heading = document.createElement('p');
+            heading.className = 'ideas-empty-title';
+            heading.textContent = 'Ready when your clips are';
+            const desc = document.createElement('p');
+            desc.className = 'empty-hint';
+            desc.textContent = 'Add clips or try the sample kit to get up to three whole-edit ideas built by Montage\'s own C++ engine.';
+            empty.append(heading, desc);
+            container.appendChild(empty);
             return;
         }
 
         for (const idea of current) {
             const card = document.createElement('article');
-            card.className = 'idea-card';
+            card.className = 'idea-card' + (playingKey === idea.key ? ' is-playing' : '');
             card.dataset.testid = 'idea-card';
             card.dataset.key = idea.key;
 
+            const top = document.createElement('div');
+            top.className = 'idea-card-head';
             const h3 = document.createElement('h3');
             h3.textContent = idea.title || idea.recipe;
+            top.appendChild(h3);
+            if (playingKey === idea.key) {
+                top.appendChild(makeChip('Previewing', 'is-live'));
+            }
+
             const why = document.createElement('p');
             why.className = 'idea-why';
             why.textContent = idea.why || '';
+
+            // Real thumbnail filmstrip matching desktop Simple mode
+            const rawPaths = Array.isArray(idea.mediaPaths) ? idea.mediaPaths : [];
+            let thumbs = rawPaths.map((p) => getThumbForPath?.(p)).filter(Boolean);
+            if (thumbs.length === 0 && getFallbackThumbs) {
+                thumbs = (getFallbackThumbs() || []).filter(Boolean).slice(0, 6);
+            }
+            const strip = document.createElement('div');
+            strip.className = 'idea-strip';
+            strip.dataset.testid = 'idea-strip';
+            if (thumbs.length > 0) {
+                for (const src of thumbs.slice(0, 6)) {
+                    const img = document.createElement('img');
+                    img.src = src;
+                    img.alt = '';
+                    img.loading = 'lazy';
+                    strip.appendChild(img);
+                }
+            } else {
+                const ph = document.createElement('div');
+                ph.className = 'idea-strip-placeholder';
+                ph.textContent = 'Preview edit';
+                strip.appendChild(ph);
+            }
+
             const meta = document.createElement('div');
             meta.className = 'idea-meta';
-            meta.textContent = `${Math.round(idea.seconds || 0)} s · ${idea.shape || 'Widescreen'} · ${idea.pace || 'Steady'}`;
+            meta.appendChild(makeChip(`${Math.max(1, Math.round(idea.seconds || 0))} s`));
+            if (idea.shape) meta.appendChild(makeChip(idea.shape));
+            if (idea.pace) meta.appendChild(makeChip(idea.pace));
+            if (idea.hasMusic || idea.music > 0) meta.appendChild(makeChip('Music', 'is-audio'));
+            if (idea.hasTitle) meta.appendChild(makeChip('Title', 'is-title'));
 
             const actions = document.createElement('div');
             actions.className = 'idea-actions';
@@ -115,14 +174,16 @@ export function createIdeasView(container, {
             const playBtn = document.createElement('button');
             playBtn.type = 'button';
             playBtn.dataset.testid = 'idea-play';
-            playBtn.textContent = 'Play';
+            playBtn.append(iconEl('play'), document.createTextNode('Play'));
             playBtn.setAttribute('aria-label', `Play idea: ${h3.textContent}`);
             playBtn.addEventListener('click', async () => {
                 try {
                     const preview = await engine.call('previewIdea', idea.key);
                     if (preview && preview.ok !== false) {
+                        playingKey = idea.key;
                         window.__montagePreview = preview;
                         onPlay?.(preview, idea);
+                        render();
                     } else {
                         onStatus?.(preview?.error || 'Could not preview idea');
                     }
@@ -141,9 +202,11 @@ export function createIdeasView(container, {
                 try {
                     const seq = await engine.call('useIdea', idea.key);
                     if (seq && seq.ok !== false) {
+                        playingKey = null;
                         onSequence?.(seq);
                         await persistPrefs();
                         onStatus?.(`Using: ${h3.textContent}`);
+                        render();
                     } else {
                         onStatus?.(seq?.error || 'Could not apply idea');
                     }
@@ -177,7 +240,7 @@ export function createIdeasView(container, {
             });
 
             actions.append(playBtn, useBtn, notBtn, adjustBtn);
-            card.append(h3, why, meta, actions);
+            card.append(top, why, strip, meta, actions);
 
             if (openDismissKey === idea.key) {
                 const box = document.createElement('div');
@@ -202,6 +265,7 @@ export function createIdeasView(container, {
                 row.className = 'idea-actions';
                 const confirm = document.createElement('button');
                 confirm.type = 'button';
+                confirm.className = 'primary';
                 confirm.dataset.testid = 'idea-dismiss-confirm';
                 confirm.textContent = 'Show another';
                 confirm.addEventListener('click', async () => {
@@ -222,6 +286,7 @@ export function createIdeasView(container, {
                         if (replacement && replacement.key) current.splice(idx, 1, replacement);
                         else current.splice(idx, 1);
                     }
+                    if (playingKey === idea.key) playingKey = null;
                     openDismissKey = null;
                     pushHistory(current);
                     render();
@@ -364,6 +429,12 @@ export function createIdeasView(container, {
             openAdjustKey = null;
             if (current.length > 0) pushHistory(current);
             render();
+        },
+        clearPlaying() {
+            if (playingKey !== null) {
+                playingKey = null;
+                render();
+            }
         },
         getIdeas: () => current,
         render,

@@ -24,6 +24,8 @@
 #include "render/DcpMxf.h"
 #include "render/Ofx.h"
 #include "render/Processing.h"
+#include "core/AdaptiveHdrMetadata.h"
+#include "core/FaceIndex.h"
 #include "render/TemporalFx.h"
 
 namespace montage {
@@ -120,5 +122,9 @@ Effect makeEffect(Project&, const PluginDesc&) { return {}; }
 // Title motion blur and letter blur are omitted from the web Simple-mode build.
 bool motionBlurOff() { return true; }
 void gaussianBlur(Image&, double, bool, bool) {}
+
+// Face index and adaptive HDR metadata serialization: unused in browser Simple-mode exports.
+std::string faceIndexToJson(const FaceIndex&) { return "{}"; }
+std::vector<uint8_t> adaptiveHdrPayload(const AdaptiveHdr&) { return {}; }
 
 }  // namespace montage
