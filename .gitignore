@@ -6,3 +6,5 @@ compile_commands.json
 /out/
 *.montage.autosave
 __pycache__/
+web/engine-build/
+web/starter/

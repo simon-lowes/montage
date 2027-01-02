@@ -38,6 +38,7 @@
 #include "media/VisualSearch.h"
 #include "render/FootageWords.h"
 #include "render/Highlights.h"
+#include "render/Liveliness.h"
 #include "render/MusicEdit.h"
 
 namespace montage {
@@ -79,55 +80,16 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
     switch (k) {
     case AnalysisKind::SceneCuts:
         return analyseShared("simple-cuts\n" + m.path, cancel, paused, [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) {
-            std::string err;
-            const std::vector<double> cuts = detectSceneCuts(m, 0.5, said, cancel, &err);
-            if (cancel && cancel->load()) return false;
-            if (cuts.empty() && err.empty()) {
-                // (none found, or none could be looked for: a file that cannot be opened is not one without a cut)
-                VideoDecoder dec;
-                if (!dec.open(m.path, &err) && err.empty()) err = "Its pictures could not be read";
-            }
-            if (!err.empty()) {
-                if (e) *e = err;
-                return false;
-            }
+            std::vector<double> cuts;
+            if (!analyseSceneCuts(m, cuts, said, cancel, e)) return false;
             *v = numbers(cuts);
             return true;
         }, out, error, progress, background);
     case AnalysisKind::Liveliness:
         return analyseShared("simple-liveliness\n" + m.path, cancel, paused, [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) {
-            // The scores render/Highlights adds, so that Best moments and Auto Highlights need not work them out
-            // again; and the loudness of the whole file, for levelling. The sound is read a second at a time (a long
-            // recording is never held whole) and a stop is heard within that.
-            const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
-            if (windows == 0) {
-                if (e) *e = "The video has no length";
-                return false;
-            }
-            said(0);
-            bool heard = true, seen = true;
-            const std::vector<double> loud = m.hasAudio ? highlightSoundScores(m.path, windows, cancel, &heard) : std::vector<double>(windows, 0.0);
-            if (cancel && cancel->load()) return false;
-            said(0.3);
-            const std::vector<double> moving = highlightMotionScores(m.path, windows, cancel, &seen);
-            if (cancel && cancel->load()) return false;
-            // (a file that cannot be read is not lively nowhere: it could not be analysed)
-            if (!heard || !seen) {
-                if (e) *e = heard ? "Its pictures could not be read" : "Its sound could not be read";
-                return false;
-            }
-            said(0.8);
-            double lufs = 0;
-            if (m.hasAudio) {
-                LoudnessMeter meter(48000);
-                const bool read = decodeAudioStereoBlocks(m.path, 48000, 48000, [&](const std::vector<float>& s) {
-                    meter.add(s.data(), int64_t(s.size() / 2));
-                    return !(cancel && cancel->load());
-                }, nullptr, cancel);
-                if (cancel && cancel->load()) return false;
-                if (const LoudnessResult r = meter.result(); read && r.valid) lufs = r.integrated;
-            }
-            *v = QJsonObject{{"loudness", numbers(loud)}, {"movement", numbers(moving)}, {"lufs", lufs}};
+            LivelinessResult r;
+            if (!analyseLiveliness(m, r, said, cancel, e)) return false;
+            *v = QJsonObject{{"loudness", numbers(r.loudness)}, {"movement", numbers(r.movement)}, {"lufs", r.lufs}};
             return true;
         }, out, error, progress, background);
     case AnalysisKind::Beats:

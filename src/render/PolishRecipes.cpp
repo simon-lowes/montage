@@ -18,6 +18,7 @@
 #include "core/TranscriptEdit.h"
 #include "media/AutoDuck.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
 #include "media/Tracking.h"
 #include "render/AutoMix.h"
 #include "render/ClipAnalysis.h"
@@ -324,14 +325,14 @@ namespace {
 // A picture clip's average brightness from `samplesWanted` frames across what it shows (one for a still); -1 when its
 // footage cannot be read.
 double brightnessOf(const MediaItem& mi, const Sequence& s, const Clip& c, int samplesWanted) {
-    VideoDecoder dec;
-    if (!dec.open(mi.path)) return -1;
-    const int samples = dec.isStill() ? 1 : samplesWanted;
+    std::unique_ptr<reading::Pictures> pic = reading::openPictures(mi.path);
+    if (!pic) return -1;
+    const int samples = pic->still() ? 1 : samplesWanted;
     double sum = 0;
     long pixels = 0;
     for (int k = 0; k < samples; ++k) {
-        const double t = dec.isStill() ? 0 : sourceSecondsAt(s, c, (k + 0.5) / samples * double(c.duration));
-        const Frame16Ptr f = dec.frameAt(std::max(0.0, t), 64, 36);
+        const double t = pic->still() ? 0 : sourceSecondsAt(s, c, (k + 0.5) / samples * double(c.duration));
+        const Frame16Ptr f = pic->frameAt(std::max(0.0, t), 64, 36);
         if (!f || f->half || f->px.size() < size_t(f->width) * size_t(f->height) * 4) continue;
         for (size_t i = 0; i + 3 < size_t(f->width) * size_t(f->height) * 4; i += 4) {
             sum += (0.2126 * f->px[i] + 0.7152 * f->px[i + 1] + 0.0722 * f->px[i + 2]) / 65535.0;

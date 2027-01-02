@@ -1,0 +1,44 @@
+FROM emscripten/emsdk:3.1.56 AS build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-venv ninja-build libgl1-mesa-dev libxkbcommon-dev ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/aqt \
+    && /opt/aqt/bin/pip install --no-cache-dir aqtinstall==3.3.0 \
+    && mkdir -p /opt/Qt \
+    && /opt/aqt/bin/aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O /opt/Qt \
+    && /opt/aqt/bin/aqt install-qt all_os wasm 6.8.3 wasm_singlethread -O /opt/Qt \
+    && rm -rf /opt/aqt
+
+WORKDIR /app
+COPY src/ ./src/
+COPY web/ ./web/
+COPY scripts/build-web.sh ./scripts/build-web.sh
+COPY tests/data/ideas/ ./tests/data/ideas/
+COPY tests/IdeaHarness.h ./tests/IdeaHarness.h
+
+ENV EMSDK_ENV=/emsdk/emsdk_env.sh \
+    QT_WASM=/opt/Qt/6.8.3/wasm_singlethread \
+    QT_HOST=/opt/Qt/6.8.3/gcc_64
+
+RUN bash scripts/build-web.sh --out /out
+
+FROM nginx:alpine
+
+ENV BETA_PATH=/beta \
+    NGINX_ENVSUBST_FILTER=BETA_PATH
+
+COPY deploy/nginx-web.conf /etc/nginx/templates/default.conf.template
+
+COPY web/index.html web/style.css web/app.js web/worker.js web/engine-client.js /usr/share/nginx/html/
+COPY web/beta/index.html /usr/share/nginx/html/_beta/index.html
+COPY web/media/ /usr/share/nginx/html/media/
+COPY web/ui/ /usr/share/nginx/html/ui/
+COPY web/export/ /usr/share/nginx/html/export/
+COPY web/vendor/ /usr/share/nginx/html/vendor/
+COPY --from=build /app/web/starter/ /usr/share/nginx/html/starter/
+COPY --from=build /out/montage_web.js /out/montage_web.wasm /out/asset-names.js /usr/share/nginx/html/engine-build/
+COPY --from=build /out/montage_web.*.wasm /usr/share/nginx/html/engine-build/
+
+EXPOSE 80

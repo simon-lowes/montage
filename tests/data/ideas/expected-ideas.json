@@ -1,0 +1,62 @@
+[
+    {
+        "fixture": "holiday",
+        "ideas": [
+            {
+                "recipe": "best-moments",
+                "seconds": 16,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            },
+            {
+                "recipe": "best-moments",
+                "seconds": 48,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            },
+            {
+                "recipe": "music-cut",
+                "seconds": 44.266666666666666,
+                "why": "Cut on the beat of song.mp3"
+            }
+        ]
+    },
+    {
+        "fixture": "interview",
+        "ideas": [
+            {
+                "recipe": "best-moments",
+                "seconds": 12.8,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            },
+            {
+                "recipe": "best-moments",
+                "seconds": 60.6,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            },
+            {
+                "recipe": "best-moments",
+                "seconds": 15.24,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            }
+        ]
+    },
+    {
+        "fixture": "tiny",
+        "ideas": [
+            {
+                "recipe": "best-moments",
+                "seconds": 13.5,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            },
+            {
+                "recipe": "best-moments",
+                "seconds": 12.5,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            },
+            {
+                "recipe": "best-moments",
+                "seconds": 15,
+                "why": "The liveliest moments of your clips: the loudest and busiest bits"
+            }
+        ]
+    }
+]

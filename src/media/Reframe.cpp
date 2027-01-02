@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "Decoder.h"
+#include "MediaReader.h"
 #include "Tracking.h"
 
 namespace montage {
@@ -190,9 +191,9 @@ SubjectPoint frameSubject(const Image& frame, const Image& previous) {
 std::vector<SubjectPoint> findSubject(const std::string& path, double from, double to, double step,
                                       const ReframeProgress& progress, const std::atomic<bool>* cancel,
                                       std::string* error) {
-    VideoDecoder dec;
-    if (!dec.open(path, error)) return {};
-    const int mw = std::max(1, dec.displayWidth()), mh = std::max(1, dec.displayHeight());
+    std::unique_ptr<reading::Pictures> pic = reading::openPictures(path, error);
+    if (!pic) return {};
+    const int mw = std::max(1, pic->displayWidth()), mh = std::max(1, pic->displayHeight());
     const int w = std::min(kAnalysisWidth, mw), h = std::max(8, int(std::lround(double(w) * mh / mw)));
     step = std::max(1e-3, step);
     const double dir = to >= from ? 1 : -1;
@@ -206,7 +207,7 @@ std::vector<SubjectPoint> findSubject(const std::string& path, double from, doub
     for (int i = 0; i < count; ++i) {
         if (cancel && cancel->load()) break;
         const double t = times[size_t(i)];
-        Frame16Ptr f = dec.frameAt(t, w, h);
+        Frame16Ptr f = pic->frameAt(t, w, h);
         if (!f) break;
         Image img = toImage(*f);
         SubjectPoint p = frameSubject(img, prev);

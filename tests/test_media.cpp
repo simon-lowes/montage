@@ -127,6 +127,7 @@
 #endif
 #include "media/Mlv.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
 #include "media/HwAccel.h"
 #include "media/Loudness.h"
 #include "media/StereoAnalysis.h"
@@ -5249,6 +5250,56 @@ private slots:
         }
         const double tp = measureLoudness(between).truePeakDb;
         QVERIFY2(std::fabs(tp - 20 * std::log10(0.5)) < 0.3, qPrintable(QString::number(tp)));
+    }
+
+    void loudnessMeterNeedsNoFfmpeg() {
+        // The BS.1770 meter lives in a file of its own that names no FFmpeg library, so a build without FFmpeg (the
+        // browser's) can measure loudness too.
+        QFile source(MONTAGE_SOURCE_DIR "/src/media/LoudnessMeter.cpp");
+        QVERIFY2(source.open(QIODevice::ReadOnly), qPrintable(source.fileName()));
+        const QString text = QString::fromUtf8(source.readAll());
+        QVERIFY(!text.contains("libav"));
+        // And measures as before: a 1 kHz sine of peak 0.1 (-20 dBFS) in both channels reads -20 LUFS (a full-scale
+        // 1 kHz sine in one channel reads -3.01 LUFS).
+        AudioBuffer buf;
+        buf.sampleRate = 48000;
+        for (int i = 0; i < 48000 * 5; ++i) {
+            const float v = float(0.1 * std::sin(2 * M_PI * 1000.0 * i / 48000.0));
+            buf.samples.push_back(v);
+            buf.samples.push_back(v);
+        }
+        const LoudnessResult r = measureLoudness(buf);
+        QVERIFY2(r.valid && qAbs(r.integrated - (-20.0)) < 0.1, qPrintable(QString::number(r.integrated)));
+        const double weights[2] = {1.0, 1.0};
+        const LoudnessResult i = measureLoudness(buf.samples.data(), buf.frames(), 2, weights, buf.sampleRate);
+        QVERIFY2(i.valid && qAbs(i.integrated - (-20.0)) < 0.1, qPrintable(QString::number(i.integrated)));
+    }
+
+    void readerSoundMatchesDecoder() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string wav = dir.filePath("seam.wav").toStdString();
+        writeWav(wav, 48000, 1.0, 0.5f, -0.25f);
+
+        std::string errA, errB;
+        const AudioBufferPtr a = decodeAudio(wav, 16000, &errA);
+        const AudioBufferPtr b = reading::sound(wav, 16000, &errB);
+        QVERIFY2(a && b, (errA + " / " + errB).c_str());
+        QCOMPARE(b->sampleRate, a->sampleRate);
+        QCOMPARE(b->channels, a->channels);
+        QCOMPARE(b->samples, a->samples);
+
+        std::vector<std::vector<float>> blocksA, blocksB;
+        const bool okA = decodeAudioStereoBlocks(wav, 16000, 16000, [&](const std::vector<float>& s) {
+            blocksA.push_back(s);
+            return true;
+        }, &errA);
+        const bool okB = reading::soundStereoBlocks(wav, 16000, 16000, [&](const std::vector<float>& s) {
+            blocksB.push_back(s);
+            return true;
+        }, &errB);
+        QVERIFY(okA && okB);
+        QCOMPARE(blocksB, blocksA);
     }
 
     void builtInAudioEffects() {

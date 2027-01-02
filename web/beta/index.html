@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Montage — Simple mode beta preview</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <header class="banner" data-testid="preview-banner">
+        <div class="banner-main">
+            <span class="banner-brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <i class="mark-blue"></i>
+                    <i class="mark-purple"></i>
+                    <i class="mark-green"></i>
+                </span>
+                Montage
+            </span>
+            <span>A rudimentary preview of Montage's Simple mode. Your files stay on your computer.</span>
+            <button type="button" class="link-btn" data-testid="whats-missing-btn">What's missing</button>
+        </div>
+        <nav class="banner-links" aria-label="Preview links">
+            <span class="status-bar" data-testid="engine-status" role="status" aria-live="polite">Loading…</span>
+            <button type="button" class="link-btn" data-testid="report-open-btn">Tell us what you found</button>
+            <button type="button" class="link-btn" data-testid="forget-prefs-btn">Forget my idea preferences</button>
+            <a href="https://github.com/simon-lowes/montage/releases/tag/beta" target="_blank" rel="noopener">Desktop beta</a>
+            <a href="https://github.com/simon-lowes/montage/blob/main/docs/getting-started.md" target="_blank" rel="noopener">Getting started</a>
+        </nav>
+    </header>
+
+    <dialog class="missing-dialog" data-testid="whats-missing-dialog" aria-labelledby="missing-title">
+        <h2 id="missing-title">What's missing in this rudimentary preview</h2>
+        <ul>
+            <li>Full mode (multi-track timeline, colour node graph, scopes, audio mixer, plugins, CLI).</li>
+            <li>The optional AI models and the ideas that need them: the story from what is said, themes, vertical shorts, and Trim pauses.</li>
+            <li>Steady shaky shots (its stabiliser reads every full frame).</li>
+            <li>Saving your project between visits (closing this tab warns you first).</li>
+            <li>The desktop app's export quality settings, codecs and colour management.</li>
+        </ul>
+        <div class="dialog-footer-between">
+            <a href="https://github.com/simon-lowes/montage/releases/tag/beta" target="_blank" rel="noopener">Download the desktop beta</a>
+            <button type="button" data-testid="whats-missing-close">Close</button>
+        </div>
+    </dialog>
+
+    <dialog class="report-dialog" data-testid="report-dialog" aria-labelledby="report-title">
+        <h2 id="report-title">Tell us what you found</h2>
+        <form class="report-form">
+            <label>
+                What happened
+                <textarea data-testid="report-happened" rows="4" required placeholder="Describe what happened"></textarea>
+            </label>
+            <label>
+                What you expected
+                <textarea data-testid="report-expected" rows="2" placeholder="Optional"></textarea>
+            </label>
+            <label>
+                Reply email (optional)
+                <input type="email" data-testid="report-reply" placeholder="you@example.com">
+            </label>
+            <div class="dialog-row">
+                <button type="button" data-testid="report-close-btn">Close</button>
+                <button type="submit" class="primary" data-testid="report-send-btn">Send</button>
+            </div>
+            <p class="report-privacy">Only what you type, your browser and OS version, and counts of the file types you added are sent — never file names, frames, or sound.</p>
+            <p class="empty-hint" data-testid="report-status" role="status" aria-live="polite"></p>
+        </form>
+    </dialog>
+
+    <section class="unsupported" data-testid="unsupported" hidden>
+        <h1>Desktop browser needed</h1>
+        <p data-testid="unsupported-reason">Simple mode in the browser needs a desktop or laptop browser with WebCodecs and WebAssembly (current Chrome, Edge, Firefox or Safari) and a window at least 900 px wide.</p>
+        <p><a class="btn primary" href="https://github.com/simon-lowes/montage/releases/tag/beta" target="_blank" rel="noopener">Download Montage for desktop</a></p>
+    </section>
+
+    <main class="editor" data-testid="editor">
+        <section class="panel media-panel" aria-label="Media">
+            <div class="panel-head">
+                <span>Media</span>
+                <button type="button" id="add-media-btn" aria-label="Add photos, videos and music">Add photos, videos and music</button>
+                <input type="file" id="file-input" multiple hidden accept="video/*,audio/*,image/*,.mov,.mp4,.webm,.mp3,.wav,.m4a,.ogg,.jpg,.jpeg,.png,.webp">
+            </div>
+            <div class="panel-body" id="media-tiles">
+                <p class="empty-hint">Drop photos, videos and music here. Nothing is uploaded.</p>
+            </div>
+        </section>
+
+        <section class="panel player-panel" aria-label="Player">
+            <div class="player-stage">
+                <canvas id="preview-canvas" width="1280" height="720" aria-label="Video preview"></canvas>
+            </div>
+            <div class="player-controls">
+                <button type="button" id="play-btn" aria-label="Play">Play</button>
+                <input type="range" id="scrub-bar" min="0" max="0" step="0.01" value="0" aria-label="Playback position">
+                <span class="time-readout" id="time-readout">0:00 / 0:00</span>
+                <button type="button" id="fullscreen-btn" aria-label="Full screen">Full screen</button>
+                <button type="button" class="primary" id="export-btn" aria-label="Export">Export</button>
+            </div>
+        </section>
+
+        <section class="panel ideas-panel" aria-label="Ideas">
+            <div class="panel-head">
+                <span>Ideas</span>
+            </div>
+            <div class="panel-body" id="ideas-list">
+                <p class="empty-hint">Add media to see up to three ideas built by Montage's own engine.</p>
+            </div>
+        </section>
+
+        <section class="panel story-panel" aria-label="Story row">
+            <div class="panel-head">
+                <span>Story row</span>
+                <div class="toolbar-group">
+                    <button type="button" id="split-btn" aria-label="Split at playhead" disabled>Split</button>
+                    <button type="button" id="undo-btn" aria-label="Undo" disabled>Undo</button>
+                    <button type="button" id="redo-btn" aria-label="Redo" disabled>Redo</button>
+                </div>
+            </div>
+            <div class="panel-body" id="story-rows">
+                <p class="empty-hint">Drag media here or choose Use this on an idea card.</p>
+            </div>
+        </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+</body>
+</html>

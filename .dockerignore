@@ -1,0 +1,10 @@
+.git
+.superpowers
+build
+web/engine-build
+web/starter
+web/tests
+docs
+tests/data
+!tests/data/ideas
+!tests/data/ideas/**

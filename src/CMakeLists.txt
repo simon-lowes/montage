@@ -159,11 +159,13 @@ add_library(montage_engine STATIC
   media/MediaPool.h media/MediaPool.cpp
   media/Relink.h media/Relink.cpp
   media/Analysis.h media/Analysis.cpp
+  media/MediaReader.h media/MediaReader.cpp
+  media/SceneCuts.h media/SceneCuts.cpp
   media/Proxy.h media/Proxy.cpp
   media/Inference.h media/Inference.cpp
   media/ModelRest.h media/ModelRest.cpp
   render/ColorChart.h render/ColorChart.cpp
-  media/Loudness.h media/Loudness.cpp
+  media/Loudness.h media/Loudness.cpp media/LoudnessMeter.cpp
   media/StereoAnalysis.h media/StereoAnalysis.cpp
   media/TakeChoice.h media/TakeChoice.cpp
   media/AudioSync.h media/AudioSync.cpp
@@ -247,6 +249,7 @@ add_library(montage_engine STATIC
   render/FootageWords.h render/FootageWords.cpp
   render/MusicEdit.h render/MusicEdit.cpp
   render/Highlights.h render/Highlights.cpp
+  render/Liveliness.h render/Liveliness.cpp
   render/CutRecipes.h render/CutRecipes.cpp
   render/IdeaTitles.h render/IdeaTitles.cpp
   render/Shorts.h render/Shorts.cpp

@@ -40,6 +40,10 @@
 #include "core/ProjectMerge.h"
 #include "core/VersionCompare.h"
 #include "media/Decoder.h"
+#include "media/MediaReader.h"
+#include "media/Loudness.h"
+#include "render/Highlights.h"
+#include "render/Liveliness.h"
 #include "media/FrameTiming.h"
 #include "media/HwAccel.h"
 #include "media/ImageSequence.h"
@@ -2398,6 +2402,96 @@ private slots:
         const int64_t then = dec.picturesPassedOver();
         for (double t : {1.5, 7.5, 5.5, 3.5}) QVERIFY(dec.frameAt(t));
         QCOMPARE(dec.picturesPassedOver(), then);
+    }
+
+    void readerPicturesMatchDecoder() {
+        Spec s;
+        s.path = path("reader-seam.mp4");
+        s.times = steady(50, {25, 1});
+        s.sound.clear();
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+
+        VideoDecoder dec;
+        QVERIFY2(dec.open(s.path, &err), err.c_str());
+        std::unique_ptr<reading::Pictures> pic = reading::openPictures(s.path, &err);
+        QVERIFY2(pic != nullptr, err.c_str());
+        QCOMPARE(pic->duration(), dec.duration());
+        QCOMPARE(pic->fps(), dec.fps());
+        QCOMPARE(pic->still(), dec.isStill());
+        QCOMPARE(pic->displayWidth(), dec.displayWidth());
+        QCOMPARE(pic->displayHeight(), dec.displayHeight());
+        for (double t : {0.02, 0.5, 1.98}) {
+            const Frame16Ptr a = dec.frameAt(t, 64, 36);
+            const Frame16Ptr b = pic->frameAt(t, 64, 36);
+            QVERIFY(a && b);
+            QCOMPARE(b->width, a->width);
+            QCOMPARE(b->height, a->height);
+            QCOMPARE(b->px, a->px);
+        }
+    }
+
+    void livelinessSharedMatchesSimpleAnalysis() {
+        Spec s;
+        s.path = path("liveliness-shared.mp4");
+        s.times = steady(50, {25, 1});
+        for (int i = 0; i < 50; i += 2) s.flashes.insert(i);
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+
+        MediaItem m;
+        m.path = s.path;
+        m.duration = 2.0;
+        m.hasAudio = true;
+
+        const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
+        bool heard = true, seen = true;
+        const std::vector<double> expectedLoud = highlightSoundScores(m.path, windows, nullptr, &heard);
+        const std::vector<double> expectedMove = highlightMotionScores(m.path, windows, nullptr, &seen);
+        QVERIFY(heard && seen);
+        LoudnessMeter meter(48000);
+        const bool read = decodeAudioStereoBlocks(m.path, 48000, 48000, [&](const std::vector<float>& samples) {
+            meter.add(samples.data(), int64_t(samples.size() / 2));
+            return true;
+        });
+        const LoudnessResult lr = meter.result();
+        const double expectedLufs = (read && lr.valid) ? lr.integrated : 0.0;
+
+        LivelinessResult got;
+        std::vector<double> seenProgress;
+        QVERIFY2(analyseLiveliness(m, got, [&](double p) { seenProgress.push_back(p); }, nullptr, &err), err.c_str());
+        QCOMPARE(got.loudness.size(), windows);
+        QCOMPARE(got.movement.size(), windows);
+        QCOMPARE(got.loudness, expectedLoud);
+        QCOMPARE(got.movement, expectedMove);
+        QCOMPARE(got.lufs, expectedLufs);
+        QVERIFY2(got.lufs < 0.0, qPrintable(QString::number(got.lufs)));
+        QVERIFY(seenProgress.size() == 3 && seenProgress[0] == 0.0 && seenProgress[1] == 0.3 && seenProgress[2] == 0.8);
+
+        MediaItem zero;
+        zero.path = s.path;
+        zero.duration = 0.0;
+        err.clear();
+        QVERIFY(!analyseLiveliness(zero, got, {}, nullptr, &err));
+        QCOMPARE(err, std::string("The video has no length"));
+
+        MediaItem missing;
+        missing.path = path("does-not-exist.mp4");
+        missing.duration = 2.0;
+        missing.hasAudio = true;
+        err.clear();
+        QVERIFY(!analyseLiveliness(missing, got, {}, nullptr, &err));
+        QCOMPARE(err, std::string("Its sound could not be read"));
+
+        missing.hasAudio = false;
+        err.clear();
+        QVERIFY(!analyseLiveliness(missing, got, {}, nullptr, &err));
+        QCOMPARE(err, std::string("Its pictures could not be read"));
+
+        std::vector<double> cuts;
+        err.clear();
+        QVERIFY(!analyseSceneCuts(missing, cuts, {}, nullptr, &err));
+        QVERIFY(!err.empty());
     }
 };
 
