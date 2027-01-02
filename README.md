@@ -47,6 +47,9 @@ as it is without it: the same menus, panels, shortcuts and project bytes. Help â
 - Work done in Full mode keeps playing and exporting in Simple mode, marked with a small badge; a cut with more tracks
   than the story row shows opens read-only, with *Make a simple copy* and *Open in Full mode*.
 
+**[Try Simple mode in your browser](https://montage.simonlowes.cloud)** â€” a rudimentary preview that runs locally in
+your browser with WebAssembly (no upload, no install; Steady shaky shots is desktop-only).
+
 ## Features
 
 **Editing**

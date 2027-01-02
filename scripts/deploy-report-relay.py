@@ -224,6 +224,15 @@ def main(argv: list[str] | None = None) -> int:
     if not app_id:
         raise DeployError("failed to resolve montage-reports applicationId")
 
+    dokploy_request("POST", "application.saveBuildType", key, body=json.dumps({
+        "applicationId": app_id,
+        "buildType": "dockerfile",
+        "dockerfile": "Dockerfile",
+        "dockerContextPath": "",
+        "dockerBuildStage": "",
+        "herokuVersion": "",
+        "railpackVersion": "",
+    }).encode())
     dokploy_request("POST", "application.saveEnvironment", key, body=json.dumps({
         "applicationId": app_id, "env": env_block, "buildArgs": "", "buildSecrets": "", "createEnvFile": False,
     }).encode())
